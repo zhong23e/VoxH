@@ -216,7 +216,9 @@ sealed partial class WebSettingsForm : Form {
         if (IsDisposed || web.CoreWebView2 == null) return;
         try {
             string body=JsonSerializer.Serialize(payload,JsonOpts);
-            if(Language.English&&JsonNode.Parse(body) is JsonObject msg){
+            // High-frequency mic level updates carry only numbers; skip re-parsing and translation.
+            bool level=body.StartsWith("{\"type\":\"level\",",StringComparison.Ordinal);
+            if(Language.English&&!level&&JsonNode.Parse(body) is JsonObject msg){
                 void Translate(JsonNode node){
                     if(node is JsonObject obj)foreach(var k in obj.Select(p=>p.Key).ToArray()){
                         if(obj[k] is JsonValue v&&v.TryGetValue<string>(out var str))obj[k]=Language.T(str);
