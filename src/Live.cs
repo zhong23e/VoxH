@@ -560,7 +560,9 @@ partial class Live:Form{
    Bridge.Issue=3;bridge.Publish();
    // A partial batch could already have changed the editor. Replaying
    // even a suffix would risk duplicating text or splitting a grapheme.
-   bool saved=CanRescueWrite(sent,erase,add)&&Interrupted(x);
+   if(sent%2==1)SendInput(1,[events[sent]],40); // never leave Backspace or a character held down
+   // Keep the speech that is no longer on screen for Ctrl + Alt + Shift + V.
+   bool saved=OnScreen(x.shown,sent,erase,add) is {} shown&&Interrupted(x,shown);
    Cancel();
    if(!saved)Tip(sent==0?"写入失败。请确认目标窗口和 VoxH 的权限级别一致，并重新选中输入框。":
        Language.English?"Only some input events were accepted. Check the draft before continuing.":"部分写入未完成，请检查草稿后继续听写。");

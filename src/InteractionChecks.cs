@@ -75,8 +75,9 @@ partial class Live {
         EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null,uint now=150)=>
             EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting,now);
         var msgBox=Chat();
-        Check("rescue only when zero events accepted for a pure append",
-            CanRescueWrite(0,0,"第二段")&&!CanRescueWrite(1,0,"第二段")&&!CanRescueWrite(0,1,"第二段")&&!CanRescueWrite(0,0,""));
+        Check("rescue keeps the speech a partial batch did not deliver",
+            OnScreen("今天",0,0,"第二段")=="今天"&&OnScreen("今天",3,0,"第二段")=="今天第二"&&
+            OnScreen("今天好",2,1,"天气")=="今天"&&OnScreen("今天好",3,1,"天气")=="今天天"&&OnScreen("",1,0,"😀")==null);
         Check("rescue rechecks ClawChat click and KuGou field identity",
             SafeDestination(msgBox,Chat())&&!SafeDestination(msgBox,Chat(at:click with{Time=125}))&&
             SafeDestination(kg,Search())&&!SafeDestination(kg,Search(left:120)));

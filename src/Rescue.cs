@@ -19,10 +19,18 @@ partial class Live {
  readonly System.Windows.Forms.Timer forgetFragment=new(){Interval=60000};
  bool restoreHeld,restoring;
  void ClearFragment(){fragment.Clear();forgetFragment.Stop();}
- internal static bool CanRescueWrite(uint sent,int erase,string add)=>sent==0&&erase==0&&add.Length>0;
- bool Interrupted(Session x){
+ // What a partly accepted batch left in the editor: every Backspace and
+ // character before the first refused event (a half-sent one is released).
+ internal static string OnScreen(string shown,uint sent,int erase,string add){
+    int done=(int)Math.Min((sent+1)/2,(uint)(erase+add.Length));
+    int gone=Math.Min(done,erase),typed=done-gone;
+    if(gone>shown.Length)return null;
+    var text=shown[..^gone]+add[..typed];
+    return text.Length>0&&char.IsHighSurrogate(text[^1])?null:text;
+ }
+ bool Interrupted(Session x,string shown=null){
     if(!x.cfg.Rescue||!Local.Current.Rescue||!x.started||x.stopped||x!=session||x.target==null||
-       sleeping||sessionLocked||exiting||!fragment.Store(x.shown,x.pending,Environment.TickCount64))return false;
+       sleeping||sessionLocked||exiting||!fragment.Store(shown??x.shown,x.pending,Environment.TickCount64))return false;
     forgetFragment.Start();
     Tip("还有未写入的字。60 秒内在输入框按 Ctrl + Alt + Shift + V 恢复。");
     return true;
