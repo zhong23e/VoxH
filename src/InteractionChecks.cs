@@ -75,6 +75,54 @@ partial class Live {
         EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null,uint now=150)=>
             EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting,now);
         var msgBox=Chat();
+        // Exercise the actual message pump without registering a second
+        // system-wide shortcut or sending keys to the user's desktop.
+        using(var pump=new ShortcutPump(null)){
+            int caller=Environment.CurrentManagedThreadId;
+            var ran=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool posted=await pump.Post(()=>ran.TrySetResult(Environment.CurrentManagedThreadId));
+            Check("dedicated shortcut loop responds independently of caller",posted&&await ran.Task.WaitAsync(TimeSpan.FromSeconds(2))!=caller);
+        }
+        var chord=new WinChord();
+        int toggles=0,releases=0;
+        bool Key(int code,bool up=false,bool left=false,bool right=false,bool other=false){
+            var consumed=chord.Consume(code,up,left,right,other,out bool toggle,out bool release);
+            if(toggle)toggles++;
+            if(release)releases++;
+            return consumed;
+        }
+        Check("shortcut ignores plain H, conflicting modifiers and both Win keys",
+            !Key(72)&&!Key(72,left:true,other:true)&&!Key(72,left:true,right:true)&&toggles==0);
+        bool repeats=true;
+        for(int i=0;i<1000;i++){
+            bool left=i%2==0;
+            int mod=left?91:92;
+            Key(mod);
+            repeats&=Key(72,false,left,!left)&&Key(72,false,left,!left);
+            if(i%3!=0)Key(72,true);
+            Key(mod,true);
+        }
+        Check("1000 Win+H cycles swallow repeats, recover missing H-up and release the correct Win key",
+            repeats&&toggles==1000&&releases==1000);
+        chord.Reset();Key(91);Key(72,left:true);Key(72,true);Key(72,left:true);Key(72,true);Key(91,true);
+        Check("rapid stop with Win still held",toggles==1002&&releases==1001);
+        Check("focused text child still needs text or explicit legacy evidence",
+            EditorTarget.CanProbeTextChild(true,true,false,false)&&EditorTarget.CanProbeTextChild(true,false,false,true)&&
+            !EditorTarget.CanProbeTextChild(false,true,true,true)&&!EditorTarget.CanProbeTextChild(true,false,false,false));
+        foreach(var candidate in new[]{msgBox,kg,fb}){
+            using var probe=new Session(new()){target=candidate,started=true,ready=1};
+            Check("temporary provider gap blocks writing and allows two retries "+candidate.Id[0],
+                RetryMissingEditor(probe,null,click)&&probe.verify&&probe.checkVersion==1&&
+                RetryMissingEditor(probe,null,click)&&probe.verify&&probe.checkVersion==2&&
+                !RetryMissingEditor(probe,null,click));
+            probe.selectionMiss=0;
+            Check("different editor never enters retry "+candidate.Id[0],
+                !RetryMissingEditor(probe,new EditorTarget([77],new(0,0,100,100)),click));
+        }
+        using(var probe=new Session(new()){target=msgBox,started=true}){
+            Check("new ClawChat click never revives the old session",
+                !RetryMissingEditor(probe,null,null)&&!RetryMissingEditor(probe,null,click with{Time=710}));
+        }
         Check("ClawChat explicit host and append-only at 150% DPI",ClawHost("clawchat")&&!ClawHost("Flutter")&&
             msgBox is {ClawChat:true,Fallback:true,Search:false}&&msgBox.Tail(39,5)==null);
         Check("ClawChat at 100% DPI on left monitor",EditorTarget.ChatIdentity(12,7,new(-1100,0,1052,800),96,

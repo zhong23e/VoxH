@@ -26,8 +26,14 @@ partial class Live {
     Tip("还有未写入的字。60 秒内在输入框按 Ctrl + Alt + Shift + V 恢复。");
  }
  void EndAfterFocusLoss(Session x){
+    bool early=x.written==0&&x.clock.ElapsedMilliseconds<3500&&x.window==GetForegroundWindow();
     Interrupted(x);
     Cancel(true);
+    if(early){
+        Bridge.Issue=2;bridge.Publish();
+        if(fragment.Peek(Environment.TickCount64)==null)
+            Tip(Language.English?"Dictation stopped because the input field lost focus.":"听写已停止，启动后没能持续确认输入框焦点。");
+    }
  }
  internal static bool SafeDestination(EditorTarget original,EditorTarget current)=>
     original!=null&&current!=null&&original.SameAs(current)&&!original.Selected&&!current.Selected&&

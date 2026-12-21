@@ -256,6 +256,8 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         if(r==null||r.Length<4||r[3]<=0)return Rectangle.Empty;
         return new((int)r[0],(int)r[1],Math.Max(1,(int)r[2]),(int)Math.Ceiling(r[3]));
     }
+    internal static bool CanProbeTextChild(bool focused,bool text,bool rich,bool editableLegacy)=>
+        focused&&(text||rich||editableLegacy);
     static EditorTarget FromCached(IUIAutomationElement el,bool caret=false) {
         if(el==null||el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
         var kind=el.CachedControlType;
@@ -269,7 +271,13 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         bool text=Available(el,UIA_IsTextPatternAvailablePropertyId);
         bool rich=Available(el,UIA_IsTextEditPatternAvailablePropertyId);
         if(combo&&(!value||(!text&&!rich)))return null;
-        if(custom&&!textbox&&!combo&&el.CachedIsKeyboardFocusable==0&&!rich)return null;
+        // Some providers report keyboard focus on a text child while only
+        // the parent is marked focusable. Still require writable evidence below.
+        bool legacy=custom&&el.CachedHasKeyboardFocus!=0&&Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId)&&
+            CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId));
+        if(custom&&!textbox&&!combo&&el.CachedIsKeyboardFocusable==0){
+            if(!CanProbeTextChild(el.CachedHasKeyboardFocus!=0,text,rich,legacy)||UnsafeElement(el))return null;
+        }
         if(value) {
             object readOnly=el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1);
             if(readOnly is true)return null;
@@ -296,9 +304,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
                 }
             }catch(COMException){if(!writable)return null;}
         }
-        if(!writable&&custom&&el.CachedHasKeyboardFocus!=0&&Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId)) {
-            writable=CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId));
-        }
+        writable|=legacy;
         if(!writable)return null;
         if(rich) {
             try {

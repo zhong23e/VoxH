@@ -43,9 +43,12 @@ partial class Live:Form{
   g=new(){size=SizeOf<Gui>()};
   return thread!=0&&GetGUIThreadInfo(thread,ref g)&&(g.flags&30)==0&&g.active==window?window:0;
  }
+ // A missing child HWND is not evidence that focus moved to the parent.
+ // Root-only targets can still use their original top-level handle.
+ static nint ActiveEditor(Session x)=>x.target?.Fallback==true&&x.focus==x.window?
+     TargetFocusOrWindow(x.window):TargetFocus();
  static bool Same(Session x)=>x.window==GetForegroundWindow()&&
-  x.target?.MatchesClick(chatClick)!=false&&
-  (x.target?.Fallback==true?x.focus==TargetFocusOrWindow(x.window):x.focus==TargetFocus());
+  x.target?.MatchesClick(chatClick)!=false&&x.focus==ActiveEditor(x);
  static bool Other()=>Down(16)||Down(17)||Down(18);
  static bool Mod()=>Other()||Down(91)||Down(92);
 
@@ -55,6 +58,7 @@ partial class Live:Form{
  readonly ContextMenuStrip menu=new();
  TrayMenu trayPopup;
  readonly Proc key,mouse;
+ readonly ShortcutPump shortcutPump;
  readonly System.Windows.Forms.Timer tick=new(){Interval=35};
  Icon brand;
  bool inverse;
@@ -78,7 +82,7 @@ partial class Live:Form{
   if(pid==0)return false;
   try{using var proc=Process.GetProcessById((int)pid);return proc.ProcessName=="VoxH.Settings";}catch{return false;}
  }
- Session session;
+ volatile Session session;
  nint hook,mousehook;
  bool escapeHeld,installing,exiting,sessionLocked,sleeping;
  DictationKey shortcut=DictationKey.Parse(Local.Current.Shortcut);
@@ -138,6 +142,7 @@ partial class Live:Form{
  public Live() {
   key=Keyboard;mouse=MouseEvent;
   var handle=Handle;
+  shortcutPump=new(this);
   readyFlag=bridge.Flag(Bridge.Ready);recordingFlag=bridge.Flag(Bridge.Active);
   keyStamp=Local.KeyStamp;
   bridge.Listen(Bridge.Reload,this,()=>ApplySettings());bridge.Listen(Bridge.Clear,this,Metrics.Clear);
@@ -182,7 +187,7 @@ partial class Live:Form{
    bool changed=false;
    if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
    if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
-   if(changed&&(sessionLocked||sleeping)) {queuedStart=null;chatClick=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
+   if(changed&&(sessionLocked||sleeping)) {Interlocked.Increment(ref cancelledStarts);queuedStart=null;chatClick=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
    else if(changed||m.Msg==explorerStarted) {
     if(changed)Connection.Resume();
     SafeBeginInvoke(()=>{if(!exiting)InstallShortcut();});
@@ -202,6 +207,7 @@ partial class Live:Form{
     var previous=hook;hook=next;
     if(previous!=0)UnhookWindowsHookEx(previous);
     heldKey=0;escapeHeld=false;win=0;
+    _=shortcutPump.Bind();
     tray.Text=title+" · Win + H";
     readyFlag.Set();
     if(manual)Tip("Win + H 已重新连接。");
@@ -215,6 +221,7 @@ partial class Live:Form{
  protected override void OnFormClosed(FormClosedEventArgs e) {
   exiting=true;updating?.Cancel();Cancel();ClearHistory();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
   SetupRestart(false);Interlocked.Exchange(ref restarting,1);Connection.Invalidate();WTSUnRegisterSessionNotification(Handle);
+  shortcutPump.Dispose();
   if(hook!=0)UnhookWindowsHookEx(hook);
   Metrics.FlushPending();
   readyFlag.Reset();recordingFlag.Reset();Metrics.Changed-=PublishStats;bridge.Dispose();tray.Dispose();brand?.Dispose();menu.Dispose();trayPopup?.Dispose();status?.Dispose();tick.Dispose();
@@ -310,6 +317,7 @@ partial class Live:Form{
    // by other programs still reach here, but they cannot toggle dictation with Win+H.
    bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace));
    if(stop){
+    Interlocked.Increment(ref cancelledStarts);
     ClearFragment();
     if(queuedStart!=null){
      queuedStart=null;
@@ -344,26 +352,12 @@ partial class Live:Form{
      if(session==null&&Local.Current.GameMode&&InGame())return CallNextHookEx(0,code,w,l);
      heldKey=k;
      if(system)win=Down(91)?91:92;
-     var action=ShortcutFor(queuedStart!=null,session);
-     if(action!=ShortcutAction.Start){
-      queuedStart=null;
-      if(session is {stopped:false} currentRun)Cut(currentRun,settle:true,allowUndo:true);
-      if(action==ShortcutAction.CancelPending)NotifyCancelledStart();
-      return 1;
-     }
-     nint pressed=GetForegroundWindow();
-     var ticket=queuedStart=new object();
-     SafeBeginInvoke(()=>{
-      if(queuedStart!=ticket)return;
-      queuedStart=null;
-      StartListening(pressed);
-     });return 1;
+     Toggle(GetForegroundWindow());return 1;
     }
    }
    if(!up&&!modifier&&chatClick!=null&&LeavesChat(k,Down(17)||Down(18)||Down(91)||Down(92),Down(16)))chatClick=null;
    if(up&&win==k&&win!=0){
-    win=0;var keys=new[]{K(0xe8),K(0xe8,2),K(k,3)};
-    if(SendInput(3,keys,40)==3)return 1;
+    win=0;if(ReleaseWin(k))return 1;
    }
    if(!modifier&&session is {} current&&!current.stopped) {
     if(!up&&(current.Finishing||current.target?.ClawChat==true||(current.target==null||current.target.Fallback)&&k==9)){Cut(current);return CallNextHookEx(0,code,w,l);}
@@ -385,7 +379,7 @@ partial class Live:Form{
  bool GuardFocus(Session x){
   if(session!=x||x.stopped)return false;
   nint front=GetForegroundWindow();
-  nint active=front==x.window?(x.target?.Fallback==true?TargetFocusOrWindow(x.window):TargetFocus()):0;
+  nint active=front==x.window?ActiveEditor(x):0;
   switch(FocusAcquisition.Check(x.window,x.focus,front,active,Environment.TickCount64,ref x.focusGap)){
    case FocusDecision.Ready:return true;
    case FocusDecision.Recheck:x.Protect();Recheck(x,0);return true;
@@ -430,6 +424,12 @@ partial class Live:Form{
  // after manual key input. An actual IMM composition or selection has no timeout.
  bool Editing(Session x)=>x.target?.Selected==true||x.WaitForIme(x.target)||Environment.TickCount64<x.edit.ResumeAt||
     (Down(1)&&status?.Dragging!=true)||Down(2)||Down(4)||Mod()||Composing(x.focus);
+ static bool RetryMissingEditor(Session x,EditorTarget observed,ChatClick click){
+  if(observed!=null||x.target==null||!x.target.MatchesClick(click)||x.selectionMiss>=2)return false;
+  // Recheck also blocks Flush. Never use a cached editor for a write during a gap.
+  Recheck(x,++x.selectionMiss==1?32:68);
+  return true;
+ }
  async void Verify(Session x){
   if(x.checking||x.stopped||session!=x)return;
   x.checking=true;
@@ -443,7 +443,8 @@ partial class Live:Form{
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
     if(version!=x.checkVersion)return;
-    if(fbCurrent==null||!x.target.SameAs(fbCurrent)){EndAfterFocusLoss(x);return;}
+    if(RetryMissingEditor(x,fbCurrent,chatClick))return;
+    if(!x.target.SameAs(fbCurrent)||!fbCurrent.MatchesClick(chatClick)){EndAfterFocusLoss(x);return;}
     x.replacement=null;x.selectionMiss=0;
     x.target=fbCurrent;x.verify=false;
     x.lastChecked=Environment.TickCount64;
@@ -459,9 +460,7 @@ partial class Live:Form{
    if(session!=x||x.stopped)return;
    if(!GuardFocus(x))return;
    if(version!=x.checkVersion)return;
-   if(current==null&&x.selectionMiss++<2) {
-    Recheck(x,x.selectionMiss==1?32:68);return;
-   }
+   if(RetryMissingEditor(x,current,chatClick))return;
    if(!x.target.SameAs(current)){
     if(!x.target.SameSlot(current)||Environment.TickCount64-x.movedAt<650){EndAfterFocusLoss(x);return;}
     // A renderer may replace its DOM node in place. Confirm twice, and
@@ -486,7 +485,7 @@ partial class Live:Form{
    status?.Follow(x.window,current.Bounds,Caret(x,composing),composing);
    Flush(x,true);
   }catch{
-   if(session==x&&!x.stopped){
+   if(session==x&&!x.stopped&&version==x.checkVersion){
     if(x.selectionMiss++==0)Recheck(x,38);else EndAfterFocusLoss(x);
    }
   }
@@ -552,7 +551,7 @@ partial class Live:Form{
   int p=0;
   for(int i=0;i<erase;i++){events[p++]=K(8);events[p++]=K(8,2);}
   foreach(var c in add){events[p++]=K(0,4,c);events[p++]=K(0,6,c);}
-  if(x.verify||!Same(x)||Mod()||!x.CanWrite(session))return;
+  if(x.verify||!Same(x)||Mod()||!x.CanWrite(session)||Volatile.Read(ref pendingToggles)!=0)return;
   if(SendInput((uint)events.Length,events,40)!=events.Length){Bridge.Issue=3;bridge.Publish();Cancel();Tip("写入失败。请确认目标窗口和 VoxH 的权限级别一致，并重新选中输入框。");return;}
   if(x.target?.ClawChat==true&&add.Length>0)
    chatClick=x.target.AfterChatWrite(chatClick,unchecked((uint)Environment.TickCount));
@@ -606,7 +605,7 @@ partial class Live:Form{
    if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
    x.focus=match.Handle;x.target=match.Editor;
    if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":MissingField(app));return;}
-   if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
+   if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){EndAfterFocusLoss(x);return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    if(profile!=null){
     try{if(await profile.WaitAsync(TimeSpan.FromMilliseconds(120)) is {} device){
@@ -614,7 +613,7 @@ partial class Live:Form{
       if(x.earlyHandle==0)x.activeDistance=x.cfg.MicMode;
     }}
     catch(TimeoutException){}
-    if(!StillHere()||!Same(x)){if(session==x)Cancel();return;}
+    if(!StillHere()||!Same(x)){if(session==x&&!x.stopped)EndAfterFocusLoss(x);return;}
    }
    x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
    x.collectHistory=x.cfg.KeepHistory&&!Profiles.NoVoiceActions(app)&&!x.target.Fallback&&!x.target.Search&&x.cfg.Profile!=AppProfile.Search&&
