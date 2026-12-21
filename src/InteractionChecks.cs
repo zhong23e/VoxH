@@ -71,6 +71,20 @@ partial class Live {
         Check("KuGou search is append-only and stable",kg is {Search:true,KuGouSearch:true}&&kg.SameAs(Search())&&!kg.SameAs(Search(left:120)));
         Check("KuGou rejects protected or stale focus",Search(password:true)==null&&Search(enabled:false)==null&&
             Search(focused:false)==null&&Search(writable:false)==null&&Search(owner:9)==null);
+        var click=new ChatClick(39,new(1123,1383),100);
+        EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null)=>
+            EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting);
+        var msgBox=Chat();
+        Check("ClawChat explicit host and append-only at 150% DPI",ClawHost("clawchat")&&!ClawHost("Flutter")&&
+            msgBox is {ClawChat:true,Fallback:true,Search:false}&&msgBox.Tail(39,5)==null);
+        Check("ClawChat at 100% DPI on left monitor",EditorTarget.ChatIdentity(12,7,new(-1100,0,1052,800),96,
+            new(414,782),new(39,new(-580,770),100),true)!=null);
+        Check("ClawChat rejects search, sidebar and button clicks",Chat(186,119)==null&&Chat(150)==null&&
+            Chat(at:click with{Point=new(622,333)})==null&&Chat(at:click with{Point=new(1840,1383)})==null);
+        Check("ClawChat invalidates stale clicks and changed focus",click.Fresh(30099)&&!click.Fresh(30101)&&
+            msgBox.MatchesClick(click)&&!msgBox.MatchesClick(null)&&!msgBox.MatchesClick(click with{Time=101})&&
+            !msgBox.SameAs(Chat(at:click with{View=40}))&&Chat(186,119,false)==null);
+        Check("ClawChat caret may move during dictation",msgBox.SameAs(Chat(822,1060,false))&&Chat(822,1060)==null);
         Check("Codex desktop host aliases",FieldBudget("ChatGPT")==FieldBudget("Codex")&&FieldBudget("ChatGPT")>FieldBudget("notepad"));
         var startup=System.Diagnostics.Stopwatch.StartNew();
         var switched=await FocusAcquisition.Find(()=>true,()=>21,(_,_)=>startup.ElapsedMilliseconds<1550?null:fb,

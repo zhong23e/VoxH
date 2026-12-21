@@ -44,6 +44,7 @@ partial class Live:Form{
   return thread!=0&&GetGUIThreadInfo(thread,ref g)&&(g.flags&30)==0&&g.active==window?window:0;
  }
  static bool Same(Session x)=>x.window==GetForegroundWindow()&&
+  x.target?.MatchesClick(chatClick)!=false&&
   (x.target?.Fallback==true?x.focus==TargetFocusOrWindow(x.window):x.focus==TargetFocus());
  static bool Other()=>Down(16)||Down(17)||Down(18);
  static bool Mod()=>Other()||Down(91)||Down(92);
@@ -352,12 +353,13 @@ partial class Live:Form{
      });return 1;
     }
    }
+   if(!up&&!modifier&&chatClick!=null)chatClick=null;
    if(up&&win==k&&win!=0){
     win=0;var keys=new[]{K(0xe8),K(0xe8,2),K(k,3)};
     if(SendInput(3,keys,40)==3)return 1;
    }
    if(!modifier&&session is {} current&&!current.stopped) {
-    if(!up&&(current.Finishing||(current.target==null||current.target.Fallback)&&k==9)){Cut(current);return CallNextHookEx(0,code,w,l);}
+    if(!up&&(current.Finishing||current.target?.ClawChat==true||(current.target==null||current.target.Fallback)&&k==9)){Cut(current);return CallNextHookEx(0,code,w,l);}
     // Manual edits, shortcuts and navigation seal the voice suffix. Never take over Ctrl+Z.
     bool navigate=k is 9 or 18 or >=33 and <=40 or 45 or 46 ||Down(17);
     if(!up&&navigate)current.movedAt=Environment.TickCount64;
@@ -429,6 +431,7 @@ partial class Live:Form{
    if(x.target?.Fallback==true){
     var previous=x.target;
     var fbCurrent=await FocusAcquisition.GatedRead(()=>previous.KuGouSearch?KuGouField(x.window,x.focus):
+        previous.ClawChat?ChatField(x.window,x.focus,false):
         previous.Composer?ComposerField(x.window,x.focus):EditorTarget.TryFallback(x.window,x.focus),420);
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
@@ -593,7 +596,7 @@ partial class Live:Form{
        });
    if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
    x.focus=match.Handle;x.target=match.Editor;
-   if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":"未找到可编辑的输入框，请确认光标位置。");return;}
+   if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":MissingField(app));return;}
    if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    if(profile!=null){

@@ -4,7 +4,10 @@ using static Art;
 
 partial class Live {
  [STAThread]static int Main(string[] args) {
-  if(args.Contains("/inspect-field"))return ReportField().GetAwaiter().GetResult();
+  if(args.Contains("/inspect-field")){
+   ApplicationConfiguration.Initialize();
+   return RunFieldReport();
+  }
   bool restarted=false;
   if(args.Length==0||args.Any(a=>a.StartsWith("--velo")||a.StartsWith("--squirrel"))||args.Contains("/quiet")||args.Contains("/recover")){
    Velopack.VelopackApp.Build()
@@ -71,6 +74,7 @@ partial class Live {
   using var mutex=new Mutex(true,@"Local\ZhongVoice_1",out bool first);
   if(!first){if(!args.Contains("/quiet"))signal.Set();return 0;}
   ApplicationConfiguration.Initialize();
+  using var clicks=new ChatClicks();
   using var live=new Live();
   var listener=ThreadPool.RegisterWaitForSingleObject(signal,(_,_)=>{
     try{if(!live.IsDisposed)live.BeginInvoke(live.Settings);}catch(InvalidOperationException){}
