@@ -14,10 +14,23 @@ sealed record Usage(long Input,long Output) {
         }catch{return null;}
     }
 }
+enum CapturePath { Unknown, Standard, Speech, Compatibility }
 enum Handoff { None, NoKey, Unavailable, Account, Timeout, Interrupted, NoResult }
 sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,long Written,long Speech,
                      long AudioMs,int Characters,Usage Bill,bool Retried,bool Reused=false,
-                     bool Cloud=true,bool Offline=false,long LocalReady=0,long CloudMs=0,int Reopens=0,long Sequence=0,bool Blocked=false,int Corrections=0,bool Streaming=false,CloudVendor Provider=CloudVendor.Qwen,bool Failed=false,Handoff Reason=Handoff.None,int Swaps=0) {
+                     bool Cloud=true,bool Offline=false,long LocalReady=0,long CloudMs=0,int Reopens=0,long Sequence=0,bool Blocked=false,int Corrections=0,bool Streaming=false,CloudVendor Provider=CloudVendor.Qwen,bool Failed=false,Handoff Reason=Handoff.None,int Swaps=0,CapturePath Capture=CapturePath.Unknown) {
+    public string Advice=>this switch{
+        {Written:>0}=>"最近一次听写已写入文字。",
+        {Heard:>0} or {Blocked:true}=>"已识别但未写入。请结束选词，并检查目标输入框。",
+        {Failed:true}=>"请检查识别服务和最近异常。",
+        {AudioMs:<1000}=>"请等到文字出现后再停止听写。",
+        {Speech:0}=>"请在设备与用量中测试麦克风，检查音量条是否变化。",
+        _=>"检测到声音但没有文字，请检查听写语言和识别服务。"
+    };
+    public string CaptureNote=>Capture switch {
+        CapturePath.Standard=>"常规录音",CapturePath.Speech=>"Windows 语音模式",
+        CapturePath.Compatibility=>"语音模式不可用，已恢复常规录音",_=>"暂无记录"
+    };
     public long FromSpeech=>Speech>0&&Written>=Speech?Written-Speech:0;
     public static string Ms(long value)=>value>0?$"{value:N0} ms":"—";
     public string Route=>Offline?(Cloud?Provider.Label()+"转离线":"本地离线"):Provider!=CloudVendor.Qwen?Provider.Label():Streaming?"千问 Streaming":"千问 Message";

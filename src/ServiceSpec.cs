@@ -7,7 +7,7 @@ static class ServiceSpec {
             "?model="+Uri.EscapeDataString(o.CustomModel)+"&language=multi&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true&endpointing="+o.Silence)),
         CloudVendor.Custom=>throw new InvalidDataException("请检查自定义服务的 WSS 地址、协议和模型。"),
         CloudVendor.Doubao=>new("wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"),
-        CloudVendor.Deepgram=>new("wss://api.deepgram.com/v1/listen?model=nova-3&language=multi&language_hint=zh-CN&language_hint=en&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true&endpointing="+o.Silence),
+        CloudVendor.Deepgram=>new("wss://api.deepgram.com/v1/listen?model=nova-3&language="+(o.English()?"en":"multi&language_hint=zh-CN&language_hint=en")+"&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true&endpointing="+o.Silence),
         _=>throw new ArgumentOutOfRangeException()
     };
     internal static Dictionary<string,string> Headers(CloudVendor vendor,string key,Options config=null)=>vendor switch{

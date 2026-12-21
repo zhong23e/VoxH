@@ -22,7 +22,7 @@ select.input{color:var(--text-primary);background:var(--bg-popover);appearance:a
  color-scheme:light;isolation:isolate;
 }
 html[data-theme="dark"] #guide{
- --paper:var(--bg-canvas);--ink:#efefeb;--soft:#c1c0ba;--caption:#adada6;
+ --paper:#191918;--ink:#efefeb;--soft:#c1c0ba;--caption:#adada6;
  --rule:#393936;--edge:#65655f;--strong:#b3b3a9;--muted-fill:#323230;
  --choice:rgba(35,35,33,.83);--selected:rgba(46,46,43,.94);
  --cta:#eaeae4;--cta-hover:#fffefa;--cta-ink:#1b1b19;--meter:#babbb3;
@@ -81,3 +81,24 @@ html[data-theme="dark"] .soundfield{filter:invert(1);opacity:.76}
 #guide #guide-help{font-size:12px;text-decoration:underline;text-underline-offset:3px}
 #guide h1:focus{outline:none}
 #guide button:focus-visible{outline:2px solid var(--border-focus);outline-offset:3px}
+#guide .speech-choice{display:flex;align-items:center;justify-content:center;gap:12px;margin:24px auto 0;font-size:13px;color:var(--caption)}
+#guide .speech-choice select{width:auto;min-width:138px;font-size:13px;color:var(--ink);background:var(--paper);border:1px solid var(--rule);padding:5px 10px}
+.mic-controls,.style-buttons{display:flex;align-items:center;gap:10px;min-width:0}
+.mic-controls select.input{flex:1;min-width:0;width:0;text-overflow:ellipsis}
+.mic-controls button{white-space:nowrap}
+.mic-track{overflow:hidden;border-radius:4px;height:4px;margin:14px 0 9px;background:var(--bar-track)}
+.mic-track i{display:block;width:0;height:100%;background:var(--bar-fill-final)}
+#device-policy{margin-top:3px}
+#guide #guide-mic{background:var(--paper);color:var(--ink);border:1px solid var(--rule);padding:6px 10px;font-size:13px}
+#guide #guide-refresh,#guide #guide-full{color:var(--caption);font-size:13px}
+#guide #guide-full{margin-top:12px;text-decoration:underline}
+#guide .meterline{height:88px}
+.style-buttons{flex-wrap:wrap;gap:7px}
+.style-buttons button{background:var(--bg-subtle);border:1px solid var(--border-hairline);color:var(--text-secondary);padding:6px 14px;border-radius:20px;font:inherit;font-size:13px;cursor:pointer}
+.style-buttons button[aria-pressed=true]{background:var(--control-on);color:var(--control-on-ink)}
+.style-example{color:var(--text-primary);font-size:15px;margin:16px 0 6px;line-height:1.6}
+#mic-panel,#writing-style{padding-bottom:14px}
+#mic-panel>.mic-controls,.style-buttons{padding-top:12px}
+.style-buttons button:focus-visible,#guide button:focus-visible,.select-opt:focus-visible,.select-trigger:focus-visible{outline:2px solid var(--border-focus);outline-offset:2px}
+#guide .guide-startup{display:inline-flex;align-items:center;gap:8px;margin-top:20px;color:var(--caption);font-size:13px;cursor:pointer}
+#guide .guide-startup input{width:15px;height:15px;accent-color:var(--ink)}

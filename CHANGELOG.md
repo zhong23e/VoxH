@@ -4,6 +4,38 @@
 
 ## Unreleased
 
+## 4.8.0
+
+- 六页设置改用分区列表，应用规则、诊断和使用引导移到侧栏。All six settings pages now use grouped lists. App rules, diagnostics and the guide are in the sidebar.
+- 点击首页键帽可展开快捷键说明。点阵声波可以暂停，并跟随系统减少动态效果。Click the keycaps to reveal shortcuts. The animated waveform has a pause control and respects reduced motion.
+
+## 4.7.1
+
+- 新增「仅句中逗号」预设，过滤其他常见自动标点，等待后文再显示逗号。The optional Inner commas preset withholds trailing commas and filters other common automatic marks.
+- 减少尾字跳动时，标点会等待后续文字一起显示。When stabilizing interim text, a separator waits for the following character.
+
+## 4.7.0
+
+- 退格默认立即停止听写，未写入的结果会丢弃。Backspace stops dictation by default and passes through to the editor.
+- 「输入与标点」可恢复边退格边听写和改词建议。Disable Stop on Backspace to resume mixed editing and correction suggestions.
+- 六个设置页更新了浅色和深色主题，首页加入可暂停的声波动画。Updated both themes across all six pages and added a pausable waveform.
+- 默认提示音改名「灵动」，音频与音量保持不变。The original cue is now called Lively. Its audio and volume are unchanged.
+
+## 4.6.0
+
+- 引导和设置支持指定麦克风、刷新和本机试音。Pinned microphones, refresh and local level checks during setup and in Settings.
+- 引导提供登录启动选项和 Lite 版下载指引。Optional startup at sign-in and a link to the full edition from Lite.
+- 新增标点预设、听写诊断建议和键盘操作改进。Punctuation presets, diagnostic advice and keyboard navigation.
+
+## 4.5.1
+
+- 听写优先使用 Windows 语音模式减轻外放干扰，设备不支持时恢复常规录音。新增收音方式诊断和手动开关。Prefer Windows speech capture during playback, with automatic fallback, capture diagnostics and a manual switch.
+
+## 4.5.0
+
+- 中英文界面独立切换，英文听写、口令、标点与句间空格。English UI, speech hints, formatting and commands.
+- 两个版本均可连接兼容的本机语音服务，支持可选密钥和静音测试。Loopback transcription for both editions, with optional credentials and a silent test.
+
 ## 4.4.0
 
 - 手打、粘贴、退格或移动光标后，仅允许回改随后新写入且可核对的听写内容。Corrections resume on verified speech after a manual edit.

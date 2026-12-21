@@ -34,3 +34,17 @@ Backup cloud accounts are opt-in in automatic mode. Another cloud account can be
 Open **个人词典** (dictionary), find **本机试改** (local preview), select Codex and try the line above with built-in terms and app profiles enabled. Add one `heard=preferred` pair per line.
 
 ![本机试改 / Local dictionary preview](assets/dictionary.png)
+
+## 自建模型 / Local transcription server
+
+完整版与 Lite 均可连接已运行的本机语音转写服务。选择「自建服务」会启用「仅本地」。输入完整接口路径，例如 `http://127.0.0.1:8000/v1/audio/transcriptions`。模型名填写服务实际提供的 ID。允许 localhost、127.0.0.1 和 [::1]，禁用代理及重定向。密钥可留空。测试按钮只发送一秒静音。
+
+Both editions support a running loopback HTTP(S) service. Choose **Speech services → Local server** and enter the full path. Use the model ID served by your deployment. Optional bearer keys are protected separately and bound to the endpoint and model. Test sends one second of silence. No proxy, redirects or cloud fallback.
+
+- POST multipart/form-data with `file` (mono PCM16 WAV, 16 kHz), `model`, `response_format=json` and `language=en` in English mode. Return HTTP 200 and JSON `{"text":"Hello world"}`.
+- 同一段语音可能发送多次以修正中间结果，最长 12 秒分段。停止立即取消等待，可能舍弃未上屏尾词。服务进程及其显存由部署者管理。请确认服务本身的日志和转发策略。
+- Previews resend the growing utterance, capped at 12 seconds. Stopping cancels pending requests and drops unfinished words. The external service manages its own logging, forwarding, shutdown and GPU memory.
+
+## 英文听写 / English dictation
+
+Qwen [Message](https://help.aliyun.com/en/model-studio/qwen-asr-message-client-events) and [Streaming](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-streaming-client-events) receive an English hint. [Deepgram](https://developers.deepgram.com/docs/models-languages-overview) uses English. [Doubao](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh), custom streaming endpoints and bundled recognition keep their own language detection. English formatting applies across providers.

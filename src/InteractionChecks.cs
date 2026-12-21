@@ -30,7 +30,37 @@ partial class Live {
         try{_=new Lexicon(new Options(Words:"test=甲\nTEST=乙"));Check("personal duplicate rejected",false);}
         catch(FormatException error){Check("personal duplicate identified",error.Message.Contains("个人词典第 2 行"));}
         PlaybackChecks.Run(Check);
+        await EnglishChecks.Run(Check);
         var old=JsonSerializer.Deserialize<Options>("""{"Fast":true,"WarmIdle":true}""");
+        var micConfig=old with{CaptureId="fixture-id",SpeechCapture=false};
+        var restoredMic=JsonSerializer.Deserialize<Options>(JsonSerializer.Serialize(micConfig)).Normalize();
+        Check("mic choice persists, old profiles follow default",old.Normalize().CaptureId==""&&restoredMic.CaptureId=="fixture-id"&&!restoredMic.SpeechCapture);
+        Check("missing microphone never falls back",!SpeechCapture.CanFallBack(new MissingMicrophone()));
+        var adviceSample=new Sample(1,100,50,90,0,0,0,2100,0,null,false);
+        Check("diagnosis separates low signal from no response",adviceSample.Advice.Contains("麦克风")&&(adviceSample with{Speech=300}).Advice.Contains("识别服务"));
+        Check("diagnosis separates blocked writing from success",(adviceSample with{Heard=400}).Advice.Contains("未写入")&&(adviceSample with{Heard=400,Written=403}).Advice.Contains("已写入"));
+        Check("speech capture upgrade and opt out",old.SpeechCapture&&
+            !JsonSerializer.Deserialize<Options>("""{"SpeechCapture":false}""").Normalize().SpeechCapture);
+        Check("speech device fallback only",SpeechCapture.CanFallBack(new COMException())&&
+            SpeechCapture.CanFallBack(new TimeoutException())&&!SpeechCapture.CanFallBack(new MicFailure("stop",false))&&
+            !SpeechCapture.CanFallBack(new OperationCanceledException()));
+        Check("speech PCM layout",Marshal.SizeOf<SpeechCapture.Format>()==18&&SpeechCapture.Pcm.bps==32000&&Audio.FrameBytes==640);
+        var pcmInput=Enumerable.Range(0,Audio.FrameBytes*3).Select(i=>(byte)(i%239+1)).ToArray();
+        nint packet=Marshal.AllocHGlobal(pcmInput.Length);
+        try{
+            Marshal.Copy(pcmInput,0,packet,pcmInput.Length);
+            var join=new SpeechCapture.Frames();
+            List<byte[]> emitted=new();
+            join.Push(packet,278,false,false,emitted.Add,default);
+            join.Push(packet+278,1002,false,false,emitted.Add,default);
+            Check("speech nonuniform device packets",emitted.Count==2&&emitted.SelectMany(a=>a).SequenceEqual(pcmInput.Take(1280)));
+            join.Push(packet,320,false,false,emitted.Add,default);
+            join.Push(0,640,true,true,emitted.Add,default);
+            Check("speech gaps drop partial samples and silence ignores pointer",emitted.Count==3&&emitted[2].All(b=>b==0));
+            using var cut=new CancellationTokenSource();
+            join.Push(packet,1920,false,false,b=>{emitted.Add(b);cut.Cancel();},cut.Token);
+            Check("speech stops inside a packet",emitted.Count==4&&emitted[3].SequenceEqual(pcmInput.Take(640)));
+        }finally{Marshal.FreeHGlobal(packet);}
         Check("upgrade defaults",old.Rescue&&old.Spacing&&old.Learn&&old.UniversalInput&&!old.Periods&&!old.SendWords&&old.Fast&&old.WarmIdle);
         var opt=JsonSerializer.Deserialize<Options>("""{"Rescue":false,"Learn":false,"Spacing":false,"UniversalInput":false}""");
         Check("off switches preserved",!opt.Rescue&&!opt.Learn&&!opt.Spacing&&!opt.UniversalInput);
@@ -97,6 +127,18 @@ partial class Live {
         using(var early=new Session(new())){
             early.CloseOutput(true);
             Check("stop before editor ready",!early.keepUndo&&!early.CanWrite(early)&&!early.Receive(early,"未开口"));
+        }
+        Check("upgrade stops on backspace",old.StopOnBackspace&&IsStopKey(8,old.StopOnBackspace));
+        var continuing=JsonSerializer.Deserialize<Options>("""{"StopOnBackspace":false}""");
+        Check("optional mixed deletion preserves escape and enter",!IsStopKey(8,continuing.StopOnBackspace)&&IsStopKey(13,false)&&IsStopKey(27,false));
+        using(var cut=new Session(old)){
+            cut.Receive(cut,"已上屏",1);
+            cut.Wrote("已上屏",0,"已上屏",Environment.TickCount64);
+            cut.Receive(cut,"已上屏未完成",1);
+            if(IsStopKey(8,cut.cfg.StopOnBackspace))cut.CloseOutput();
+            Check("backspace drops pending text immediately",cut.stopped&&cut.pending==null&&!cut.keepUndo);
+            Check("backspace blocks late final and next sentence",!cut.Receive(cut,"意外回改",1,true)&&
+                !cut.Receive(cut,"下一句",2)&&cut.PlanOutput(cut,Environment.TickCount64+5000)==null);
         }
         var fence=new DeletionFence();
         fence.Mark("今天",280,300);

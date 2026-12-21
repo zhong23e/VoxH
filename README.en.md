@@ -18,20 +18,22 @@
 
 ## Quick start
 
-1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v4.4.0/VoxH-4.4.0-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v4.4.0/VoxH-4.4.0-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
-2. Choose **本地听写** (local) to start without an account, or [configure a cloud provider](docs/PROVIDERS.md) with your own API key. Provider charges may apply. The settings UI is currently in Chinese.
+1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
+2. Choose **On device** to start without an account, or [configure a cloud provider](docs/PROVIDERS.md) with your own API key. Provider charges may apply. Select **English** on the welcome screen or the first Settings page.
 3. Click inside Notepad, press <kbd>Win</kbd> + <kbd>H</kbd> once and say “Meet me at three.” Wait for the last word to appear, then press the shortcut again.
 
-Cloud only? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v4.4.0/VoxH-4.4.0-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
+Choose a microphone and test it locally during setup. Change it later under **Devices & usage**. Choose Chat, Inner commas, Writing or Minimal in **Text & punctuation**. If no text appears, run diagnostics for a suggested fix.
 
-> 4.4.0 is an unsigned public beta candidate. Downloads work once the matching release is public. Until then, [build from source](docs/BUILD.md). [Checksums](https://github.com/zhong23e/VoxH/releases/download/v4.4.0/VoxH-4.4.0-SHA256SUMS.txt)
+Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
+
+> 4.8.0 is an unsigned public beta candidate. Downloads work once the matching release is public. Until then, [build from source](docs/BUILD.md). [Checksums](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-SHA256SUMS.txt)
 
 ### Install with a coding agent
 
 ```text
-Install VoxH v4.4.0 full portable on Windows x64. Use only the v4.4.0 release at https://github.com/zhong23e/VoxH.
+Install VoxH v4.8.0 full portable on Windows x64. Use only the v4.8.0 release at https://github.com/zhong23e/VoxH.
 Check existing installations and running instances. Never overwrite or force quit.
-Download VoxH-4.4.0-win-x64.zip and VoxH-4.4.0-SHA256SUMS.txt.
+Download VoxH-4.8.0-win-x64.zip and VoxH-4.8.0-SHA256SUMS.txt.
 Match the exact filename and verify SHA-256. Stop and explain if unpublished, missing or invalid.
 Check .NET 8 Desktop x64 and WebView2.
 Extract the entire ZIP to a new user folder, create a non-conflicting desktop shortcut to the top-level VoxH.exe,
@@ -39,7 +41,7 @@ launch it once, verify engine readiness and report the path.
 Do not elevate, weaken security, enable startup, access keys or start recording.
 ```
 
-[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v4.4.0/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
+[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
 
 ```powershell
 .\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
@@ -57,19 +59,26 @@ Say “Open”, type the app name and a comma, then say “try voice typing”. 
 | --- | --- |
 | <kbd>Win</kbd> + <kbd>H</kbd> | Toggle dictation. No need to hold the keys. |
 | <kbd>Enter</kbd> | Stop immediately. The focused app handles send or newline. |
+| <kbd>Backspace</kbd> | Stop immediately, discard pending words and let the editor delete as usual. Turn this off under Text & punctuation. |
 | <kbd>Esc</kbd> | Stop and keep visible text. |
 | Click outside or switch windows | Stop writing when you leave the editor. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Backspace</kbd> | Undo the last voice segment when ownership can be verified. |
+
+## Language and local servers
+
+Display language and recognition are independent. Under **Hotkeys & input**, choose **English** for English formatting and recognition hints where supported. Turn on voice commands to say “new line” or “new paragraph” separately. Periods remain optional.
+
+Under **Speech services → Local server**, enter a loopback transcription URL, model name and optional key. Test with silence and save. [Endpoint format and limits](docs/PROVIDERS.md).
 
 ## In your workflow
 
 | Local or cloud | Per-app vocabulary |
 | :--- | :--- |
-| ![First run](docs/assets/welcome.png) | ![Preview replacements](docs/assets/dictionary.png) |
+| ![Dictation language](docs/assets/welcome-en.png) | ![Preview replacements](docs/assets/dictionary-en.png) |
 | Full builds include Chinese and English offline recognition. Switch to Qwen, Doubao, Deepgram or a compatible streaming endpoint. | Try `type script` → `TypeScript` in the Codex profile. Preview changes locally without recording. |
 
-- **Mixed input**　After typing, pasting or deleting, only new verified speech can be corrected. Compatibility mode appends only.
-- **Troubleshooting**　Choose 检测输入框 under 诊断与反馈, focus the target field within three seconds and wait two seconds before returning. The service table shows the last successful first-text latency and consecutive failures.
+- **Mixed input**　After typing or pasting, only new verified speech can be corrected. Compatibility mode appends only.
+- **Troubleshooting**　Choose **Check field** under **Diagnostics**, focus the target field within three seconds and wait two seconds before returning. The service table shows the last successful first-text latency and consecutive failures.
 - **Tray engine**　Close settings without losing the shortcut. Drag the floating capsule to a position it remembers.
 - **Connection loss**　In automatic mode, full builds can try local recovery. Backup cloud accounts are opt-in. Stopping discards pending results.
 - **Privacy**　Local-only mode uses no cloud recognition. Custom controls can hide password state from compatibility mode. Block sensitive apps in settings. [Privacy and security](SECURITY.md)

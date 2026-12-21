@@ -30,7 +30,10 @@ sealed record Options(
  bool Learn=true,bool GameMode=false,bool RetryMic=true,bool Undo=true,bool Recovery=true,bool Rescue=true,bool Spacing=true,bool Streaming=false,bool UniversalInput=true,CloudVendor Provider=CloudVendor.Qwen,
  string CustomUrl="",string CustomModel="",int CustomProtocol=0,bool AutoUpdate=true,
  VoiceAccount[] Accounts=null,string AccountId="",bool CloudFallback=false,string[] Backups=null,
- AppRule[] AppRules=null,bool VoiceCommands=false,string CommandMap="",bool Guided=false,bool QuickPhrases=false,string PhraseMap=""){
+ AppRule[] AppRules=null,bool VoiceCommands=false,string CommandMap="",bool Guided=false,bool QuickPhrases=false,string PhraseMap="", int SpeechLanguage=0,bool LocalServer=false,
+ string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=true,bool InnerCommas=false){
+ public bool English()=>SpeechLanguage==1;
+ public bool UseServer()=>Mode==RecognitionMode.Offline&&LocalServer;
  [System.Text.Json.Serialization.JsonIgnore]public string ScopedWords{get;init;}="" ;
  public string Binding()=>CustomProtocol+"|"+CustomUrl+"|"+CustomModel;
  public bool ValidEndpoint(){
@@ -50,10 +53,12 @@ sealed record Options(
   FailoverMs=FailoverMs is 1600 or 2800 or 4500?FailoverMs:2800,
   Theme=Enum.IsDefined(Theme)?Theme:GlassTheme.Liquid,
   Place=Enum.IsDefined(Place)?Place:Placement.Bottom,
+  CaptureId=CaptureId??"",
   MicMode=Enum.IsDefined(MicMode)?MicMode:CaptureMode.Near,
   Silence=Silence is 320 or 500 or 800?Silence:500,
   Volume=Math.Clamp(Volume,0,100), OffsetX=Math.Clamp(OffsetX,0,100),OffsetY=Math.Clamp(OffsetY,0,100),
-  Words=Words??""
+  LocalServer=LocalServer&&Mode==RecognitionMode.Offline,
+  SpeechLanguage=SpeechLanguage==1?1:0,Words=Words??""
  };
 }
 static class Local {
@@ -105,7 +110,7 @@ static class Local {
  internal static void SaveKeys(string dir,IReadOnlyDictionary<CloudVendor,string> changes,Action commit,string binding="",Dictionary<string,byte[]> extra=null){
   var pending=new Dictionary<string,byte[]>();var previous=new Dictionary<string,byte[]>();
   foreach(var (file,bytes) in extra??new()){
-   if(!System.Text.RegularExpressions.Regex.IsMatch(file,@"\Aaccount-[0-9a-f]{32}\.bin\z"))throw new ArgumentException();
+   if(file!="local-asr.bin"&&!System.Text.RegularExpressions.Regex.IsMatch(file,@"\Aaccount-[0-9a-f]{32}\.bin\z"))throw new ArgumentException();
    pending[Path.Combine(dir,file)]=bytes;
   }
   foreach(var (v,k) in changes){

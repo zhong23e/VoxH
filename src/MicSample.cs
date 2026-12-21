@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 using static System.Runtime.InteropServices.Marshal;
+using Format=SpeechCapture.Format;
 static class MicSample {
     public const int FrameMs=20,FrameBytes=32*FrameMs;
-    [StructLayout(LayoutKind.Sequential,Pack=2)] struct Format {public ushort tag,ch;public uint rate,bps;public ushort align,bits,size;}
     [StructLayout(LayoutKind.Sequential)] struct Header {public nint data;public uint length,used;public nuint user;public uint flags,loops;public nint next,res;}
     [DllImport("winmm")]static extern int waveInOpen(out nint h,uint dev,ref Format fmt,nint cb,nint arg,uint flags);
     [DllImport("winmm")]static extern int waveInPrepareHeader(nint h,nint b,int size);
@@ -13,9 +13,22 @@ static class MicSample {
     [DllImport("winmm")]static extern int waveInClose(nint h);
 
     // User-triggered level meter only. One bounded buffer, never passed to a recognizer.
-    public static bool Measure(Action<float> report,CancellationToken stop){
+    public static bool Measure(Action<float> report,CancellationToken stop,string preferred,bool speech){
+        if(speech||preferred.Length>0){
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop);
+            limit.CancelAfter(4200);
+            var sample=new Meter();
+            void Run(bool enhance)=>SpeechCapture.Run(limit.Token,_=>{},b=>{
+                    sample.Observe(b,sample.Bytes/32+20);
+                    if(sample.Bytes%(3*SpeechCapture.FrameBytes)==0)report(sample.Level);
+                },preferred,enhance);
+            try{Run(speech);return sample.Speech>0;}
+            catch(Exception e)when(speech&&SpeechCapture.CanFallBack(e)&&sample.Bytes==0&&!limit.IsCancellationRequested){
+                if(preferred.Length>0){Run(false);return sample.Speech>0;}
+            }
+        }
         using var ready=new AutoResetEvent(false);
-        var fmt=new Format{tag=1,ch=1,rate=16000,bps=32000,align=2,bits=16};
+        var fmt=SpeechCapture.Pcm;
         int size=SizeOf<Header>();nint handle=0,mem=0;bool prepared=false;
         var meter=new Meter();
         void Check(int code){if(code!=0)throw new IOException();}

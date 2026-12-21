@@ -1,13 +1,18 @@
 enum VoiceAction { Line, Paragraph, Comma, Left, Right, Previous, Undo, Stop }
 sealed class VoiceActions {
     public const string Defaults="换行=换行\n下一段=下一段\n逗号=逗号\n左括号=左括号\n右括号=右括号\n删除上一句话=删上句\n撤销刚才的输入=撤销\n停止听写=停止";
+    public const string EnglishDefaults="new line=line\nnew paragraph=paragraph\ncomma=comma\nopen parenthesis=left\nclose parenthesis=right\ndelete previous sentence=previous\nundo dictation=undo\nstop dictation=stop";
+    static readonly string[] names=["line","paragraph","comma","left","right","previous","undo","stop"];
+    readonly bool english;
     static readonly string[] targets=["换行","下一段","逗号","左括号","右括号","删上句","撤销","停止"];
     readonly Dictionary<string,VoiceAction> map=new(StringComparer.OrdinalIgnoreCase);
-    public VoiceActions(string source){
-        foreach(var raw in (string.IsNullOrWhiteSpace(source)?Defaults:source).Split('\n')){
+    public VoiceActions(string source,bool english=false){
+        this.english=english;
+        foreach(var raw in (string.IsNullOrWhiteSpace(source)?(english?EnglishDefaults:Defaults):source).Split('\n')){
             if(string.IsNullOrWhiteSpace(raw))continue;
             var pair=raw.Split('=',2,StringSplitOptions.TrimEntries);
             int kind=Array.IndexOf(targets,pair[^1]);
+            if(kind<0)kind=Array.IndexOf(names,pair[^1].ToLowerInvariant());
             if(pair.Length!=2||pair[0].Length is <2 or >32||kind<0||map.Count>=64||!map.TryAdd(pair[0],(VoiceAction)kind))
                 throw new FormatException("指令需使用「口令=动作」，口令为 2 至 32 字，不可重复。");
         }
@@ -20,9 +25,9 @@ sealed class VoiceActions {
         switch(id){
             case VoiceAction.Line:return "\n";
             case VoiceAction.Paragraph:return "\n\n";
-            case VoiceAction.Comma:return "，";
-            case VoiceAction.Left:return "（";
-            case VoiceAction.Right:return "）";
+            case VoiceAction.Comma:return english?",":"，";
+            case VoiceAction.Left:return english?"(":"（";
+            case VoiceAction.Right:return english?")":"）";
             default:action?.Invoke(id);return "";
         }
     }
@@ -33,7 +38,7 @@ sealed class VoiceActions {
 sealed class PhraseBook {
     readonly Dictionary<string,string> items=new(StringComparer.OrdinalIgnoreCase);
     public PhraseBook(Options options) {
-        var commands=options.VoiceCommands?new VoiceActions(options.CommandMap):null;
+        var commands=options.VoiceCommands?new VoiceActions(options.CommandMap,options.English()):null;
         int line=0;
         foreach(string raw in (options.PhraseMap??"").Split('\n')){
             line++;

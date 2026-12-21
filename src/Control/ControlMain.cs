@@ -4,7 +4,8 @@ static class ControlMain {
         if (args.Contains("/probe")) return Bridge.Check(Bridge.Ready) && Bridge.Fetch() ? 0 : 11;
         ApplicationConfiguration.Initialize();
         using var icon = Art.ShellMark(Art.DarkTaskbar(), SystemInformation.IconSize.Width);
-        if (args.Contains("/render")) {
+        if (args.Contains("/render")||args.Contains("/render-en")) {
+            Language.Select(args.Contains("/render-en"),true);
             using var ui = new WebSettingsForm(icon, renderMode: true);
             Application.Run(ui);
             return Environment.ExitCode;
@@ -13,7 +14,7 @@ static class ControlMain {
         if (!first) { Bridge.Signal(Bridge.Activate); return 0; }
         if (!Bridge.Check(Bridge.Ready)) {
             try { Bridge.Launch(Bridge.EnginePath, "/quiet"); }
-            catch { MessageBox.Show("没有找到同目录下的 VoxH.exe，请将两个程序放在一起。", "VoxH"); return 3; }
+            catch { MessageBox.Show(Language.English?"Place VoxH.exe in the same folder as Settings.":"没有找到同目录下的 VoxH.exe，请将两个程序放在一起。", "VoxH"); return 3; }
         }
         using var uiForm = new WebSettingsForm(icon);
         var handle = uiForm.Handle;

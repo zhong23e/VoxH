@@ -94,6 +94,7 @@ sealed class Session:IDisposable {
     public string notice;
     public long localReady,cloudMs,switchedAt;
     public int workerId,reopens;
+    internal CapturePath capturePath;
     public bool keepUndo {get;private set;}
     public volatile bool transportEnded;
     public string learningAnchor;
@@ -147,7 +148,7 @@ sealed class Session:IDisposable {
     }
     public bool providerFailed;
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
-        meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count);
+        meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath);
     public void Dispose(){mic.Dispose();cancel.Dispose();}
     Channel<byte[]> pipe;
     Task capture;
@@ -187,6 +188,13 @@ sealed class Session:IDisposable {
         }
     }
     internal async Task Dictate(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
+        if(cfg.UseServer()){
+            offline=true;
+            try{await LocalServerClient.Run(this,input,emit);}
+            catch(OperationCanceledException)when(mic.IsCancellationRequested||cancel.IsCancellationRequested){}
+            catch(Exception error){throw new LocalFailure(LocalEndpoint.Failure(error));}
+            return;
+        }
         bool fallback=cfg.Mode==RecognitionMode.Auto&&Local.Available();
         bool direct=cfg.Mode==RecognitionMode.Offline||fallback&&(!hasKey||unavailable);
         if(direct){
@@ -280,10 +288,11 @@ sealed class Session:IDisposable {
     }
     internal static object Payload(Options options,Lexicon lex) {
         var parameters=new Dictionary<string,object>{
-            ["format"]="pcm",["sample_rate"]=16000,["keep_dialect"]=options.Dialect,
+            ["format"]="pcm",["sample_rate"]=16000,["keep_dialect"]=!options.English()&&options.Dialect,
             ["vad_model"]=options.MicMode==CaptureMode.Far?"far_field_meeting_16k":"near_meeting_16k",
             ["max_sentence_silence"]=options.Silence,["heartbeat"]=true
         };
+        if(options.English())parameters["language_hints"]=new[]{"en"};
         if(!options.Streaming){parameters["intermediate_result_enabled"]=true;parameters["disfluency_removal_enabled"]=options.Polish;}
         if(options.SendWords&&lex.Vocabulary.Count>0)parameters["vocabulary"]=lex.Vocabulary;
         return new {task_group="audio",task="asr",function="recognition",

@@ -134,9 +134,11 @@ partial class Live {
   if(candidates.Pending is not {} pair)return;
   if(session!=null||Bridge.Check(Bridge.Settings)){Tip("请先结束听写并关闭设置，再确认建议词条。");return;}
   var opt=Local.Current;
-  var answer=MessageBox.Show($"已修正 {candidates.Seen(pair)} 次。将「{pair.From}」改为「{pair.To}」并加入个人词典？\n\n"+
+  var answer=MessageBox.Show(Language.English?
+    $"Corrected {candidates.Seen(pair)} times. Add “{pair.From}” → “{pair.To}” to your dictionary?\n\n"+
+    (opt.SendWords?"Eligible terms may be sent to Qwen.":"Local replacement only."):$"已修正 {candidates.Seen(pair)} 次。将「{pair.From}」改为「{pair.To}」并加入个人词典？\n\n"+
     (opt.SendWords?"你已开启云端热词，符合条件的正确词会随千问听写发送。":"只在本机替换。"),
-    "VoxH · 建议词条",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
+    Language.T("VoxH · 建议词条"),MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
   if(answer==DialogResult.Cancel||candidates.Pending!=pair||Local.Current!=opt||session!=null||Bridge.Check(Bridge.Settings))return;
   if(answer==DialogResult.Yes){
    try{

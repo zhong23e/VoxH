@@ -8,7 +8,7 @@ sealed class Bridge:IDisposable {
     const string Prefix=@"Local\ZhongVoice_2_";
     public const string Reload="Reload",Clear="Clear",Settings="Settings",Activate="Activate",Changed="Changed",Ready="Ready",Active="Active";
     const string Counters=Prefix+"Counters42";
-    const int HealthOffset=50+6*5+3,Count=HealthOffset+6*2;
+    const int HealthOffset=50+6*5+3,CaptureOffset=HealthOffset+6*2,Count=CaptureOffset+1;
     public static int Issue;
     public static string LastIssue=>Issue switch{1=>"E01 · 应用禁止听写",2=>"E02 · 未确认可编辑焦点",3=>"E03 · 目标未接受写入",4=>"E04 · 麦克风",5=>"E05 · 服务或网络",6=>"E06 · 已切换备用服务",7=>"E07 · 云端故障，切换本地",_=>"本次运行未记录异常"};
     readonly List<EventWaitHandle> events=new();
@@ -63,7 +63,7 @@ sealed class Bridge:IDisposable {
                 speed.Cold,speed.Reused,speed.ColdP90,speed.ReusedP90,s?.Sequence??0,s?.Blocked==true?1:0,s?.Corrections??0,s?.Streaming==true?1:0,(int)(s?.Provider??CloudVendor.Qwen),total.OtherCloud
             };
             nums=nums.Concat(Metrics.Comparison.SelectMany(r=>new[]{r.Count,r.Median,r.P90,r.Failed,r.Spread})).Append((long)Issue).Append((long)(s?.Reason??Handoff.None)).Append((long)(s?.Swaps??0)).Append(s?.Failed==true?1L:0L)
-                .Concat(Metrics.Comparison.SelectMany(r=>new long[]{r.LastSuccess,r.Streak})).ToArray();
+                .Concat(Metrics.Comparison.SelectMany(r=>new long[]{r.LastSuccess,r.Streak})).Append((long)(s?.Capture??CapturePath.Unknown)).ToArray();
             view.Write(0,-stamp);
             Thread.MemoryBarrier();view.WriteArray(8,nums,0,nums.Length);Thread.MemoryBarrier();
             view.Write(0,stamp);
@@ -81,7 +81,7 @@ sealed class Bridge:IDisposable {
                 if(a<=0||view.ReadInt32(0)!=a)continue;
                 var total=new Totals(n[0],n[1],n[2],n[3],n[4],n[5],n[22],n[23],n[24],n[25],n[48]);
                 Sample sample=n[20]==0?null:new(n[6],n[7],n[8],n[9],n[10],n[11],n[12],n[13],
-                    (int)n[14],n[15]<0?null:new Usage(n[15],n[16]),n[17]==1,n[21]==1,n[26]==1,n[27]==1,n[28],n[29],(int)n[30],n[43],n[44]==1,(int)n[45],n[46]==1,(CloudVendor)n[47],n[82]==1,(Handoff)n[80],(int)n[81]);
+                    (int)n[14],n[15]<0?null:new Usage(n[15],n[16]),n[17]==1,n[21]==1,n[26]==1,n[27]==1,n[28],n[29],(int)n[30],n[43],n[44]==1,(int)n[45],n[46]==1,(CloudVendor)n[47],n[82]==1,(Handoff)n[80],(int)n[81],(CapturePath)n[CaptureOffset]);
                 var speed=new Latency(n[31],n[18],n[32],n[33],n[34],n[35],n[36],n[37],n[38],n[39],n[40],n[41],n[42]);
                 var rows=Enumerable.Range(0,Routes.Names.Length).Select(i=>{
                     int j=49+i*5,k=HealthOffset+i*2;

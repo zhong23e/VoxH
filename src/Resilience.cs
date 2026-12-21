@@ -43,7 +43,7 @@ partial class Live {
  }
  void SetRoute(RecognitionMode mode){
   if(session!=null||Bridge.Check(Bridge.Settings)){Tip("请先结束听写并关闭设置，再切换模式。");return;}
-  if(mode==RecognitionMode.Offline&&!Local.Available()){Tip("未找到离线模型，请检查 Offline 文件夹。");return;}
+  if(mode==RecognitionMode.Offline&&!Local.Current.LocalServer&&!Local.Available()){Tip("未找到离线模型，请检查 Offline 文件夹。");return;}
   try{Local.Save(Local.Current with{Mode=mode});ApplySettings(true);}
   catch{Tip("切换失败，请检查设置。");}
  }

@@ -181,6 +181,16 @@ sealed class Lexicon {
             Microsoft Edge
             Chromium
             """,false);
+        if(cfg.English()&&cfg.BuiltIn)Read("""
+            English
+            Chinese
+            Microsoft
+            iPhone
+            iPad
+            macOS
+            iOS
+            Wi-Fi
+            """,false);
         Read(cfg.Words??"",true);
         if(!string.IsNullOrWhiteSpace(cfg.ScopedWords))Read(cfg.ScopedWords,true);
         foreach(var pair in entries) {
@@ -245,11 +255,11 @@ sealed class StreamText {
     readonly VoiceActions actions;
     readonly PhraseBook phrases;
     public Action<VoiceAction,string> Command {get;set;}
-    readonly SortedDictionary<int,(string text,bool done)> parts=new();
+    readonly SortedDictionary<int,(string text,bool done,char comma)> parts=new();
     int latest=-1;
     string last="";
     public StreamText(bool periods=false):this(new Options(Periods:periods)){}
-    public StreamText(Options options,Lexicon lexicon=null){cfg=options;lex=lexicon??new(options);if(cfg.VoiceCommands)actions=new(cfg.CommandMap);if(cfg.QuickPhrases)phrases=new(cfg);}
+    public StreamText(Options options,Lexicon lexicon=null){cfg=options;lex=lexicon??new(options);if(cfg.VoiceCommands)actions=new(cfg.CommandMap,cfg.English());if(cfg.QuickPhrases)phrases=new(cfg);}
     static readonly Regex unsafeChars=new(@"[\p{Cc}\p{Zl}\p{Zp}]");
     static readonly Regex trailingDot=new(@"(?<![.．])[.．](?=$|[\s”’」』）)""'])");
     static string Digits(string spoken)=>string.Concat(spoken.Select(c=>c switch{
@@ -301,11 +311,68 @@ sealed class StreamText {
     static readonly Regex literal=new("""
         \x60[^\x60]*\x60|["“](?:[a-z]:[\\/]|\\\\)[^"”]+["”]|(?:https?://|www\.|[a-z]:[\\/]|\\\\|\.\.?[\\/])[^\s，。！？；、<>"“”\x60]+|[a-z0-9._%+\-]+@[a-z0-9.-]+\.[a-z]{2,}|--[a-z0-9][a-z0-9_-]*(?:=[^\s，。！？；、]+)?|[a-z0-9][a-z0-9_-]*\.(?:json|js|ts|py|cs|txt|exe|md|yaml|yml|html|dll|zip|onnx)|[a-z][a-z0-9]*(?:[-_][a-z0-9]+)+
         """,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
-    public string Format(string source,bool final) {
+    static readonly Dictionary<string,string> englishSymbols=new(StringComparer.OrdinalIgnoreCase){
+        ["insert comma"]=",",["insert period"]=".",["insert full stop"]=".",["insert question mark"]="?",
+        ["insert exclamation mark"]="!",["insert space"]=" ",["insert colon"]=":",["insert semicolon"]=";",
+        ["insert slash"]="/",["insert dash"]="-",["insert ellipsis"]="…"
+    };
+    static readonly Dictionary<string,string> englishUnits=new(StringComparer.OrdinalIgnoreCase){
+        ["millisecond"]="ms",["second"]="s",["minute"]="min",["hour"]="h",
+        ["kilobyte"]="KB",["megabyte"]="MB",["gigabyte"]="GB",["terabyte"]="TB",
+        ["kilohertz"]="kHz",["megahertz"]="MHz",["gigahertz"]="GHz",["hertz"]="Hz",
+        ["pixel"]="px",["millimeter"]="mm",["centimeter"]="cm",["kilometer"]="km",
+        ["kilogram"]="kg",["milliliter"]="mL"
+    };
+    static readonly Regex englishMeasure=new(@"(?<![\w.])(\d+(?:\.\d+)?)\s+([a-z]+)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static string Measure(Match m){
+        var name=m.Groups[2].Value.TrimEnd('s','S');
+        return englishUnits.TryGetValue(name,out var unit)?m.Groups[1].Value+unit:m.Value;
+    }
+    static string EnglishProse(string text){
+        text=text.Replace('，',',').Replace('。','.').Replace('？','?').Replace('！','!').Replace('：',':').Replace('；',';');
+        text=Regex.Replace(text,@"\s+([,;:!?])","$1");
+        text=Regex.Replace(text,@"([,;:!?])(?=[A-Za-z])","$1 ");
+        text=Regex.Replace(text,@"(?i)\b([a-z]+)\s*['’]\s*(s|d|re|m|ll|ve|t)\b","$1'$2");
+        text=Regex.Replace(text,@"([.!?]\s+)([a-z])(?=[a-z]+\b)",m=>m.Groups[1].Value+m.Groups[2].Value.ToUpperInvariant());
+        return Regex.Replace(text,@"(?<![\w./_-])i(?![\w./_-])","I");
+    }
+    // Treat automatic punctuation separately from dictated commands and literal
+    // spans. A comma is provisional until the next character actually arrives.
+    bool InnerOnly=>cfg.InnerCommas&&cfg.Commas&&!cfg.Periods&&!cfg.Questions&&!cfg.Exclamations;
+    static readonly Regex autoMarks=new(@"[。｡．！？!?；;、…“”‘’「」『』《》【】（）～]+|\.{2,}|(?<![a-zA-Z0-9])\.|\.(?![a-zA-Z0-9])|(?<!\d)[:：]|[:：](?!\d)");
+    static readonly Regex repeatedComma=new(@"[,，](?:\s*[,，])+");
+    static string InnerProse(string text){
+        text=autoMarks.Replace(text,m=>{
+            int a=m.Index-1,b=m.Index+m.Length;
+            return a>=0&&b<text.Length&&char.IsAsciiLetterOrDigit(text[a])&&char.IsAsciiLetterOrDigit(text[b])?" ":"";
+        });
+        return repeatedComma.Replace(text,m=>m.Value[..1]);
+    }
+    public string Format(string source,bool final)=>Format(source,final,true,out _);
+    string Format(string source,bool final,bool startSentence,out char comma){
+        string value=Formatted(source,final,out bool explicitSymbol);
+        comma='\0';
+        if(InnerOnly&&!explicitSymbol){
+            value=value.Trim().TrimStart(',', '，').TrimStart();
+            if(value.Length>0&&value[^1] is ',' or '，'){
+                comma=value[^1];
+                value=value.TrimEnd(',', '，',' ');
+            }
+        }
+        if(cfg.English()&&startSentence&&value.Length>0&&char.IsAsciiLetterLower(value[0])&&
+           !value.StartsWith("npm",StringComparison.Ordinal)&&!literal.IsMatch(value.Split(' ',2)[0])&&
+           (value.Length==1||!char.IsUpper(value[1]))&&cfg.Profile!=AppProfile.Search)
+           return char.ToUpperInvariant(value[0])+value[1..];
+        return value;
+    }
+    string Formatted(string source,bool final,out bool explicitSymbol) {
+        explicitSymbol=false;
         string t=unsafeChars.Replace(source," ").Trim();
         if(cfg.Symbols){
             string key=t.TrimEnd('。','，','！','？','.','!','?',',',' ');
-            if(symbols.TryGetValue(key,out var symbol))return final?symbol:"";
+            if(englishSymbols.TryGetValue(key,out var symbol)||symbols.TryGetValue(key,out symbol)){
+                explicitSymbol=true;return final?symbol:"";
+            }
         }
         if(t.AsSpan().IndexOfAny(":/\\@\x60-_.")<0)return FormatWords(t);
         int start=0;
@@ -323,6 +390,11 @@ sealed class StreamText {
         return result.ToString();
     }
     string FormatWords(string t){
+        if(cfg.English()){
+            t=EnglishProse(t);
+            if(cfg.Units)t=englishMeasure.Replace(t,Measure);
+        }
+        if(InnerOnly)t=InnerProse(t);
         if(!cfg.Periods)t=WithoutPeriods(t);
         if(!cfg.Commas)t=Regex.Replace(t,@"，|(?<!\d),|,(?!\d)","");
         if(!cfg.Questions)t=Regex.Replace(t,@"？|\?(?=$|[\s”’」』）)""'])","");
@@ -345,17 +417,30 @@ sealed class StreamText {
         if(parts.TryGetValue(id,out var previous)&&previous.done||id<latest&&!parts.ContainsKey(id))return last;
         string source=(string)sentence["text"]??"";
         if(source.Length==0&&!done)return null;
+        bool startSentence=true;
+        if(cfg.English()&&parts.Count>0){
+            var prior=parts.LastOrDefault(p=>p.Key<id&&p.Value.text.Length>0).Value.text;
+            if(!string.IsNullOrEmpty(prior)&&",;:(".Contains(prior[^1]))startSentence=false;
+            if(InnerOnly&&parts.LastOrDefault(p=>p.Key<id&&p.Value.text.Length>0).Value.comma!=0)startSentence=false;
+        }
+        char comma='\0';
         var t=(id>=latest?phrases?.Match(source,done)??actions?.Transform(source,done,act=>{
             var prior=parts.Where(p=>p.Key<id&&p.Value.done&&p.Value.text.Length>0).LastOrDefault().Value.text;
             Command?.Invoke(act,prior);
-        }):null)??Format(source,done);
+        }):null)??Format(source,done,startSentence,out comma);
         latest=Math.Max(latest,id);
-        parts[id]=(t,done);
+        parts[id]=(t,done,comma);
         var sb=new StringBuilder(last.Length+16);
+        char deferred='\0';
         foreach(var part in parts.Values) {
             t=part.text;
             if(t.Length==0)continue;
-            if(sb.Length>0&&(char.IsAsciiLetterOrDigit(sb[^1])&&char.IsAsciiLetterOrDigit(t[0])||
+            if(deferred!=0&&t[0] is not ('，' or ',' or '\n' or ' ')){
+                sb.Append(deferred);
+                if(deferred==','&&!cfg.English()&&char.IsAsciiLetter(t[0]))sb.Append(' ');
+            }
+            deferred=part.comma;
+            if(sb.Length>0&&(cfg.English()&&(".,?!:;)”".Contains(sb[^1])&&char.IsAsciiLetterOrDigit(t[0])||t[0]=='('&&char.IsAsciiLetterOrDigit(sb[^1]))||char.IsAsciiLetterOrDigit(sb[^1])&&char.IsAsciiLetterOrDigit(t[0])||
                 cfg.Spacing&&(Han(sb[^1])&&char.IsAsciiLetter(t[0])||char.IsAsciiLetter(sb[^1])&&Han(t[0]))))sb.Append(' ');
             sb.Append(t);
         }

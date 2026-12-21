@@ -10,6 +10,13 @@ using Microsoft.Win32;
 sealed partial class WebSettingsForm : Form {
     const int DwmUseImmersiveDarkMode = 20, DwmCaptionColor = 35, DwmTextColor = 36;
     bool guideVisible;
+    bool loadingEmbeddedPage;
+    string embedded;
+    void LoadPage(){
+        loadingEmbeddedPage=true;
+        string page=Language.T(embedded);
+        web.NavigateToString(Language.English?page.Replace("lang=\"zh-CN\"","lang=\"en\""):page);
+    }
     [DllImport("dwmapi.dll")]
     static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
     [DllImport("dwmapi.dll")]
@@ -25,7 +32,7 @@ sealed partial class WebSettingsForm : Form {
     readonly bool renderMode;
     readonly Options initial;
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
-    readonly TaskCompletionSource<bool> webReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    TaskCompletionSource<bool> webReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<bool> renderStepDone;
     Indicator previewBar;
     bool playing;
@@ -35,7 +42,7 @@ sealed partial class WebSettingsForm : Form {
 
     public WebSettingsForm(Icon icon, bool renderMode = false) {
         this.renderMode = renderMode;
-        initial = renderMode ? new Options(Words: "科德克斯=Codex\r\n反重力=Antigravity") : Local.Current;
+        initial = renderMode ? new Options(Words: Language.English?"code ex=Codex\nanti gravity=Antigravity":"科德克斯=Codex\r\n反重力=Antigravity") : Local.Current;
         uiTheme = LoadUiTheme();
         guideVisible = !renderMode && Local.FirstUse;
 
@@ -112,7 +119,9 @@ sealed partial class WebSettingsForm : Form {
 
     void ApplyWindowChrome() {
         bool dark = ResolvedDark;
-        Color canvas = dark ? Color.FromArgb(0x19, 0x19, 0x18) : guideVisible ? Color.FromArgb(0xF8, 0xF7, 0xF3) : Color.FromArgb(0xED, 0xEC, 0xE8);
+        Color canvas = guideVisible
+            ? (dark ? Color.FromArgb(25,25,24) : Color.FromArgb(248,247,243))
+            : (dark ? Color.FromArgb(25,25,25) : Color.FromArgb(250,249,246));
         BackColor = canvas;
         try { web.DefaultBackgroundColor = canvas; } catch { }
         if (IsHandleCreated) {
@@ -168,7 +177,7 @@ sealed partial class WebSettingsForm : Form {
 
             s.IsPasswordAutosaveEnabled = false;
             s.IsGeneralAutofillEnabled = false;
-            bool loadingEmbeddedPage = true;
+
             web.CoreWebView2.NavigationStarting += (_, e) => {
                 e.Cancel = !loadingEmbeddedPage || !(e.Uri == "about:blank" || e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase));
                 loadingEmbeddedPage = false;
@@ -183,7 +192,8 @@ sealed partial class WebSettingsForm : Form {
                 using var a=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH."+name),Encoding.UTF8);
                 return a.ReadToEnd();
             }
-            web.NavigateToString(reader.ReadToEnd().Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js")));
+            embedded=reader.ReadToEnd().Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js"));
+            LoadPage();
 
             if (renderMode) {
                 await RunRenderCaptureAsync();
@@ -191,11 +201,11 @@ sealed partial class WebSettingsForm : Form {
         } catch (Exception ex) {
             if (renderMode) {
                 Environment.ExitCode=17;
-                File.WriteAllText("ui-state.txt","FAIL "+ex.GetType().Name);
+                File.WriteAllText("ui-state.txt","FAIL "+ex.GetType().Name+" "+ex.Message);
             }
             if (!renderMode) {
                 MessageBox.Show(this,
-                    "无法初始化 WebView2 设置界面，请确认系统已安装 Microsoft Edge WebView2 运行时。\n\n" + ex.Message,
+                    Language.T("无法初始化 WebView2 设置界面，请确认系统已安装 Microsoft Edge WebView2 运行时。\n\n") + ex.Message,
                     "VoxH", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             Close();
@@ -205,7 +215,21 @@ sealed partial class WebSettingsForm : Form {
     void Post(object payload) {
         if (IsDisposed || web.CoreWebView2 == null) return;
         try {
-            web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload, JsonOpts));
+            string body=JsonSerializer.Serialize(payload,JsonOpts);
+            if(Language.English&&JsonNode.Parse(body) is JsonObject msg){
+                void Translate(JsonNode node){
+                    if(node is JsonObject obj)foreach(var k in obj.Select(p=>p.Key).ToArray()){
+                        if(obj[k] is JsonValue v&&v.TryGetValue<string>(out var str))obj[k]=Language.T(str);
+                        else Translate(obj[k]);
+                    }else if(node is JsonArray arr)foreach(var n in arr)Translate(n);
+                }
+                Translate(msg["metrics"]);
+                foreach(string key in new[]{"message","note","error","summary"})
+                    if(msg[key] is JsonValue v&&v.TryGetValue<string>(out var str))msg[key]=Language.T(str);
+                if((bool?)msg["isError"]==true&&msg["text"]!=null)msg["text"]=Language.T((string)msg["text"]);
+                body=msg.ToJsonString(JsonOpts);
+            }
+            web.CoreWebView2.PostWebMessageAsJson(body);
         } catch { }
     }
 
@@ -218,6 +242,16 @@ sealed partial class WebSettingsForm : Form {
         if (string.IsNullOrEmpty(type)) return;
 
         switch (type) {
+            case "testLocal":
+                if(!renderMode)TestLocal(root);
+                break;
+            case "displayLanguage":
+                try{
+                    Language.Select((bool?)root["english"]==true,renderMode);
+                    if(!renderMode)Bridge.Signal("Language");
+                    LoadPage();
+                }catch{Post(new{type="saveError",message="保存失败，请检查文件权限。"});}
+                break;
             case "ready":
                 SendInitialState();
                 break;
@@ -242,15 +276,21 @@ sealed partial class WebSettingsForm : Form {
                     var cfg=ParseOptions(root["options"],false);
                     var word=(string)root["word"]??"";
                     string expansion=new PhraseBook(cfg).Match(word,true);
-                    Post(new{type="phraseResult",text=expansion??"未匹配，请单独输入完整口令。"});
-                }catch(FormatException ex){Post(new{type="phraseResult",text=ex.Message});}
+                    Post(new{type="phraseResult",text=expansion??Language.T("未匹配，请单独输入完整口令。")});
+                }catch(FormatException ex){Post(new{type="phraseResult",text=Language.T(ex.Message)});}
                 break;
             case "tryRule":
                 HandleTryRule(root);
                 break;
             case "diagnostics":InspectDevice((bool?)root["export"]==true);break;
             case "testService":TestService(root);break;
-            case "testMic":RunMicrophone();break;
+            case "micList":ListMicrophones((int?)root["revision"]??0);break;
+            case "testMic":RunMicrophone(root);break;
+            case "fullEdition":
+                if(!renderMode)try{
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/zhong23e/VoxH/releases/latest"){UseShellExecute=true});
+                }catch{MessageBox.Show(this,Language.T("无法启动系统浏览器，请查看使用指南。"),"VoxH");}
+                break;
             case "keyHelp":
                 if(renderMode)break;
                 string url=(int?)root["vendor"] switch{
@@ -260,7 +300,7 @@ sealed partial class WebSettingsForm : Form {
                     _=>null
                 };
                 if(url!=null)try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
-                catch{MessageBox.Show(this,"无法启动系统浏览器，请查看使用指南。","VoxH");}
+                catch{MessageBox.Show(this,Language.T("无法启动系统浏览器，请查看使用指南。"),"VoxH");}
                 break;
             case "stopMic":measuring?.Cancel();break;
             case "inspect-field":CheckField();break;
@@ -292,7 +332,7 @@ sealed partial class WebSettingsForm : Form {
     void SendInitialState() {
         string version = Assembly.GetExecutingAssembly().GetName().Version is { } v
             ? $"{v.Major}.{v.Minor}.{v.Build}"
-            : "4.4.0";
+            : "4.8.0";
         int initialTab = !Local.Configured && !renderMode && initial.Mode == RecognitionMode.Cloud ? 1 : 0;
         Post(new {
             type = "init",
@@ -300,7 +340,7 @@ sealed partial class WebSettingsForm : Form {
             initialTab,
             preview = renderMode,
             firstUse = !renderMode && Local.FirstUse,
-            commandDefaults=VoiceActions.Defaults,
+            commandDefaults=VoiceActions.Defaults,englishCommands=VoiceActions.EnglishDefaults,hasServerKey=!renderMode&&LocalEndpoint.HasKey,
             onlineFeed = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().Any(a=>a.Key=="UpdateFeed"&&!string.IsNullOrEmpty(a.Value)),
             managed = renderMode || File.Exists(Path.Combine(AppContext.BaseDirectory,"sq.version")) && File.Exists(Path.Combine(AppContext.BaseDirectory,"..","Update.exe")),
             uiTheme,
@@ -318,6 +358,7 @@ sealed partial class WebSettingsForm : Form {
     static object ToOptionsDto(Options o) => new {
         accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
         appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
+        speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,
         chime = o.Chime,
         periods = o.Periods,
         polish = o.Polish,
@@ -329,6 +370,7 @@ sealed partial class WebSettingsForm : Form {
         softCue = o.SoftCue,
         motion = o.Motion,
         compact = o.Compact,
+        innerCommas = o.InnerCommas,
         commas = o.Commas,
         questions = o.Questions,
         exclamations = o.Exclamations,
@@ -348,7 +390,10 @@ sealed partial class WebSettingsForm : Form {
         failoverMs = o.FailoverMs,
         quietSeconds = o.QuietSeconds,
         denoise = o.Denoise,
+        captureId=o.CaptureId,
+        speechCapture = o.SpeechCapture,
         smartApps = o.SmartApps,
+        stopOnBackspace = o.StopOnBackspace,
         learn = o.Learn,
         gameMode = o.GameMode,
         retryMic = o.RetryMic,
@@ -370,6 +415,8 @@ sealed partial class WebSettingsForm : Form {
         bool fast = B("fast", o.Fast);
         bool warm = fast && B("warmIdle", o.WarmIdle);
         return new Options(
+            SpeechLanguage:I("speechLanguage",o.SpeechLanguage),LocalServer:B("localServer",o.LocalServer),
+            ServerUrl:S("serverUrl",o.ServerUrl),ServerModel:S("serverModel",o.ServerModel),
             Accounts:node?["accounts"]?.Deserialize<VoiceAccount[]>(JsonOpts)??o.Accounts,AccountId:S("accountId",o.AccountId),
             CloudFallback:B("cloudFallback",o.CloudFallback),Backups:node?["backups"]?.Deserialize<string[]>(JsonOpts)??o.Backups,
             AppRules:node?["appRules"]?.Deserialize<AppRule[]>(JsonOpts)??o.AppRules,
@@ -386,6 +433,7 @@ sealed partial class WebSettingsForm : Form {
             SoftCue: B("softCue", o.SoftCue),
             Motion: B("motion", o.Motion),
             Compact: B("compact", o.Compact),
+            InnerCommas: B("innerCommas",o.InnerCommas),
             Commas: B("commas", o.Commas),
             Questions: B("questions", o.Questions),
             Exclamations: B("exclamations", o.Exclamations),
@@ -405,7 +453,10 @@ sealed partial class WebSettingsForm : Form {
             FailoverMs: I("failoverMs", o.FailoverMs),
             QuietSeconds: I("quietSeconds", o.QuietSeconds),
             Denoise: B("denoise", o.Denoise),
+            CaptureId:S("captureId",o.CaptureId),
+            SpeechCapture: B("speechCapture", o.SpeechCapture),
             SmartApps: B("smartApps", o.SmartApps),
+            StopOnBackspace: B("stopOnBackspace", o.StopOnBackspace),
             Learn: B("learn", o.Learn),
             GameMode: B("gameMode", o.GameMode),
             RetryMic: B("retryMic", o.RetryMic),
@@ -510,7 +561,7 @@ sealed partial class WebSettingsForm : Form {
             var lex = new Lexicon(cfg);
             string trial = (string)root["trialText"] ?? "";
             string summary = $"自定义 {lex.PersonalCount} 条" + (cfg.SendWords && cfg.Provider == CloudVendor.Qwen && cfg.Mode != RecognitionMode.Offline ? $" · 云端热词 {lex.Vocabulary.Count} 条" : " · 仅本机处理");
-            string text = Profiles.Blocked(cfg,app) ? "此应用已禁止听写" : trial.Length == 0 ? summary : new StreamText(cfg, lex).Format(trial, true);
+            string text = Profiles.Blocked(cfg,app) ? Language.T("此应用已禁止听写") : trial.Length == 0 ? Language.T(summary) : new StreamText(cfg, lex).Format(trial, true);
             Post(new { type = "tryRuleResult", text, summary, isError = false });
         } catch (FormatException ex) {
             Post(new { type = "tryRuleResult", text = ex.Message, isError = true });
@@ -539,14 +590,14 @@ sealed partial class WebSettingsForm : Form {
     void WordFile(string action,string words){
         try {
             if(action=="import"){
-                using var open=new System.Windows.Forms.OpenFileDialog { Filter="UTF-8 文本|*.txt",Title="合并个人词典",RestoreDirectory=true };
+                using var open=new System.Windows.Forms.OpenFileDialog { Filter=Language.T("UTF-8 文本|*.txt"),Title=Language.T("合并个人词典"),RestoreDirectory=true };
                 if(open.ShowDialog(this)!=DialogResult.OK)return;
                 if(new FileInfo(open.FileName).Length>256*1024)throw new FormatException("请选择小于 256 KB 的词典。");
                 var result=Lexicon.Merge(words,File.ReadAllText(open.FileName,new UTF8Encoding(false,true)));
                 Post(new{type="wordResult",words=result.text, note=$"新增 {result.added} 条，跳过 {result.skipped} 条重复原词。保存后生效。"});
             } else if(action=="export"){
                 _=new Lexicon(new(Words:words));
-                using var save=new System.Windows.Forms.SaveFileDialog { Filter="UTF-8 文本|*.txt",FileName="VoxH-词典.txt",RestoreDirectory=true };
+                using var save=new System.Windows.Forms.SaveFileDialog { Filter=Language.T("UTF-8 文本|*.txt"),FileName=Language.English?"VoxH-dictionary.txt":"VoxH-词典.txt",RestoreDirectory=true };
                 if(save.ShowDialog(this)!=DialogResult.OK)return;
                 File.WriteAllText(save.FileName,words,new UTF8Encoding(false));
                 Post(new{type="wordResult",note="已导出个人词典。"});
@@ -591,6 +642,9 @@ sealed partial class WebSettingsForm : Form {
             string pendingRight = ((string)root["pendingRight"] ?? "").Trim();
 
             var next = ParseOptions(root["options"], positionEdited);
+            if(next.CaptureId.Length>0&&initial.CaptureId!=next.CaptureId&&!CaptureDevice.ListInputs().Any(x=>x.Id==next.CaptureId)){
+                Post(new { type="saveError",tab=5,field="device-id",message="未找到麦克风，请检查连接并刷新设备。" });return;
+            }
             if (pendingLeft != "" || pendingRight != "") {
                 string line = pendingLeft == "" ? pendingRight : pendingRight == "" ? pendingLeft : pendingLeft + "=" + pendingRight;
                 string merged = (next.Words ?? "").TrimEnd();
@@ -603,7 +657,7 @@ sealed partial class WebSettingsForm : Form {
 
             Profiles.CheckRules(next);
             try{
-                if(next.VoiceCommands)_=new VoiceActions(next.CommandMap);
+                if(next.VoiceCommands)_=new VoiceActions(next.CommandMap,next.English());
                 if(next.QuickPhrases)_=new PhraseBook(next);
             }catch(FormatException ex){
                 bool phrase=ex.Message.Contains("快捷短语");
@@ -611,6 +665,7 @@ sealed partial class WebSettingsForm : Form {
                 return;
             }
             var extra=Profiles.Changes(initial,next,root["accountKeys"]?.Deserialize<Dictionary<string,string>>()??new());
+            LocalEndpoint.Prepare(initial,next,((string)root["serverKey"]??"").Trim(),(bool?)root["removeServerKey"]==true,extra);
             var edits = new Dictionary<CloudVendor,string>();
             if (root["keys"] is not JsonArray changes || changes.Count != Enum.GetValues<CloudVendor>().Length)
                 throw new InvalidDataException();
@@ -642,7 +697,7 @@ sealed partial class WebSettingsForm : Form {
                 var order=Profiles.Chain(next).ToArray();
                 if(order.Length<2||order.Any(x=>!Available(x)))throw new ArgumentException("请为主账号和至少一个不同的备用账号配置密钥，或关闭备用云端。");
             }
-            if (next.Mode == RecognitionMode.Offline && !Local.Available()) {
+            if (next.Mode == RecognitionMode.Offline && !next.UseServer() && !Local.Available()) {
                 Post(new { type = "saveError", tab = 1, message = "当前缺少离线模型，无法开启仅本地模式。" });
                 return;
             }
@@ -654,6 +709,7 @@ sealed partial class WebSettingsForm : Form {
                 return;
             }
             if (startup != Startup.Enabled) Startup.Set(startup);
+            if(Local.FirstUse)Language.Select(Language.English);
             Local.SaveKeys(Local.Home, edits, () => Local.Save(next),next.Binding(),extra);
             if (positionEdited && File.Exists(CapsulePosition.FileName)) {
                 File.Delete(CapsulePosition.FileName);
@@ -682,7 +738,7 @@ sealed partial class WebSettingsForm : Form {
             ApplyWindowChrome();
             Post(new { type = "renderStep", theme, tab, modal });
             await renderStepDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await Task.Delay(modal?.StartsWith("guide")==true?560:180);
+            await Task.Delay(modal?.StartsWith("guide")==true?560:tab==0?425:220);
             if(modal?.StartsWith("guide")==true){
                 var expected = ResolvedDark ? Color.FromArgb(25,25,24) : Color.FromArgb(248,247,243);
                 var surface = await web.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.getElementById('guide')).backgroundColor");
@@ -693,15 +749,102 @@ sealed partial class WebSettingsForm : Form {
                     value!=ColorTranslator.ToWin32(expected))throw new InvalidDataException($"Caption mismatch {theme} {value}");
             }
             using var fs = File.Create(file);
-            await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
+            await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs).WaitAsync(TimeSpan.FromSeconds(10));
         }
 
+        if(await Frame("matchMedia('(prefers-reduced-motion: reduce)').matches")=="false"){
+            const string position="getComputedStyle(document.querySelector('.wing svg')).transform";
+            await Task.Delay(240);
+            var beforeWave=await Frame(position);
+            await Task.Delay(350);
+            if(beforeWave==await Frame(position))throw new InvalidDataException("Shortcut motion did not start");
+            await Frame("document.querySelector('.wave-toggle').click();true");
+            await Task.Delay(120);
+            var still=await Frame(position);
+            await Task.Delay(240);
+            if(still!=await Frame(position))throw new InvalidDataException("Shortcut motion did not pause");
+            await Frame("document.querySelector('.wave-toggle').click();true");
+        }
         for (int i = 0; i < 6; i++) {
             await Capture($"Settings-Light-{i}.png", "light", i);
+            if(await Frame("Math.abs(document.querySelector('.nav-cursor').getBoundingClientRect().top-document.querySelector('.nav-item.active').getBoundingClientRect().top)<1.5")!="true")
+                throw new InvalidDataException("Navigation indicator");
         }
         for (int i = 0; i < 6; i++) {
             await Capture($"Settings-Dark-{i}.png", "dark", i);
         }
+        if(await Frame("""
+         (()=>{
+            const el=id=>document.getElementById(id);
+            const mode=id=>document.querySelector('[data-style="'+id+'"]');
+            const enabled=id=>el("sw-"+id).getAttribute("aria-checked")==="true";
+            if(!mode("chat")||!el("sw-periods").getAttribute("aria-label"))return false;
+            if(!enabled("stopOnBackspace")||!el("sw-learn").disabled)return false;
+            el("sw-stopOnBackspace").click();
+            if(enabled("stopOnBackspace")||el("sw-learn").disabled)return false;
+            el("sw-stopOnBackspace").click();
+            if(!enabled("stopOnBackspace"))return false;
+            mode("inner").click();
+            if(enabled("periods")||!enabled("commas")||enabled("questions")||enabled("exclamations")||mode("inner").getAttribute("aria-pressed")!=="true")return false;
+            el("sw-questions").click();el("sw-questions").click();
+            if(mode("inner").getAttribute("aria-pressed")==="true")return false;
+            mode("writing").click();
+            if(!enabled("periods")||!enabled("commas"))return false;
+            mode("plain").click();
+            if(enabled("periods")||enabled("commas")||enabled("questions")||enabled("exclamations"))return false;
+            el("sw-commas").click();
+            if(document.querySelector('[data-style][aria-pressed=true]'))return false;
+            mode("chat").click();
+            if(enabled("periods")||!enabled("commas")||!enabled("questions")||!enabled("exclamations"))return false;
+            const list=el("device-id"),retry=document.querySelector('[data-toggle-row="retryMic"]');
+            if(list.options.length!==3)return false;
+            list.value="fixture-2";list.dispatchEvent(new Event("change"));
+            if(!retry.hidden||list.value!=="fixture-2")return false;
+            list.value="";list.dispatchEvent(new Event("change"));
+            if(retry.hidden)return false;
+            const wrap=document.querySelector('[data-select="quietSeconds"]'),t=wrap.querySelector(".select-trigger");
+            t.focus();t.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true}));
+            if(!document.activeElement.matches(".select-opt.active"))return false;
+            document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+            return document.activeElement===t&&!wrap.classList.contains("open");
+         })()
+         """)!="true")throw new InvalidDataException("Microphone, punctuation or keyboard controls");
+        await Frame("document.querySelector('[data-style=inner]').click();true");
+        await Capture("Inner-commas.png","light",2);
+        await Frame("document.querySelector('[data-style=chat]').click();true");
+        await Frame("document.querySelector('.keys').click();true");
+        await Capture("Shortcut-help.png","light",0);
+        await Frame("document.querySelector('.keys').click();true");
+        var normalSize=ClientSize;
+        var factor=DeviceDpi/96f;
+        ClientSize=new Size((int)Math.Round(780*factor),(int)Math.Round(540*factor));
+        try{
+            for(int page=0;page<6;page++){
+                await Capture($"Compact-{page}.png","light",page);
+                var overflow=await Frame("""
+                    (()=>{
+                       const main=document.getElementById("main-scroll");
+                       const nodes=[...document.querySelectorAll(".page.active button,.page.active input,.page.active select,.page.active .seg,.footer button")];
+                       const bad=nodes.filter(n=>n.offsetWidth&&n.getBoundingClientRect().right>main.getBoundingClientRect().right+1);
+                       return bad.map(n=>n.id||n.className).join("|");
+                    })()
+                    """);
+                if(overflow!="\"\"")throw new InvalidDataException($"Compact page {page} clipped {overflow}");
+            }
+            if(await Frame("""
+                (()=>{
+                  const wave=document.querySelector(".wave-toggle"), strip=document.querySelector(".shortcut-strip");
+                  wave.click();
+                  if(!strip.classList.contains("still"))return false;
+                  wave.click();
+                  const keys=strip.querySelector(".keys"), help=document.getElementById("key-help");
+                  keys.click();
+                  if(help.hidden||keys.getAttribute("aria-expanded")!=="true")return false;
+                  keys.click();
+                  return help.hidden&&!strip.classList.contains("still")&&document.querySelectorAll(".wing svg").length===4;
+                })()
+                """)!="true")throw new InvalidDataException("Wave controls");
+        }finally{ClientSize=normalSize;}
         await Capture("Settings-Modal-Speed.png", "dark", 5, "speed");
         await Capture("Settings-Modal-About.png", "light", 0, "about");
 
@@ -738,7 +881,7 @@ sealed partial class WebSettingsForm : Form {
         await Capture("Settings-Custom.png","dark",1,"custom");
         await Capture("Settings-Routes.png","dark",5,"routes");
         await Capture("Settings-Timing.png","dark",5,"timing");
-        if(await Frame("document.getElementById('lat-timings').textContent.includes('467 ms') && document.getElementById('lat-foot').textContent.includes('备用账号')")!="true")
+        if(await Frame(Language.T("document.getElementById('lat-timings').textContent.includes('467 ms') && document.getElementById('lat-foot').textContent.includes('已切换备用账号')"))!="true")
             throw new InvalidDataException("Timing breakdown");
         await Capture("Accounts.png","light",1);
         var extras=await web.CoreWebView2.ExecuteScriptAsync("""
@@ -762,7 +905,7 @@ sealed partial class WebSettingsForm : Form {
         """);
         if(extras!="true")throw new InvalidDataException("Profile form: "+extras);
         await Capture("Settings-Trial.png","dark",4,"trial");
-        if(await Frame("document.getElementById('trial-output').textContent==='TypeScript 和 WebSocket'")!="true")
+        if(await Frame(Language.T("document.getElementById('trial-output').textContent==='TypeScript 和 WebSocket'"))!="true")
             throw new InvalidDataException("Development dictionary preview");
         await Frame("document.getElementById('inp-trial').value='example';document.getElementById('trial-profile').value='Demo';document.getElementById('trial-profile').dispatchEvent(new Event('change'));true");
         for(int attempt=0;attempt<25;attempt++){
@@ -771,10 +914,11 @@ sealed partial class WebSettingsForm : Form {
             await Task.Delay(40);
         }
         await Capture("Settings-Phrases.png","light",4,"phrases");
-        if(await Frame("document.getElementById('phrase-result').textContent==='检查相关功能，修复问题后运行测试'")!="true")
+        if(await Frame(Language.T("document.getElementById('phrase-result').textContent==='检查相关功能，修复问题后运行测试'"))!="true")
             throw new InvalidDataException("Phrase preview");
         await Capture("Welcome-1.png","light",0,"guide1");
         if(!Local.Available()){
+            if(await Frame("!!document.getElementById('guide-full')")!="true")throw new InvalidDataException("Lite download path");
             if(await Frame("document.querySelector('[data-pick=local]').disabled && document.querySelector('[data-pick=local]').getAttribute('aria-pressed')==='false' && document.querySelector('[data-seg=mode] [data-val=\"1\"]').disabled")!="true")
                 throw new InvalidDataException("Lite local mode enabled");
         }
@@ -792,14 +936,56 @@ sealed partial class WebSettingsForm : Form {
             await Frame("delete window.sample;document.getElementById('field-pause').click();true");
         }
         await Capture("Welcome-2.png","light",0,"guide2");
+        if(await Frame("""
+          (()=>{
+            const el=document.getElementById("guide-mic");
+            if(el.options.length!==3)return false;
+            el.value="fixture-1";el.dispatchEvent(new Event("change"));
+            return el.value==="fixture-1"&&document.getElementById("device-id").value==="";
+          })()
+        """)!="true")throw new InvalidDataException("Microphone wizard isolation");
         await Capture("Welcome-3.png","light",0,"guide3");
+        if(await Frame("""
+          (()=>{
+             const el=id=>document.getElementById(id),startup=el("guide-startup"),before=startup.checked;
+             if(document.documentElement.lang==="en"&&!startup.parentElement.textContent.includes("at sign-in"))return false;
+             if(before!==(el("sw-startup").getAttribute("aria-checked")==="true"))return false;
+             startup.click();el("guide-back").click();
+             if(el("guide-mic").value!=="fixture-1")return false;
+             el("guide-next").click();
+             return el("guide-startup").checked!==before&&
+                 (el("sw-startup").getAttribute("aria-checked")==="true")===before;
+          })()
+        """)!="true")throw new InvalidDataException("Wizard startup draft");
         for(int i=1;i<=3;i++)await Capture($"Welcome-Dark-{i}.png","dark",0,"guide"+i);
         await Capture("Welcome-System.png","system",0,"guide1");
         await Frame("document.querySelector('[data-pick=cloud]').click()");
         await Capture("Welcome-Cloud.png","dark",0,"guide3");
         if(await Frame("document.getElementById('guide-skip').click();!document.querySelector('#guide canvas')")!="true")
             throw new InvalidDataException("Animation cleanup");
-        File.WriteAllText("ui-state.txt","PASS settings render, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        if(await Frame("""
+            (()=>{
+              const pick=(key,v)=>document.querySelector('[data-seg="'+key+'"] [data-val="'+v+'"]').click();
+              const speech=document.getElementById("sw-speechCapture");
+              const before=speech.getAttribute("aria-checked");
+              speech.click();
+              if(speech.getAttribute("aria-checked")===before)return false;
+              speech.click();
+              if(speech.getAttribute("aria-checked")!==before)return false;
+              pick("speechLanguage",1);pick("localServer",1);
+              return document.getElementById("commands-map").value.includes("new line=line") &&
+                  !document.getElementById("server-fields").hidden &&
+                  document.querySelector('[data-seg="mode"] [data-val="1"]').classList.contains("active");
+            })()
+            """)!="true")throw new InvalidDataException("Local and English mode");
+        await Capture("Local-Server.png","light",1);
+        bool before=Language.English;
+        webReady=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Frame("document.getElementById('language-switch').click();true");
+        await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
+        if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
+            throw new InvalidDataException("Display language switch");
+        File.WriteAllText("ui-state.txt","PASS settings render, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }
 

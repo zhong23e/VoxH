@@ -6,6 +6,30 @@ static class PlaybackChecks {
     public static void Run(Action<string,bool> check){
         IterationChecks.Run(check);
         var options=new Options();
+        var inner=options with {InnerCommas=true,Commas=true,Periods=false,Questions=false,Exclamations=false,Spacing=false,Polish=false};
+        var words=new StreamText(inner);
+        string Read(int id,string text,bool done=false)=>words.Update(new JsonObject{["sentence_id"]=id,["text"]=text,["sentence_end"]=done});
+        check("no leading or trailing commas in live preview",Read(1,"，因为下雨了，")=="因为下雨了");
+        check("preserve clause comma when text arrives",Read(1,"因为下雨了，，所以，")=="因为下雨了，所以");
+        check("filter redundant punctuation on final",Read(1,"因为下雨了，所以！？……，",true)=="因为下雨了，所以");
+        check("ignore empty punctuation segment",Read(2,"？！",true)=="因为下雨了，所以");
+        check("defer comma across recognizer packets",Read(3,"我先回家。",true)=="因为下雨了，所以，我先回家");
+        check("no guessed homophone replacements",words.Format("所以，这是以前的版本。",true)=="所以，这是以前的版本");
+        check("do not invent commas from pauses",words.Format("所以。我们！就？继续吧；好的",true)=="所以我们就继续吧好的");
+        check("preserve times decimals and paths",words.Format(@"12：30，3.14，D:\test\api.py。",true)==@"12：30，3.14，D:\test\api.py");
+        check("leave technical punctuation intact",words.Format("看 https://x.example?q=1&x=2，`a!=b;`。",true)=="看 https://x.example?q=1&x=2，`a!=b;`");
+        check("English numbers and times",new StreamText(inner with{SpeechLanguage=1}).Format("costs 1,234.50, by 11:30!",true)=="Costs 1,234.50, by 11:30");
+        check("preserve explicit spoken symbols",new StreamText(inner with{Symbols=true}).Format("输入空格",true)==" "&&new StreamText(inner with{Symbols=true}).Format("输入逗号",true)=="，");
+        check("other profiles retain normal punctuation",new StreamText(options).Format("为什么？好！",true)=="为什么？好！");
+        var tailHold=new RevisionControl();
+        tailHold.Accept("好，走","好",1,false,500,true);
+        check("held character never leaves a comma",tailHold.Candidate("好，走",520)=="好"&&tailHold.Candidate("好，走",620)=="好，走");
+        using(var changing=new Session(inner)){
+            changing.Receive(changing,"所已",1);
+            changing.Wrote("所已",0,"所已",Environment.TickCount64);
+            changing.Receive(changing,"所以",1,true);
+            check("service final can still revise an interim homophone",changing.PlanOutput(changing,Environment.TickCount64) is {erase:1,add:"以"});
+        }
         // Reproduce short-lived corrections, mixed edits and literal technical input.
         EditorTarget imeField=new([77],new(0,0,440,40),Composing:true);
         using(var imeSession=new Session(options){target=imeField,lastTyped=Environment.TickCount64-5000}){

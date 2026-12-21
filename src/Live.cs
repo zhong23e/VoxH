@@ -104,13 +104,13 @@ partial class Live:Form{
  }
  void ApplySettings(bool force=false){
   var previous=Local.Current;
-  Local.Reload();
+  Local.Reload();Language.Reload();
   if(!Local.Current.AutoUpdate||Local.Current.Mode==RecognitionMode.Offline)updating?.Cancel();
   bool edited=previous.Binding()!=Local.Current.Binding();
   bool routeChanged=previous.AccountId!=Local.Current.AccountId||previous.Provider!=Local.Current.Provider||previous.Provider==CloudVendor.Custom&&edited;
   if(session!=null)Cancel();
   if(edited)Metrics.ResetCustom();
-  if(force||routeChanged||!string.IsNullOrEmpty(previous.AccountId)||previous.Streaming!=Local.Current.Streaming||previous.Mode!=Local.Current.Mode||previous.Fast!=Local.Current.Fast||previous.WarmIdle!=Local.Current.WarmIdle||keyStamp!=Local.KeyStamp) {
+  if(force||previous.SpeechLanguage!=Local.Current.SpeechLanguage||routeChanged||!string.IsNullOrEmpty(previous.AccountId)||previous.Streaming!=Local.Current.Streaming||previous.Mode!=Local.Current.Mode||previous.Fast!=Local.Current.Fast||previous.WarmIdle!=Local.Current.WarmIdle||keyStamp!=Local.KeyStamp) {
    if(Local.Current.Mode==RecognitionMode.Offline&&session!=null)Cancel();
    keyStamp=Local.KeyStamp;Connection.Invalidate();
    if(Local.Current.Fast&&session==null)Connection.Prepare();
@@ -134,9 +134,10 @@ partial class Live:Form{
   keyStamp=Local.KeyStamp;
   bridge.Listen(Bridge.Reload,this,()=>ApplySettings());bridge.Listen(Bridge.Clear,this,Metrics.Clear);
   Metrics.Changed+=PublishStats;
+  bridge.Listen("Language",this,Language.Reload);
   bridge.Listen("Practice",this,OpenPractice);
   WTSRegisterSessionNotification(handle,0);
-  menu.Items.Add("VoxH  4.4.0    ·    Win + H").Enabled=false;
+  menu.Items.Add("VoxH  4.8.0    ·    Win + H").Enabled=false;
   menu.Items.Add(timing);
   menu.Items.Add(new ToolStripSeparator());
   RouteLabel();
@@ -193,7 +194,7 @@ partial class Live:Form{
     if(manual)Tip("Win + H 已重新连接。");
     return;
    }
-   tray.Text=title+" · 快捷键连接失败";
+   tray.Text=title+Language.T(" · 快捷键连接失败");
    Tip("无法接管 Win + H，右键托盘图标可重新连接。");
   }finally{installing=false;}
  }
@@ -211,20 +212,21 @@ partial class Live:Form{
   bool offlineOnly=Local.Current.Mode==RecognitionMode.Offline;
   string modeText=Local.Current.Mode switch{RecognitionMode.Offline=>"仅本地",RecognitionMode.Cloud=>"仅云端",_=>"自动切换"};
   if(!offlineOnly)modeText+=" · "+Profiles.Name(Profiles.Primary(Local.Current));
+  if(Local.Current.UseServer())modeText="本机服务";
   string detail=Metrics.Last?.Summary??"就绪 · 等待听写";
   var items=new List<TrayMenu.Entry>();
-  if(Local.Available())items.Add(new("仅本地识别",0,()=>SetRoute(offlineOnly?RecognitionMode.Auto:RecognitionMode.Offline),Toggle:true,Checked:offlineOnly));
+  if(Local.Available()||Local.Current.LocalServer)items.Add(new("仅本地识别",0,()=>SetRoute(offlineOnly?RecognitionMode.Auto:RecognitionMode.Offline),Toggle:true,Checked:offlineOnly));
   if(review.Visible||candidates.Pending!=null)items.Add(new($"查看建议词条（{candidates.Size}）…",1,ReviewWord,Dot:true));
   if(Switchable().Count()>1)items.Add(new("切换语音账号…",3,SwitchAccount));
   items.Add(new("听写设置",2,Settings));
   if(Updates.Managed)items.Add(new("检查更新",3,()=>CheckRelease(true)));
   items.Add(new("重新连接 Win + H",3,()=>InstallShortcut(true)));
   items.Add(new("退出并恢复系统 Win + H",4,Close,SeparatorBefore:true));
-  trayPopup.Popup(anchor,"4.4.0",$"{modeText} · {detail}",items);
+  trayPopup.Popup(anchor,"4.8.0",Language.T($"{modeText} · {detail}"),items.Select(e=>e with{Text=Language.T(e.Text)}).ToList());
  }
- void Tip(string text){if(!exiting)tray.ShowBalloonTip(2000,title,text,ToolTipIcon.Info);}
+ void Tip(string text){if(!exiting)tray.ShowBalloonTip(2000,title,Language.T(text),ToolTipIcon.Info);}
  static bool MainClick(int message)=>message is 0x201 or 0x204;
- static bool IsStopKey(int k)=>k is 27 or 13;
+ static bool IsStopKey(int k,bool stopOnBackspace)=>k is 27 or 13 || k==8&&stopOnBackspace;
  object queuedStart;
  void Cut(Session x,bool settle=false,bool allowUndo=false) {
   if(x.stopped)return;
@@ -262,14 +264,16 @@ partial class Live:Form{
    int k=ReadInt32(l);bool up=(ReadInt32(l,8)&128)!=0;
    bool modifier=k is 16 or 17 or 18 or 91 or 92 or >=160 and <=165;
    if(k==86&&restoreHeld){if(up)restoreHeld=false;return 1;}
-   if(!up&&k is 13 or 27){
+   if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
+   // Only physical/user keys reach here. Our own correction events carry 0x127AC4.
+   bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace));
+   if(stop){
     ClearFragment();
     if(queuedStart!=null){
      queuedStart=null;
      if(k==27){escapeHeld=true;return 1;}
     }
    }
-   if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
    if(!up&&!modifier)physicalAction++;
    if(!up&&k==86&&session==null&&Down(16)&&Down(17)&&Down(18)&&!Down(91)&&!Down(92)&&
       Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null){
@@ -285,7 +289,9 @@ partial class Live:Form{
     }
    }
    if(!up&&!modifier&&undo!=null)DropUndo();
-   if(!up&&k==13&&session is {} active)Cut(active,true);
+   // A verified Ctrl+Alt+Backspace undo was handled above. Pass normal
+   // Backspace through once, after synchronously sealing this session.
+   if(stop&&k!=27&&session is {} active)Cut(active,settle:k==13);
    if(k==27){
     if(escapeHeld){if(up)escapeHeld=false;return 1;}
     if(!up&&session is {} x){escapeHeld=true;Cut(x);return 1;}
@@ -366,7 +372,7 @@ partial class Live:Form{
   status?.State(phase);
   if(displayed!=phase){
    displayed=phase;
-   tray.Text=title+" · "+(phase switch{Phase.Editing=>"等待编辑",Phase.Offline=>"本地离线",Phase.Connecting=>"连接中",
+   tray.Text=title+" · "+Language.T(phase switch{Phase.Editing=>"等待编辑",Phase.Offline=>"本地离线",Phase.Connecting=>"连接中",
        Phase.Finishing=>"正在写入尾字",
        Phase.Error=>x.muted?"麦克风已静音":x.changingMic?"正在恢复麦克风":"正在切换本地识别",_=>x.cfg.Provider.Label()+"云端"});
   }
@@ -514,10 +520,10 @@ partial class Live:Form{
   if(x.window==0){Tip("请先点击输入框，再按 Win + H。");x.Dispose();return;}
   string app=AppName(x.window);
   if(Profiles.Blocked(Local.Current,app)){Bridge.Issue=1;bridge.Publish();Tip("已在此应用中停用听写。");x.Dispose();return;}
-  if(Local.Current.Mode==RecognitionMode.Offline&&!Local.Available()){
+  if(Local.Current.Mode==RecognitionMode.Offline&&!Local.Current.UseServer()&&!Local.Available()){
    x.Dispose();Tip("当前为仅本地模式，请使用完整版，或在设置中手动选择云端。");Settings();return;
   }
-  if(!Local.Configured&&(Local.Current.Mode==RecognitionMode.Cloud||!Local.Available())){x.Dispose();Settings();return;}
+  if(!Local.Current.UseServer()&&!Local.Configured&&(Local.Current.Mode==RecognitionMode.Cloud||!Local.Available())){x.Dispose();Settings();return;}
   session=x;mousehook=SetWindowsHookExW(14,mouse,GetModuleHandleW(0),0);
   if(mousehook==0){Cancel();x.Dispose();Tip("无法检查鼠标焦点，已停止听写。");return;}
   tick.Start();
@@ -560,7 +566,7 @@ partial class Live:Form{
     var info=x.stamp;
     try{BeginInvoke(()=>{if(x.Receive(session,text,info.id,info.done))Flush(x);});}catch(InvalidOperationException){}
    });
-   tray.Text=title+" · 录音中 · Esc 停止";
+   tray.Text=title+Language.T(" · 录音中 · Esc 停止");
    if(x.cfg.Theme!=GlassTheme.Hidden){
     status??=new Indicator{Dropped=RememberCapsule};
     status.Start(x.window,x.cfg,x.meter,x.target.Bounds,Caret(x));

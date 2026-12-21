@@ -11,33 +11,33 @@
   --font-sans: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: Consolas, "Cascadia Mono", "Segoe UI", monospace;
 
-  /* Light — Soft Matte Warm Paper (Low-Glare, 0% chroma) */
-  --bg-canvas: #EDECE8;
-  --bg-sidebar: #E5E4DF;
-  --bg-subtle: #E6E5E0;
-  --bg-hover: #DEDCD6;
-  --bg-active: #DAD8D1;
-  --bg-seg-track: #E2E1DC;
-  --bg-seg-thumb: #F4F3F0;
-  --bg-popover: #F2F1ED;
+
+  --bg-canvas: #FAF9F6;
+  --bg-sidebar: #F1F0EC;
+  --bg-subtle: #F2F1ED;
+  --bg-hover: #EBEAE6;
+  --bg-active: #E4E3DE;
+  --bg-seg-track: #ECEBE7;
+  --bg-seg-thumb: #FFFFFF;
+  --bg-popover: #FFFFFE;
   --bg-backdrop: rgba(25, 25, 24, 0.30);
 
-  --border-hairline: #DBD9D2;
-  --border-control: #CECCC4;
-  --border-focus: #3A3936;
+  --border-hairline: #E5E3DC;
+  --border-control: #D4D2CB;
+  --border-focus: #565552;
 
-  --text-primary: #262523;
-  --text-secondary: #5E5C57;
-  --text-muted: #86837C;
+  --text-primary: #232321;
+  --text-secondary: #595954;
+  --text-muted: #6D6C66;
 
-  --control-on: #2E2D2B;
-  --control-on-ink: #F2F1ED;
-  --control-off: #C6C4BC;
-  --control-off-thumb: #F4F3F0;
+  --control-on: #2A2A28;
+  --control-on-ink: #FFFFFF;
+  --control-off: #A4A39F;
+  --control-off-thumb: #FFFFFF;
 
-  --bar-track: #E2E1DC;
-  --bar-fill: #98958D;
-  --bar-fill-final: #2E2D2B;
+  --bar-track: #E7E6E1;
+  --bar-fill: #91908B;
+  --bar-fill-final: #333330;
 
   --text-danger: #8F342D;
   --bg-danger-subtle: #EDE1DF;
@@ -50,32 +50,32 @@
 }
 
 html[data-theme="dark"] {
-  --bg-canvas: #191918;
-  --bg-sidebar: #20201F;
-  --bg-subtle: #222220;
-  --bg-hover: #2C2C2B;
-  --bg-active: #2B2B29;
-  --bg-seg-track: #232321;
-  --bg-seg-thumb: #333330;
-  --bg-popover: #222220;
+  --bg-canvas: #191919;
+  --bg-sidebar: #151515;
+  --bg-subtle: #222222;
+  --bg-hover: #292929;
+  --bg-active: #303030;
+  --bg-seg-track: #262626;
+  --bg-seg-thumb: #424242;
+  --bg-popover: #252525;
   --bg-backdrop: rgba(0, 0, 0, 0.52);
 
-  --border-hairline: #2E2E2C;
-  --border-control: #353532;
-  --border-focus: #8A8883;
+  --border-hairline: #303030;
+  --border-control: #414141;
+  --border-focus: #D3D3D0;
 
-  --text-primary: #E6E6E4;
-  --text-secondary: #9B9A97;
-  --text-muted: #6E6D69;
+  --text-primary: #EFEFEC;
+  --text-secondary: #BBBBB8;
+  --text-muted: #A4A49F;
 
-  --control-on: #D9D9D6;
-  --control-on-ink: #191918;
-  --control-off: #3A3A38;
-  --control-off-thumb: #B8B7B2;
+  --control-on: #F1F1EE;
+  --control-on-ink: #232322;
+  --control-off: #61615F;
+  --control-off-thumb: #E1E1DE;
 
-  --bar-track: #262624;
-  --bar-fill: #6A6965;
-  --bar-fill-final: #D9D9D6;
+  --bar-track: #343433;
+  --bar-fill: #777775;
+  --bar-fill-final: #E2E2DF;
 
   --text-danger: #D47A72;
   --bg-danger-subtle: #2A1F1E;
@@ -178,12 +178,7 @@ input, textarea {
   padding-top: 6px;
 }
 
-.nav-group-label {
-  padding: 0 8px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
+
 
 .nav-list {
   display: flex;
@@ -483,60 +478,6 @@ input, textarea {
   gap: 10px;
 }
 
-/* Shortcut Strip (Replaces heavy colored Hero card) */
-.shortcut-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
-  margin-bottom: 6px;
-}
-
-.shortcut-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 26px;
-  height: 24px;
-  padding: 0 7px;
-  border-radius: 4px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-control);
-  box-shadow: 0 1px 0 var(--border-control);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.kbd-plus {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.shortcut-label {
-  margin-left: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.shortcut-sub {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
 .foot-hint {
   margin-top: 12px;
   font-size: 12px;
@@ -544,7 +485,7 @@ input, textarea {
   line-height: 1.5;
 }
 
-/* Switch (34 x 20, 0% chroma) */
+/* Switch (34 x 20) */
 .switch {
   position: relative;
   width: 34px;
@@ -1496,7 +1437,189 @@ input, textarea {
 }
 /*welcome-styles*/
 </style>
-</head>
+<style>
+html:lang(en) body {font-family:"Segoe UI Variable","Segoe UI",sans-serif}
+html:lang(en) .nav-item{font-size:13px;gap:7px;padding-left:9px}
+html:lang(en) .row-title,html:lang(en) .row-note{white-space:normal;line-height:1.45}
+html:lang(en) .seg-btn{font-size:12px;padding-inline:10px}
+html:lang(en) .guide-center{width:min(100%,530px)}
+html:lang(en) .guide-center h1{font-size:32px}
+html:lang(en) .section-head,html:lang(en) .fx-tools{flex-wrap:wrap;row-gap:8px}
+#server-fields{display:grid;gap:10px;padding-block:8px}
+#server-fields[hidden]{display:none}
+#server-fields label{display:grid;gap:5px;font-size:13px}
+#language-switch{float:right}
+#guide-language{margin-right:18px;padding-right:18px;border-right:1px solid currentColor}
+
+/* Single continuous surface, with depth reserved for things you can press. */
+.app{grid-template-columns:194px minmax(0,1fr);grid-template-rows:minmax(0,1fr) 56px}
+.sidebar{padding:22px 12px 12px;border:0}
+.sidebar>div:first-child{display:flex;flex-direction:column;min-height:0}
+.brand{border:none;padding:0 12px 22px;margin:0;gap:8px}
+.brand-mark{width:26px;height:26px}
+.brand-name{font-weight:650;font-size:18px;letter-spacing:-.65px}
+.brand-text{gap:8px}
+.brand-ver{font-size:11px}
+.nav-scroll,.nav-list{gap:3px}
+.nav-scroll{padding:0 0 12px;min-height:0;scrollbar-width:thin}
+.nav-item{padding-inline:13px;gap:11px;min-height:36px;height:auto;line-height:1.35;
+ border-radius:8px;font-size:13px;color:var(--text-secondary);transition:background-color .16s,color .16s}
+.nav-item svg{height:16px;width:16px;opacity:.96;transition:transform .28s cubic-bezier(.21,1.44,.42,1)}
+.nav-scroll{position:relative;isolation:isolate;overflow-x:hidden}
+.nav-cursor{position:absolute;inset:0 0 auto;pointer-events:none;z-index:-1;border-radius:8px;background:var(--bg-active)}
+.nav-item.active{background:transparent;font-weight:600;color:var(--text-primary)}
+.nav-item:active svg{transform:scale(.87)}
+.nav-item:hover:not(.active) svg{transform:translateX(1px)}
+.tools-list{position:relative;display:grid;gap:1px;margin-top:13px;padding-top:12px}
+.tools-list:before{content:"";position:absolute;inset:0 12px auto;border-top:1px solid var(--border-hairline)}
+.tools-list .nav-item,#btn-about{font-size:12.5px;min-height:32px}
+.tools-list .nav-item svg,#btn-about svg{width:15px;height:15px}
+.sidebar-foot{flex:none;border:0;gap:12px}
+.theme-row{padding:0 6px}
+.theme-picker{border:none;background:var(--bg-active);border-radius:8px}
+.theme-opt{border-radius:6px;height:26px}
+.theme-opt.active{background:var(--bg-popover);box-shadow:0 1px 3px #0001}
+.main{padding:26px 36px 30px;scroll-padding-block:16px;scrollbar-gutter:stable}
+.page{max-width:755px;margin-inline:auto}
+.page-header{padding-bottom:14px}
+.page-title{font-size:21px;letter-spacing:-.035em;font-weight:600}
+.page-desc{margin-top:5px;line-height:1.55;font-size:12px}
+#language-switch,#go-mic{background:none;border:0;font-weight:400;gap:6px;padding:0 6px;color:var(--text-secondary)}
+#language-switch:hover,#go-mic:hover{background:var(--bg-hover);color:var(--text-primary)}
+#language-switch svg,#go-mic svg{width:15px;height:15px}
+.page>.section{margin-top:23px;padding:0;background:transparent;border:0;box-shadow:none}
+.page-header+.section,.page>.daily{margin-top:0}
+.section-head{gap:10px;padding:0 0 6px;min-height:30px}
+.section-title{font-size:13px;font-weight:600;color:var(--text-primary)}
+.row,.row.clickable{padding:13px 0;gap:16px;margin:0;border-radius:0}
+.row.clickable{position:relative;isolation:isolate}
+.row.clickable:hover{background:transparent}
+.row.clickable:before{content:"";position:absolute;inset:2px -9px;z-index:-1;border-radius:6px;
+  opacity:0;background:var(--bg-hover);transition:opacity .14s}
+.row.clickable:not(.disabled,.paused):hover:before{opacity:1}
+.row.paused,.row.paused .switch{cursor:default}
+.row.paused .switch{opacity:.55}
+.row-title{font-weight:500;font-size:13.5px}
+.row-note{font-size:12px;line-height:1.5;margin-top:3px}
+.daily{border-top:1px solid var(--border-hairline)!important}
+.page[data-page="0"] .section+.section{margin-top:14px}
+.page[data-page="0"] .section-head{padding-bottom:4px}
+.page[data-page="0"] .row{min-height:62px}
+.seg{border:0;padding:2px;border-radius:8px}
+.seg-btn{height:28px;padding-inline:12px}
+.seg-glider{border-radius:6px;border:0;box-shadow:0 1px 3px #0002,0 0 0 1px #00000005;
+  transition:transform .28s cubic-bezier(.18,.92,.28,1.06),width .25s var(--ease-out)}
+.switch{width:35px;height:21px;transition:background-color .2s}
+.switch:after{width:15px;height:15px;box-shadow:0 1px 3px #0002;transition:transform .27s cubic-bezier(.26,1.34,.58,1),background-color .18s}
+.switch:active:after{transform:translateX(2px) scaleX(1.15)}
+.switch.on:active:after{transform:translateX(12px) scaleX(1.15)}
+.btn,.input,.select-trigger,.dict-area{border-radius:7px}
+.btn-secondary{background:var(--bg-popover)}
+.btn-ghost{color:var(--text-secondary)}
+.btn-primary.pristine{color:var(--text-muted);background:var(--bg-seg-track);border-color:transparent}
+.footer{background:var(--bg-canvas);padding:0 36px}
+.status-dot.ready{background:var(--text-primary)}
+.status-line,.status-text{font-variant-numeric:tabular-nums}
+.app :focus-visible{outline:2px solid var(--border-focus);outline-offset:2px}
+.app .nav-item:focus-visible{outline-offset:-2px}
+.modal{border-radius:13px}
+.modal-backdrop.open .modal{transition:transform .24s cubic-bezier(.24,1.16,.33,1)}
+/* A shallow stage for the dictation shortcut, open to the surrounding paper. */
+.shortcut-strip{position:relative;display:grid;place-items:center;padding:10px 0 18px;isolation:isolate}
+.voice-print{position:absolute;inset:0 0 42px;z-index:-1;pointer-events:none;display:flex;justify-content:space-between}
+.wing{width:calc(50% - 82px);position:relative;mask-image:linear-gradient(90deg,transparent,#000 29%,#000 74%,transparent)}
+.wing:last-child{transform:scaleX(-1)}
+.wing svg{width:112%;height:112%;position:absolute;top:-6%;left:-6%;stroke:var(--text-secondary);
+ stroke-linecap:round;fill:none;opacity:.92;animation:flow 9s ease-in-out infinite alternate;transform-origin:55% 50%}
+.wing svg+svg{opacity:.34;animation:flow 12s ease-in-out infinite alternate-reverse}
+.wing:last-child svg{animation-delay:-4.5s}
+@keyframes flow{0%{transform:translate(-5%,3%) scaleY(.76)}50%{transform:translate(0,-1%) scaleY(1.07)}100%{transform:translate(5%,1%) scaleY(.9)}}
+.shortcut-strip:is(.sleep,.offstage,.still) .wing svg,.app[inert] .wing svg,body:has(.modal-backdrop.open) .wing svg{animation-play-state:paused}
+.keys{position:relative;border:none;background:none;color:inherit;font-family:inherit;display:grid;justify-items:center;gap:16px;cursor:pointer;border-radius:8px;padding:0 7px 4px}
+.key-pair,.key-caption,.key-cap,.face{display:flex;align-items:center;justify-content:center}
+.key-pair{gap:12px}
+.key-caption{gap:7px;color:var(--text-secondary);font-weight:500;font-size:12.5px;line-height:19px}
+.key-caption svg{width:10px;height:10px;transition:transform .28s var(--ease-out)}
+.keys[aria-expanded=true] .key-caption svg{transform:rotate(180deg)}
+.keys:hover .key-caption{color:var(--text-primary)}
+.key-cap{position:relative;width:60px;height:57px;padding:2px 3px 8px;
+  border-radius:13px;color:#353430;background:linear-gradient(100deg,#c8c6c0,#e9e8e4 17%,#dbdad5 78%,#c7c5bf);
+  box-shadow:inset 0 1px 1px #fff9,inset 0 -1px 1px #0001,0 0 0 .7px #14100b33,0 2px 2px #30241626,0 6px 8px -3px #21190f33,0 12px 21px -8px #352c1e30;
+  transition:transform .28s var(--ease-out),box-shadow .25s var(--ease-out)}
+.face{width:100%;height:100%;border-radius:10px;font:550 23px "Segoe UI Variable","Segoe UI",sans-serif;
+ background:radial-gradient(ellipse at 55% 8%,#f2f1ed,#fdfdfb 90%);box-shadow:inset 0 1px 1px white,0 .6px 1px #23160518}
+.face svg{width:19px;height:19px}
+.key-plus{font:300 19px "Segoe UI";color:var(--text-muted);padding-bottom:5px}
+html[data-theme="dark"] .key-cap{color:#f3f2ee;background:linear-gradient(95deg,#252525,#3b3b3c 15%,#303031 85%,#212121);
+ box-shadow:inset 0 1px 1px #ffffff40,0 0 0 1px #ffffff25,0 3px 2px #0007,0 10px 17px -4px #0008}
+html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#39393b,#4c4c4e);
+ box-shadow:inset 0 1px 1px #fff2,0 1px 2px #0003}
+.keys:hover .key-cap{transform:translateY(-1.5px)}
+.keys:active .key-cap{transform:translateY(3px);transition-duration:80ms}
+.wave-toggle{display:grid;place-items:center;color:var(--text-muted);position:absolute;right:0;bottom:16px;
+ border:none;width:26px;height:26px;cursor:pointer;background:none;border-radius:50%}
+.wave-toggle:hover{background:var(--bg-hover);color:var(--text-primary)}
+.wave-toggle svg{width:12px;height:12px}
+#key-help{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;padding:0 0 17px;font-size:12px;color:var(--text-secondary)}
+#key-help>div{display:flex;align-items:center;gap:9px}
+#key-help kbd{font:500 11px var(--font-mono);white-space:nowrap;color:var(--text-primary);padding:2px 5px;border-radius:4px;background:var(--bg-seg-track)}
+/* Text examples and style selectors stay within one line of controls. */
+.style-buttons{gap:0;border-bottom:1px solid var(--border-hairline);padding:0!important}
+.style-buttons button,.style-buttons button[aria-pressed=true]{background:none;border-radius:0;border:0;padding:10px 0;margin-right:23px;color:var(--text-secondary);position:relative}
+.style-buttons button:after{content:"";position:absolute;inset:auto 0 -1px;height:2px;background:var(--text-primary);transform:scaleX(0);transition:transform .22s var(--ease-out)}
+.style-buttons button[aria-pressed=true]{color:var(--text-primary);font-weight:600}
+.style-buttons button[aria-pressed=true]:after{transform:scaleX(1)}
+.style-example{font-size:18px;font-weight:500;line-height:1.6;margin:15px 0 5px}
+#writing-style .section-head{display:none}
+#writing-style{padding-bottom:0}
+.capsule-grid{gap:0;border-bottom:1px solid var(--border-hairline);padding-bottom:0}
+.capsule-opt,.capsule-opt.active{background:transparent;border:none;border-radius:0;position:relative;padding:8px 4px 14px}
+.capsule-stage.s-liquid{position:relative;isolation:isolate}
+.s-liquid:before{content:"";width:82px;height:40px;position:absolute;z-index:-1;
+  background:repeating-linear-gradient(125deg,currentColor 0 1px,transparent 1px 4px);
+  mask-image:radial-gradient(ellipse,#000 25%,transparent 71%);opacity:.36}
+.s-liquid .p-liquid{background:#f7f7f7a8;backdrop-filter:blur(2px);box-shadow:0 2px 5px #0002,inset 0 1px 2px #fffe}
+html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
+.capsule-opt.active:after{content:"";height:2px;background:currentColor;position:absolute;bottom:-1px;inset-inline:17%;border-radius:2px}
+.capsule-stage{width:100%;height:43px;border-radius:0}
+.capsule-stage:is(.s-frost,.s-liquid,.s-night,.s-hidden){background:transparent}
+.mini-pill{transition:transform .3s cubic-bezier(.28,1.5,.46,1)}
+.capsule-opt:is(:hover,:focus-visible) .mini-pill{transform:translateY(-3px)}
+.capsule-opt:is(:hover,:focus-visible) .mini-bar{animation:tap-level .48s ease-in-out 2 alternate}
+.mini-bar:nth-child(even){animation-delay:-.24s!important}
+@keyframes tap-level{to{transform:scaleY(.44)}}
+.latency-box,.stats-grid,.stat-box{font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:no-preference){
+  #key-help:not([hidden]){animation:arrive .18s .07s backwards}
+  .page.active{animation:arrive .19s cubic-bezier(.22,.8,.38,1)}
+  @keyframes arrive{from{opacity:.38;transform:translateY(4px)}to{opacity:1;transform:none}}
+}
+@media(prefers-reduced-motion:reduce){
+  .wing svg,.capsule-opt .mini-bar{animation:none!important}
+  .wave-toggle{display:none}
+  .keys .key-cap,.capsule-opt .mini-pill{transform:none!important}
+}
+@media(max-height:589px){
+  .sidebar{padding-block:12px 9px}.brand{padding-bottom:13px}
+  .nav-item{min-height:31px}.nav-scroll,.nav-list{gap:1px}
+  .tools-list{margin-top:10px;padding-top:9px}.sidebar-foot{gap:6px}
+  .main{padding-top:19px}.page-header{padding-bottom:10px}
+  .shortcut-strip{padding-block:5px 12px}.keys{gap:12px}
+  .page[data-page="0"] .row{min-height:48px;padding-block:8px}
+}
+@media(max-width:835px){
+  .app{grid-template-columns:175px minmax(0,1fr)}
+  .main{padding-inline:24px}.footer{padding-inline:24px}.sidebar{padding-inline:9px}
+  .section-head,.row{flex-wrap:wrap}.row-info{min-width:148px}.row-control{max-width:100%}
+  html:lang(en) .nav-item{font-size:12.5px;padding-inline:7px;gap:6px}
+  .seg-btn,html:lang(en) .seg-btn{padding-inline:7px}
+  .style-buttons button{margin-right:16px}
+}
+@media(forced-colors:active){
+  .wing,.wave-toggle{display:none}
+  .nav-item.active,.seg-btn.active,.switch.on,.capsule-opt.active{outline:2px solid Highlight}
+}
+</style></head>
 <body>
 <div class="app">
   <!-- Left Sidebar -->
@@ -1512,13 +1635,13 @@ input, textarea {
         </svg>
         <div class="brand-text">
           <span class="brand-name">VoxH</span>
-          <span class="brand-ver" id="brand-ver">4.4.0</span>
+          <span class="brand-ver" id="brand-ver">4.8.0</span>
         </div>
       </div>
 
       <nav class="nav-scroll" aria-label="设置导航">
+        <span class="nav-cursor" aria-hidden="true"></span>
         <div>
-          <div class="nav-group-label">核心体验</div>
           <div class="nav-list">
             <button class="nav-item active" data-tab="0">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
@@ -1536,7 +1659,6 @@ input, textarea {
         </div>
 
         <div>
-          <div class="nav-group-label">外观与词库</div>
           <div class="nav-list">
             <button class="nav-item" data-tab="3">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="6"/><path d="M8 10v4M12 8v8M16 10v4"/></svg>
@@ -1550,7 +1672,6 @@ input, textarea {
         </div>
 
         <div>
-          <div class="nav-group-label">监控与系统</div>
           <div class="nav-list">
             <button class="nav-item" data-tab="5">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-6"/></svg>
@@ -1563,7 +1684,7 @@ input, textarea {
 
     <div class="sidebar-foot">
       <div class="theme-row">
-        <div class="theme-picker" role="radiogroup" aria-label="界面明暗主题">
+        <div class="theme-picker" role="group" aria-label="界面明暗主题">
           <button class="theme-opt active" data-theme-opt="system">自动</button>
           <button class="theme-opt" data-theme-opt="light">浅色</button>
           <button class="theme-opt" data-theme-opt="dark">深色</button>
@@ -1586,26 +1707,41 @@ input, textarea {
     <!-- Page 0: 听写与快捷键 -->
     <section class="page active" data-page="0">
       <header class="page-header">
+        <button type="button" class="btn btn-secondary mini" id="language-switch">English</button>
         <h1 class="page-title">听写与快捷键</h1>
-        <p class="page-desc">在当前光标处直接出字，随时穿插手打。关闭设置窗口后后台引擎仍继续接管快捷键</p>
       </header>
 
       <div class="shortcut-strip">
-        <div class="shortcut-main">
-          <span class="kbd">Win</span>
-          <span class="kbd-plus">+</span>
-          <span class="kbd">H</span>
-          <span class="shortcut-label">开始或结束听写</span>
-        </div>
-        <div class="shortcut-sub">Enter 停止并交给应用处理 · Esc 立即停止</div>
+        <div class="voice-print" aria-hidden="true"></div>
+        <button class="keys" type="button" title="查看快捷键" aria-controls="key-help" aria-expanded="false">
+          <span class="key-pair" aria-hidden="true">
+            <span class="key-cap win-key"><span class="face"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M1 1h8.25v8.25H1zm9.75 0H19v8.25h-8.25zM1 10.75h8.25V19H1zm9.75 0H19V19h-8.25z"/></svg></span></span>
+            <span class="key-plus">+</span>
+            <span class="key-cap h-key"><span class="face">H</span></span>
+          </span>
+          <span class="key-caption">Win + H　开始或结束听写<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></span>
+        </button>
+        <button type="button" class="wave-toggle" aria-label="暂停动画" title="暂停动画">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
       </div>
-
-      <div class="section">
-        <div class="section-head"><span class="section-title">启动行为</span></div>
+      <div id="key-help" hidden>
+        <div><kbd>Enter</kbd> <span>停止并交给应用处理</span></div>
+        <div><kbd>Esc</kbd> <span>停止听写并保留文字</span></div>
+        <div id="back-hint"><kbd>Backspace</kbd> <span>退格删除并停止</span></div>
+        <div id="undo-hint"><kbd>Ctrl + Alt + Backspace</kbd> <span>撤销语音片段</span></div>
+      </div>
+      <div class="section daily">
+        <div class="row">
+          <div class="row-info"><div class="row-title">听写语言</div><div class="row-note">英语模式会优先识别英文。</div></div>
+          <div class="seg" data-seg="speechLanguage"><div class="seg-glider"></div>
+            <button class="seg-btn" data-val="0">中英混合</button><button class="seg-btn" data-val="1">英语</button>
+          </div>
+        </div>
         <div class="row clickable" data-toggle-row="startup">
           <div class="row-info">
-            <div class="row-title">登录后静默启动</div>
-            <div class="row-note">登录当前 Windows 账户时自动接管 Win + H，保持托盘运行，不打开主窗口</div>
+            <div class="row-title">登录时启动</div>
+            <div class="row-note">在后台接管 Win + H，不打开设置窗口。</div>
           </div>
           <div class="row-control">
             <button class="switch" id="sw-startup" role="switch" aria-checked="false"></button>
@@ -1614,11 +1750,11 @@ input, textarea {
       </div>
 
       <div class="section">
-        <div class="section-head"><span class="section-title">拾音与断句</span></div>
+        <div class="section-head"><span class="section-title">麦克风</span><button id="go-mic" type="button" class="btn btn-secondary mini">选择麦克风<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m6 3 5 5-5 5"/></svg></button></div>
         <div class="row">
           <div class="row-info">
             <div class="row-title">拾音环境</div>
-            <div class="row-note">按你和麦克风的距离选择收音增益</div>
+            <div class="row-note">戴耳麦选近场，离麦克风较远选远场。</div>
           </div>
           <div class="row-control">
             <div class="seg" data-seg="micMode">
@@ -1630,8 +1766,8 @@ input, textarea {
         </div>
         <div class="row">
           <div class="row-info">
-            <div class="row-title">停顿多久断句</div>
-            <div class="row-note">只影响定稿切句，不限制首字速度</div>
+            <div class="row-title">断句停顿</div>
+            <div class="row-note">停顿超过这段时间时，开始下一句。</div>
           </div>
           <div class="row-control">
             <div class="seg" data-seg="silence">
@@ -1644,20 +1780,31 @@ input, textarea {
         </div>
       </div>
 
-      <p class="foot-hint">停止后不会再补字或改字。想保留最后几个字，请等它们出现后再停。</p>
+
     </section>
 
     <!-- Page 1: 识别与云端 -->
     <section class="page" data-page="1">
       <header class="page-header">
         <h1 class="page-title">识别与云端</h1>
-        <p class="page-desc">默认只使用所选云端服务。需要时可指定备用账号</p>
       </header>
 
       <div class="section">
         <div class="section-head">
           <span class="section-title">识别策略</span>
           <span class="section-meta" id="local-model-status">X-ASR · 已安装</span>
+        </div>
+        <div class="row"><div class="row-info"><div class="row-title">本地模型</div><div class="row-note">选择自建服务后自动切换到仅本地模式。</div></div>
+         <div class="seg" data-seg="localServer"><div class="seg-glider"></div>
+         <button class="seg-btn" data-val="0">内置模型</button><button class="seg-btn" data-val="1">自建服务</button></div></div>
+        <div id="server-fields" hidden>
+         <label>本机转写地址<input id="server-url" class="input" maxlength="512" spellcheck="false" placeholder="http://127.0.0.1:8000/v1/audio/transcriptions"></label>
+         <label>模型名称<input id="server-model" class="input" maxlength="160" spellcheck="false" placeholder="whisper-1"></label>
+         <label>可选密钥<input id="server-key" type="password" class="input" autocomplete="off" maxlength="512"></label>
+         <div class="fx-tools"><button class="btn btn-secondary mini" id="test-local">测试本机服务</button>
+         <span class="row-note" id="test-local-note" role="status">使用静音样本测试，不会开启麦克风。</span></div>
+         <div><button id="remove-server-key" class="btn btn-secondary mini">移除本地密钥</button></div>
+         <div class="row-note">OpenAI /v1/audio/transcriptions · WAV 16 kHz · JSON {"text":"…"}</div>
         </div>
         <div class="row stack">
           <div class="seg full" data-seg="mode">
@@ -1758,7 +1905,7 @@ input, textarea {
       </div>
 
       <div class="section">
-        <div class="section-head"><span class="section-title">智能协同与安全</span></div>
+        <div class="section-head"><span class="section-title">兼容与编辑</span></div>
         <div class="row clickable" data-toggle-row="universalInput">
           <div class="row-info">
             <div class="row-title">兼容自绘与终端输入框</div>
@@ -1780,7 +1927,8 @@ input, textarea {
         <div class="row clickable" data-toggle-row="learn">
           <div class="row-info">
             <div class="row-title">重复修正建议</div>
-            <div class="row-note">仅在听写中退格改词后核对短片段，重复两次后按频次排列，右键托盘逐条确认</div>
+            <div class="row-note" id="learn-paused">已暂停。关闭「退格结束听写」后可在听写中改词。</div>
+            <div class="row-note" id="learn-note">仅在听写中退格改词后核对短片段，重复两次后按频次排列，右键托盘逐条确认</div>
           </div>
           <div class="row-control">
             <button class="switch" id="sw-learn" role="switch" aria-checked="false"></button>
@@ -1804,11 +1952,17 @@ input, textarea {
     <section class="page" data-page="2">
       <header class="page-header">
         <h1 class="page-title">输入与标点</h1>
-        <p class="page-desc">调整上屏节奏、口语处理与自动标点规则，保存后在下次听写生效</p>
       </header>
 
       <div class="section">
-        <div class="section-head"><span class="section-title">上屏与口语</span></div>
+        <div class="section-head"><span class="section-title">输入习惯</span></div>
+        <div class="row clickable" data-toggle-row="stopOnBackspace">
+          <div class="row-info">
+            <div class="row-title">退格结束听写</div>
+            <div class="row-note">按退格键正常删除，同时停止听写，丢弃还没写入的字。</div>
+          </div>
+          <button class="switch" id="sw-stopOnBackspace" role="switch" aria-checked="true"></button>
+        </div>
         <div class="row clickable" data-toggle-row="stable">
           <div class="row-info">
             <div class="row-title">减少尾字跳动</div>
@@ -2002,7 +2156,7 @@ input, textarea {
       </div>
 
       <div class="section">
-        <div class="section-head"><span class="section-title">提示音与实机预览</span></div>
+        <div class="section-head"><span class="section-title">提示音</span></div>
         <div class="row">
           <div class="row-info">
             <div class="row-title">提示音风格</div>
@@ -2011,7 +2165,7 @@ input, textarea {
           <div class="row-control">
             <div class="seg" data-seg="cue">
               <div class="seg-glider"></div>
-              <button class="seg-btn" data-val="0">VoicePaste</button>
+              <button class="seg-btn" data-val="0">灵动</button>
               <button class="seg-btn" data-val="1">轻音</button>
               <button class="seg-btn" data-val="2">静音</button>
             </div>
@@ -2041,11 +2195,10 @@ input, textarea {
     <section class="page" data-page="4">
       <header class="page-header">
         <h1 class="page-title">个人词典</h1>
-        <p class="page-desc">把常说的人名、产品和术语改成你习惯的写法，规则仅保存在本机</p>
       </header>
 
       <div class="section">
-        <div class="section-head"><span class="section-title">词库策略</span></div>
+        <div class="section-head"><span class="section-title">词典选项</span></div>
         <div class="row clickable" data-toggle-row="builtIn">
           <div class="row-info">
             <div class="row-title">内置术语</div>
@@ -2115,7 +2268,7 @@ input, textarea {
     <section class="page" data-page="5">
       <header class="page-header">
         <h1 class="page-title">设备与用量</h1>
-        <p class="page-desc">管理麦克风、系统保护与阶段耗时统计。统计只记录数字，不落盘录音和文字</p>
+        <p class="page-desc">统计只保存数字，不记录音频和听写内容。</p>
       </header>
 
       <div class="section">
@@ -2186,6 +2339,15 @@ input, textarea {
           </div>
           <div class="row-control">
             <button class="switch" id="sw-retryMic" role="switch" aria-checked="false"></button>
+          </div>
+        </div>
+        <div class="row clickable" data-toggle-row="speechCapture">
+          <div class="row-info">
+            <div class="row-title">外放时突出人声</div>
+            <div class="row-note">优先使用 Windows 语音模式减轻音乐回声，效果取决于麦克风。关闭后使用原录音方式</div>
+          </div>
+          <div class="row-control">
+            <button class="switch" id="sw-speechCapture" role="switch" aria-checked="false"></button>
           </div>
         </div>
         <div class="row clickable" data-toggle-row="denoise">
@@ -2291,7 +2453,7 @@ input, textarea {
   const post = (msg) => { if (host) host.postMessage(msg); };
 
   const state = {
-    version: "4.4.0",
+    version: "4.8.0",
     preview: false,
     uiTheme: "system",
     systemDark: false,
@@ -2310,8 +2472,8 @@ input, textarea {
       units: false, symbols: false, builtIn: true, words: "", sendWords: false,
       saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
       fast: true, warmIdle: false, mode: 0, failoverMs: 2800, quietSeconds: 45,
-      denoise: false, smartApps: true, learn: true, gameMode: false, retryMic: true,
-      undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
+      speechCapture: true, denoise: false, smartApps: true, learn: true, gameMode: false, retryMic: true,
+      stopOnBackspace: true, undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
     },
     metrics: null,
     baselineSnapshot: ""
@@ -2334,7 +2496,7 @@ input, textarea {
     return JSON.stringify({
       options: state.options,
       startup: state.startup,
-      extras:Object.keys(accountKeys),
+      localKeyEdit:!!document.getElementById("server-key").value,removeServerKey:state.removeServerKey,extras:Object.keys(accountKeys),
       keyEdits: drafts.map(d => d === null ? 0 : d.remove ? -1 : 1),
       positionEdited: state.positionEdited
     });
@@ -2353,6 +2515,7 @@ input, textarea {
     document.documentElement.setAttribute("data-theme", resolved);
     document.querySelectorAll(".theme-opt").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.themeOpt === state.uiTheme);
+      btn.setAttribute("aria-pressed",String(btn.dataset.themeOpt===state.uiTheme));
     });
   }
 
@@ -2367,11 +2530,22 @@ input, textarea {
     document.getElementById("inline-alert").classList.remove("show");
   }
 
+  function moveSelection(animate=false){
+    const cursor=document.querySelector(".nav-cursor"), item=document.querySelector(".nav-item.active[data-tab]");
+    if(!item)return;
+    cursor.style.transition=animate&&!reduced.matches?"transform .24s cubic-bezier(.25,.84,.31,1),height .18s":"none";
+    cursor.style.height=item.offsetHeight+"px";
+    cursor.style.transform="translateY("+item.offsetTop+"px)";
+  }
   function switchTab(idx) {
+    if(idx!==5&&micBusy&&!wizardStep)endMicCheck();
     state.activeTab = idx;
+    if(idx===5)requestDevices();
     document.querySelectorAll(".nav-item[data-tab]").forEach(btn => {
       btn.classList.toggle("active", Number(btn.dataset.tab) === idx);
+      if(btn.classList.contains("active"))btn.setAttribute("aria-current","page");else btn.removeAttribute("aria-current");
     });
+    moveSelection(!state.preview);
     document.querySelectorAll(".page").forEach(p => {
       p.classList.toggle("active", Number(p.dataset.page) === idx);
     });
@@ -2390,11 +2564,12 @@ input, textarea {
         glider.style.width = active.offsetWidth + "px";
         glider.style.transform = `translateX(${active.offsetLeft - 2}px)`;
       }
-      if (instant) {
-        seg.offsetHeight;
-        seg.classList.remove("no-anim");
-      }
     });
+    if(instant){
+      // Flush layout once, after every segmented control has settled.
+      void document.querySelector(".app").offsetHeight;
+      document.querySelectorAll(".seg.no-anim").forEach(s=>s.classList.remove("no-anim"));
+    }
   }
 
   function setSwitchUI(id, val) {
@@ -2404,13 +2579,13 @@ input, textarea {
     el.setAttribute("aria-checked", val ? "true" : "false");
   }
 
-  function setSegUI(name, val, instant = false) {
+  function setSegUI(name, val) {
     const seg = document.querySelector(`.seg[data-seg="${name}"]`);
     if (!seg) return;
     seg.querySelectorAll(".seg-btn").forEach(btn => {
       btn.classList.toggle("active", String(btn.dataset.val) === String(val));
+      btn.setAttribute("aria-pressed",String(btn.classList.contains("active")));
     });
-    positionGliders(instant);
   }
 
   function setSelectUI(name, val) {
@@ -2420,6 +2595,7 @@ input, textarea {
     wrap.querySelectorAll(".select-opt").forEach(opt => {
       const hit = String(opt.dataset.val) === String(val);
       opt.classList.toggle("active", hit);
+      opt.setAttribute("role","option");opt.setAttribute("aria-selected",String(hit));
       if (hit) label = opt.querySelector("span").textContent;
     });
     wrap.querySelector(".select-label").textContent = label;
@@ -2438,22 +2614,34 @@ input, textarea {
 
     // Switches
     setSwitchUI("startup", state.startup);
-    ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "undo",
+    ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "stopOnBackspace", "undo",
      "stable", "polish", "dialect", "periods", "commas",
      "questions", "exclamations", "units", "spacing", "symbols",
      "compact", "motion", "builtIn", "sendWords", "saveStats",
-     "retryMic", "denoise", "gameMode", "recovery", "rescue"
+     "retryMic", "speechCapture", "denoise", "gameMode", "recovery", "rescue"
     ].forEach(k => setSwitchUI(k, o[k]));
 
     if(document.querySelector('[data-toggle-row="autoUpdate"]').classList.contains("disabled"))setSwitchUI("autoUpdate",false);
+    const learn=document.getElementById("sw-learn");
+    learn.disabled=!!o.stopOnBackspace;
+    learn.closest(".row").classList.toggle("paused",learn.disabled);
+    document.getElementById("learn-note").hidden=learn.disabled;
+    document.getElementById("learn-paused").hidden=!learn.disabled;
+    if(learn.disabled)setSwitchUI("learn",false);
+    document.getElementById("back-hint").hidden=!o.stopOnBackspace;
+    document.getElementById("undo-hint").hidden=!o.undo;
     // Segmented controls
-    setSegUI("micMode", o.micMode, instant);
-    setSegUI("silence", o.silence, instant);
-    setSegUI("mode", o.mode, instant);
-    setSegUI("failoverMs", o.failoverMs, instant);
-    setSegUI("provider", o.provider, instant);
+    setSegUI("micMode", o.micMode);
+    setSegUI("silence", o.silence);
+    document.querySelectorAll(".punct-sym").forEach((el,i)=>el.textContent=(o.speechLanguage?".,?!":"。，？！")[i]);
+    setSegUI("speechLanguage",o.speechLanguage);
+    setSegUI("localServer",o.localServer?1:0);
+    document.getElementById("server-fields").hidden=!o.localServer;
+    setSegUI("mode", o.mode);
+    setSegUI("failoverMs", o.failoverMs);
+    setSegUI("provider", o.provider);
     document.getElementById("custom-row").style.display = o.provider===3?"":"none";
-    setSegUI("customProtocol",o.customProtocol,instant);
+    setSegUI("customProtocol",o.customProtocol);
     for(const id of ["customUrl","customModel"]){
       const el=document.getElementById(id);
       if(el.value!==(o[id]||""))el.value=o[id]||"";
@@ -2464,12 +2652,12 @@ input, textarea {
     for (const id of ["model-row","row-fast","row-warm"]) document.getElementById(id).style.display = qwen ? "" : "none";
     for (const name of ["dialect","sendWords","micMode"]) {
       const row = document.querySelector('[data-toggle-row="'+name+'"]') || document.querySelector('[data-seg="'+name+'"]')?.closest(".row");
-      if (row) row.classList.toggle("disabled",!qwen);
+      if (row) row.classList.toggle("disabled",!qwen||(name==="dialect"&&o.speechLanguage===1));
     }
     document.getElementById("provider-note").textContent = descriptions[o.provider];
-    setSegUI("streaming", o.streaming ? 1 : 0, instant);
+    setSegUI("streaming", o.streaming ? 1 : 0);
     const cueVal = !o.chime ? 2 : (o.softCue ? 1 : 0);
-    setSegUI("cue", cueVal, instant);
+    setSegUI("cue", cueVal);
 
     // Selects
     setSelectUI("place", o.place);
@@ -2478,6 +2666,7 @@ input, textarea {
     // Capsule theme cards
     document.querySelectorAll(".capsule-opt").forEach(btn => {
       btn.classList.toggle("active", Number(btn.dataset.capsule) === o.theme);
+      btn.setAttribute("aria-pressed",String(Number(btn.dataset.capsule)===o.theme));
     });
 
     // Sliders
@@ -2503,13 +2692,13 @@ input, textarea {
 
     // Local model availability
     document.getElementById("local-model-status").textContent =
-      state.localAvailable ? "X-ASR · 已安装" : "未安装离线组件";
-    document.querySelector('[data-seg="mode"] [data-val="1"]').disabled=!state.localAvailable;
+      o.localServer?"本机服务":state.localAvailable ? "X-ASR · 已安装" : "未安装离线组件";
+    document.querySelector('[data-seg="mode"] [data-val="1"]').disabled=!state.localAvailable&&!o.localServer;
 
     // Dynamic dependency notes & disabled states
     const modeNote = document.getElementById("mode-note");
     if (o.mode === 1) {
-      modeNote.textContent = state.localAvailable ? "听写全程在本机处理，暂停云端连接和预热" : "已保留仅本地设置。请使用完整版，或手动选择云端。";
+      modeNote.textContent = o.localServer?"仅本机地址，分段发送 WAV，不会切换到云端。":state.localAvailable ? "听写全程在本机处理，暂停云端连接和预热" : "已保留仅本地设置。请使用完整版，或手动选择云端。";
     } else if (o.mode === 2) {
       modeNote.textContent = "只使用选定的云端服务，断网时保留已输入的文字并停止听写";
     } else {
@@ -2544,13 +2733,15 @@ input, textarea {
     // Footer status
     const isLocal = o.mode === 1 || (state.localAvailable && !state.configured && o.mode === 0);
     const dot = document.getElementById("status-dot");
-    dot.classList.toggle("ready", isLocal ? state.localAvailable : state.configured);
+    dot.classList.toggle("ready", isLocal ? state.localAvailable||o.localServer : state.configured);
     const modelLabel = qwen ? (o.streaming ? "千问 ASR 3.1 Streaming / 北京" : "千问 ASR 3.1 Message / 北京") : o.provider === 1 ? "豆包 ASR 2.0" : o.provider===2?"Deepgram Nova-3":"自定义实时服务";
     document.getElementById("status-text").textContent = isLocal
-      ? (state.localAvailable ? "仅本地 · X-ASR / 中英双语" : "仅本地 · 需安装完整版")
+      ? (o.localServer?"本机服务":state.localAvailable ? "仅本地 · X-ASR / 中英双语" : "仅本地 · 需安装完整版")
       : `${o.mode === 0 ? "自动切换" : "仅云端"} · ${modelLabel}`;
 
     refreshProfile();
+    refreshEveryday();
+    positionGliders(instant);
     updateDirty();
   }
 
@@ -2696,15 +2887,23 @@ input, textarea {
     if (e.target.id === "modal-backdrop") closeModal();
   });
 
+  for(const ctrl of document.querySelectorAll(".switch,.slider,.select-trigger,.seg")){
+    const label=ctrl.closest(".row,.punct-item,.coord-item")?.querySelector(".row-title,.punct-label,.coord-label")?.textContent;
+    if(!label)continue;
+    if(ctrl.classList.contains("seg"))ctrl.setAttribute("role","group");
+    ctrl.setAttribute("aria-label",label.trim());
+  }
   // Switch & full-row toggle clicks
   document.querySelectorAll("[data-toggle-row]").forEach(row => {
     row.addEventListener("click", (e) => {
-      if (row.classList.contains("disabled")) return;
+      if (row.classList.contains("disabled") || row.classList.contains("paused")) return;
       const key = row.dataset.toggleRow;
+      if(key==="speechCapture"&&micBusy)endMicCheck();
       if (key === "startup") {
         state.startup = !state.startup;
       } else {
         state.options[key] = !state.options[key];
+        if(styleFlags.includes(key))state.options.innerCommas=false;
         if (key === "fast" && !state.options.fast) state.options.warmIdle = false;
         if (key === "warmIdle" && state.options.warmIdle) state.options.fast = true;
       }
@@ -2721,7 +2920,18 @@ input, textarea {
     seg.querySelectorAll(".seg-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         const raw = Number(btn.dataset.val);
-        if (name === "provider") {
+        if(name==="localServer"){
+          state.options.localServer=raw===1;
+          if(raw)state.options.mode=1;
+          else if(!state.localAvailable&&state.options.mode===1)state.options.mode=0;
+        }else if(name==="mode"){
+          state.options.mode=raw;
+          if(raw!==1)state.options.localServer=false;
+        }else if(name==="speechLanguage"){
+          state.options.speechLanguage=raw;
+          resetLocalProbe();
+          updateCommandLanguage();
+        }else if (name === "provider") {
           if(state.options.provider!==raw||state.options.accountId)state.options.cloudFallback=false;
           state.options.accountId="";
           state.options.provider = raw;
@@ -2737,8 +2947,7 @@ input, textarea {
         } else {
           state.options[name] = raw;
         }
-        setSegUI(name, raw, false);
-        syncAllUI(true);
+        syncAllUI(false);
       });
     });
   });
@@ -2747,6 +2956,20 @@ input, textarea {
   document.querySelectorAll(".select-wrap").forEach(wrap => {
     const name = wrap.dataset.select;
     const trigger = wrap.querySelector(".select-trigger");
+    wrap.addEventListener("keydown",e=>{
+      const options=Array.from(wrap.querySelectorAll(".select-opt"));
+      if(e.key==="Escape"&&wrap.classList.contains("open")){
+        e.preventDefault();e.stopPropagation();closeAllSelects();trigger.focus();return;
+      }
+      if(!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
+      e.preventDefault();
+      if(!wrap.classList.contains("open"))trigger.click();
+      const current=options.indexOf(document.activeElement);
+      const index=e.key==="Home"?0:e.key==="End"?options.length-1:current<0?Math.max(0,options.findIndex(b=>b.classList.contains("active"))):
+        (current+(e.key==="ArrowDown"?1:-1)+options.length)%options.length;
+      options[index].focus();
+    });
+    wrap.addEventListener("focusout",e=>{if(e.relatedTarget&&!wrap.contains(e.relatedTarget))closeAllSelects();});
     trigger.addEventListener("click", (e) => {
       e.stopPropagation();
       const willOpen = !wrap.classList.contains("open");
@@ -2762,6 +2985,7 @@ input, textarea {
         const val = Number(opt.dataset.val);
         state.options[name] = val;
         if (name === "place") state.positionEdited = true;
+        trigger.focus();
         closeAllSelects();
         syncAllUI(true);
       });
@@ -2864,6 +3088,7 @@ input, textarea {
       type: "save",
       options: state.options,
       startup: state.startup,
+      serverKey:document.getElementById("server-key").value,removeServerKey:!!state.removeServerKey,
       keys: drafts,accountKeys,practice:practiceAfterSave,
       positionEdited: state.positionEdited,
       pendingLeft: document.getElementById("inp-miss").value.trim(),
@@ -2876,7 +3101,7 @@ input, textarea {
     if (!e.target.closest("input, textarea")) e.preventDefault();
   });
 
-  window.addEventListener("resize", () => positionGliders(true));
+  window.addEventListener("resize", () => {moveSelection();positionGliders(true);});
 
   // Messages from C# Host
   if (host) {

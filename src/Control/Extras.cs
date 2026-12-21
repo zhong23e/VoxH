@@ -7,6 +7,22 @@ sealed partial class WebSettingsForm {
     readonly CancellationTokenSource closed=new();
     CancellationTokenSource measuring;
     bool probing;
+    bool testingLocal;
+    async void TestLocal(JsonNode msg){
+        if(testingLocal)return;
+        testingLocal=true;
+        string note="本地服务识别失败，请检查地址、模型和密钥。";
+        try{
+            var cfg=ParseOptions(msg["options"],false);
+            var key=((string)msg["serverKey"]??"").Trim();
+            if(key.Length==0&&(bool?)msg["removeServerKey"]!=true)key=LocalEndpoint.Read(cfg);
+            using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{
+                AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=65536};
+            await LocalEndpoint.Request(http,cfg,key,LocalEndpoint.Wave(new byte[32000]),closed.Token);
+            note="本机服务已响应。";
+        }catch(Exception error){note=LocalEndpoint.Failure(error);}
+        finally{testingLocal=false;if(!IsDisposed)Post(new{type="localTestResult",note,revision=(int?)msg["revision"]});}
+    }
     bool inspecting;
     async void CheckField(){
         if(inspecting)return;
@@ -32,43 +48,66 @@ sealed partial class WebSettingsForm {
             if(!closed.IsCancellationRequested&&!IsDisposed)Post(new{type="fieldResult",note});
         }
     }
-    async void RunMicrophone(){
+    async void ListMicrophones(int revision){
+        if(renderMode){
+            Post(new{type="micList",revision,inputs=new[]{new MicChoice("fixture-1","Microphone Array"),new MicChoice("fixture-2","USB Audio")}});
+            return;
+        }
+        try{
+            var inputs=await Task.Run(CaptureDevice.ListInputs);
+            if(!closed.IsCancellationRequested)Post(new{type="micList",revision,inputs});
+        }catch{if(!IsDisposed)Post(new{type="micList",revision,inputs=Array.Empty<MicChoice>()});}
+    }
+    async void RunMicrophone(JsonNode msg){
+        string preferred=(string)msg["captureId"]??"";
+        int test=(int?)msg["test"]??0;
+        bool speech=(bool?)msg["speech"]??true;
         if(renderMode)return;
         if(measuring!=null||Bridge.Check(Bridge.Active)){
-            Post(new{type="micDone",ok=false,note="麦克风正在使用，请先结束听写，稍后再试。"});return;
+            Post(new{type="micDone",test,ok=false,note="麦克风正在使用，请先结束听写，稍后再试。"});return;
         }
         using var source=measuring=CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
-        var progress=new Progress<float>(n=>{if(!source.IsCancellationRequested)Post(new{type="level",level=n});});
+        var progress=new Progress<float>(n=>{if(!source.IsCancellationRequested)Post(new{type="level",test,level=n});});
         try{
-            var ok=await Task.Run(()=>MicSample.Measure(((IProgress<float>)progress).Report,source.Token));
-            if(!source.IsCancellationRequested)Post(new{type="micDone",ok,note=ok?"已收到清晰的声音":"未检测到说话声，请检查麦克风或静音键"});
-        }catch{if(!closed.IsCancellationRequested)Post(new{type="micDone",ok=false,note="无法使用麦克风，请检查 Windows 麦克风权限"});}
+            var info=await Task.Run(()=>CaptureDevice.Read(preferred));
+            if(source.IsCancellationRequested)return;
+            if(info.Id==null||info.Muted){
+                Post(new{type="micDone",test,ok=false,note=info.Muted?"麦克风已静音，取消静音后可继续。":"未找到麦克风，请检查连接并刷新设备。"});
+                return;
+            }
+            var ok=await Task.Run(()=>MicSample.Measure(((IProgress<float>)progress).Report,source.Token,preferred,speech));
+            if(!source.IsCancellationRequested)Post(new{type="micDone",test,ok,note=ok?"已收到清晰的声音":"未检测到说话声，请检查麦克风或静音键"});
+        }catch{if(!closed.IsCancellationRequested)Post(new{type="micDone",test,ok=false,note="无法使用麦克风，请检查 Windows 麦克风权限"});}
         finally{measuring=null;}
     }
     async void InspectDevice(bool save){
         if(renderMode)return;
-        var input=await Task.Run(CaptureDevice.Read);
+        var input=await Task.Run(()=>CaptureDevice.Read(Local.Current.CaptureId));
         if(IsDisposed)return;
         var o=Local.Current;
         bool engine=Bridge.Check(Bridge.Ready);
+        bool linked=engine&&Bridge.Fetch();
         var data=new Dictionary<string,string>{
             ["VoxH"]=typeof(WebSettingsForm).Assembly.GetName().Version.ToString(3),
             ["Windows"]=Environment.OSVersion.Version.ToString(),
             ["后台与 Win + H"]=engine?"已就绪":"未就绪",
-            ["设置通信"]=engine&&Bridge.Fetch()?"正常":"未连接",
-            ["默认麦克风"]=input.Id==null?"无可用设备":input.Muted?"已静音":"已找到",
+            ["设置通信"]=linked?"正常":"未连接",
+            ["听写建议"]=!linked?"请重新启动后台引擎。":input.Id==null?"未找到麦克风，请检查连接并刷新设备。":input.Muted?"麦克风已静音，取消静音后可继续。":Metrics.Last?.Advice??"请打开试写窗口，按快捷键试说一句话。",
+            [o.CaptureId.Length==0?"默认麦克风":"指定麦克风"]=input.Id==null?"无可用设备":input.Muted?"已静音":"已找到",
             ["本机网络接口"]=NetworkInterface.GetIsNetworkAvailable()?"已连接":"未连接",
-            ["当前识别"]=o.Mode==RecognitionMode.Offline?"仅本地":Profiles.Primary(o).Provider.Label(),
-            ["密钥文件"]=Local.Configured?"已配置":"未配置",
+            ["当前识别"]=o.UseServer()?"本机服务":o.Mode==RecognitionMode.Offline?"仅本地":Profiles.Primary(o).Provider.Label(),
+            ["密钥文件"]=o.UseServer()?(LocalEndpoint.HasKey?"已配置":"可选密钥"):Local.Configured?"已配置":"未配置",
             ["离线组件"]=Local.Available()?"文件齐全":"未安装完整",
             ["开机启动"]=Startup.Enabled?"已配置":"已关闭",
             ["最近首字"]=Sample.Ms(Metrics.Last?.FromSpeech??0),
+            ["最近收音方式"]=Metrics.Last?.CaptureNote??"暂无记录",
             ["最近识别路径"]=Metrics.Last?.RouteNote??"暂无记录",
             ["最近分段耗时"]=Metrics.Last?.TimingNote??"暂无记录",
             ["最近连接"]=Sample.Ms(Metrics.Last?.Connected??0),
             ["写入检查"]=Bridge.Check(Bridge.Active)?"听写中":"在试写窗口验证",
             ["最近异常"]=Bridge.LastIssue
         };
+        if(Language.English)data=data.ToDictionary(p=>Language.T(p.Key),p=>Language.T(p.Value));
         if(save){
             using var dialog=new SaveFileDialog{Filter="JSON|*.json",FileName="VoxH-diagnostics.json",RestoreDirectory=true};
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;

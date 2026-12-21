@@ -23,7 +23,13 @@ sealed class RevisionControl {
         sentence=id;final=done;received=now;preview=null;
         if(stable&&!done&&text.Length>1&&text.StartsWith(shown,StringComparison.Ordinal)){
             var offsets=StringInfo.ParseCombiningCharacters(text);
-            if(offsets.Length>1&&offsets[^1]>=shown.Length)preview=text[..offsets[^1]];
+            if(offsets.Length>1&&offsets[^1]>=shown.Length){
+                preview=text[..offsets[^1]];
+                // Never expose a separator alone while its following word is held.
+                int keep=preview.Length;
+                while(keep>shown.Length&&preview[keep-1] is ' ' or '，' or ',')keep--;
+                if(keep<preview.Length)preview=preview[..keep];
+            }
         }
     }
     public string Candidate(string pending,long now,bool pause=false)=>

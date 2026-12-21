@@ -82,7 +82,7 @@ partial class Live {
   g.Clear(C(0x18191b));
   using var logo=Logo(76,true);g.DrawImage(logo,42,30,42,42);
   Art.Text(g,"VoxH",27,new(90,28,88,43),Color.White,true,"Segoe UI");
-  Art.Text(g,"4.4.0",15,new(181,33,52,38),C(0xff9c70),true,"Segoe UI");
+  Art.Text(g,"4.8.0",15,new(181,33,52,38),C(0xff9c70),true,"Segoe UI");
   Art.Text(g,"悬浮栏  /  2 倍预览",17,new(828,27,225,47),C(0xb1b5bd),false,"Microsoft YaHei UI",StringAlignment.Far);
   string[] titles={"连接中","千问云端","本地离线","等你编辑","停止听写","设备异常"};
   Phase[] phases=[Phase.Connecting,Phase.Listening,Phase.Offline,Phase.Editing,Phase.Finishing,Phase.Error];

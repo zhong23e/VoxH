@@ -1,4 +1,4 @@
-VoxH 4.4.0 for Windows x64
+VoxH 4.8.0 for Windows x64
 
 VoicePaste copyright (c) 2026 that-yolanda. MIT.
 https://github.com/that-yolanda/voicepaste/tree/de1c406e3cfccbe9a377eda3601cacc83a648134

@@ -3,7 +3,8 @@ using static System.Runtime.InteropServices.Marshal;
 
 partial class Live {
  static int Test(){
-  if(!IsStopKey(27)||!IsStopKey(13)||Enumerable.Range(1,254).Any(k=>k!=27&&k!=13&&IsStopKey(k)))return 19;
+  foreach(bool on in new[]{true,false})
+   if(Enumerable.Range(1,254).Any(k=>IsStopKey(k,on)!=(k is 13 or 27||on&&k==8)))return 19;
   if(MainClick(0x207)||MainClick(0x20a)||MainClick(0x20e)||!EditBoundary.Check()||!EditorTarget.Test())return 17;
   if(!new Size(Indicator.W,Indicator.H).Equals(new Size(54,40)))return 18;
   if(SizeOf<Input>()!=40||StreamText.Diff("测试一下","测试一下。")!=(0,"。")||StreamText.Diff("测试遗下","测试一下")!=(2,"一下")||StreamText.Diff("a😀b","ac")!=(2,"c"))return 2;

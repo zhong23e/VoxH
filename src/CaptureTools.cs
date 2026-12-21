@@ -1,16 +1,19 @@
 using System.Runtime.InteropServices;
 
-// Read the default capture endpoint only while dictating. No volume/mute setters.
+// Settings read endpoint metadata only. A pinned microphone never follows
+// changes of default device and must be an active capture endpoint.
+internal sealed record MicChoice(string Id,string Name);
+internal sealed class MissingMicrophone():IOException("所选麦克风不可用。请重新连接，或在设备与用量中更换麦克风。");
 internal readonly record struct CaptureDevice(string Id,bool Muted) {
  [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
  interface IDevices{
-  void SkipEnum();
+  void EnumAudioEndpoints(int flow,uint mask,out IDevicesList items);
   void GetDefaultAudioEndpoint(int flow,int role,out IDevice endpoint);
  }
  [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
  interface IDevice{
   void Activate(ref Guid iid,int context,nint p,[MarshalAs(UnmanagedType.IUnknown)]out object obj);
-  void SkipStore();
+  void OpenPropertyStore(uint access,out IProperties props);
   void GetId([MarshalAs(UnmanagedType.LPWStr)]out string id);
  }
  [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -19,21 +22,86 @@ internal readonly record struct CaptureDevice(string Id,bool Muted) {
   void Slot10();void Slot11();void Slot12();void Slot13();void Slot14();
   void GetMute([MarshalAs(UnmanagedType.Bool)]out bool muted);
  }
- public static CaptureDevice Read(){
-  IDevices devices=null;IDevice mic=null;object endpoint=null;
+ [ComImport,Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IDevicesList{
+  void GetCount(out uint count);
+  void Item(uint index,out IDevice endpoint);
+ }
+ [ComImport,Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IProperties{
+  void SkipCount();void SkipAt();
+  void GetValue(ref Key key,out Variant value);
+ }
+ [StructLayout(LayoutKind.Sequential)] struct Key {public Guid fmtid;public uint pid;}
+ [StructLayout(LayoutKind.Explicit,Size=24)] struct Variant {
+  [FieldOffset(0)]public ushort type;
+  [FieldOffset(8)]public nint text;
+ }
+ [DllImport("ole32.dll")]static extern int PropVariantClear(ref Variant value);
+ static IDevices Enumerator()=>(IDevices)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
+ static string FriendlyName(IDevice device){
+  device.OpenPropertyStore(0,out var props);
+  try{
+   var key=new Key{fmtid=new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),pid=14};
+   props.GetValue(ref key,out var value);
+   try{return value.type==31?Marshal.PtrToStringUni(value.text):null;}
+   finally{PropVariantClear(ref value);}
+  }finally{Marshal.ReleaseComObject(props);}
+ }
+ // Keep only the selected RCW. Never activate a render endpoint from a saved ID.
+ static IDevice Find(IDevices devices,string match,List<MicChoice> choices=null){
+  devices.EnumAudioEndpoints(1,1,out var inputs);
+  try{
+   inputs.GetCount(out uint count);
+   for(uint i=0;i<count;i++){
+    IDevice mic=null;
+    try{
+     inputs.Item(i,out mic);mic.GetId(out string id);
+     if(choices==null){
+      if(id==match){var result=mic;mic=null;return result;}
+     }else{
+      string name=null;
+      try{name=FriendlyName(mic);}catch(COMException){}
+      choices.Add(new(id,string.IsNullOrWhiteSpace(name)?Language.T("麦克风")+" "+(i+1):name));
+     }
+    }catch(COMException){}finally{if(mic!=null)Marshal.ReleaseComObject(mic);}
+   }
+  }finally{Marshal.ReleaseComObject(inputs);}
+  if(choices==null)throw new MissingMicrophone();
+  return null;
+ }
+ internal static MicChoice[] ListInputs(){
+  IDevices devices=null;
+  List<MicChoice> inputs=new();
+  try{devices=Enumerator();Find(devices,null,inputs);}
+  catch(COMException){}
+  finally{if(devices!=null)Marshal.ReleaseComObject(devices);}
+  return inputs.ToArray();
+ }
+ internal static object ActivateCapture(Guid iid,out string id,string preferred){
+  IDevices devices=null;IDevice mic=null;
+  try{
+   devices=Enumerator();
+   if(string.IsNullOrEmpty(preferred))devices.GetDefaultAudioEndpoint(1,0,out mic);
+   else mic=Find(devices,preferred);
+   mic.GetId(out id);
+   mic.Activate(ref iid,23,0,out object client);
+   return client;
+  }finally{
+   if(mic!=null)Marshal.ReleaseComObject(mic);
+   if(devices!=null)Marshal.ReleaseComObject(devices);
+  }
+ }
+ public static CaptureDevice Read(string preferred=""){
+  object endpoint=null;
   string id=null;
   try{
-   devices=(IDevices)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
-   devices.GetDefaultAudioEndpoint(1,0,out mic);
-   mic.GetId(out id);
-   var iid=typeof(IEndpoint).GUID;
-   mic.Activate(ref iid,23,0,out endpoint);
+   endpoint=ActivateCapture(typeof(IEndpoint).GUID,out id,preferred);
    ((IEndpoint)endpoint).GetMute(out bool muted);
    return new(id,muted);
   }catch{return new(id,false);}
   finally{
-   foreach(var obj in new object[]{endpoint,mic,devices})
-    if(obj!=null&&Marshal.IsComObject(obj))Marshal.ReleaseComObject(obj);
+   if(endpoint!=null)Marshal.ReleaseComObject(endpoint);
   }
  }
 }

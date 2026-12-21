@@ -6,12 +6,23 @@
 | --- | --- | --- |
 | `*-Setup.exe` | 常规安装，含模型 / Standard install with offline model | 运行安装向导 / Run Setup |
 | `*-win-x64.zip`（无 Lite） | 完整便携版 / Full portable | 完整解压，打开根目录 `VoxH.exe` / Extract all, open the top-level executable |
-| `*-Lite-win-x64.zip` | 仅云端，自备密钥 / Cloud only, bring a key | 解压后打开 `VoxH.exe` / Extract all and run |
+| `*-Lite-win-x64.zip` | 云端或自建本机服务 / Cloud or local server | 解压后打开 `VoxH.exe` / Extract all and run |
 | `*-source.zip` | 开发 / Development | [构建 / Build](BUILD.md) |
 
 安装程序与两个 ZIP 均为 Windows x64。便携版仍将设置保存在当前 Windows 账户中。请勿同时运行多个版本。完整便携版请保留 `current` 目录及同级文件。尚无代码签名，遇到安全警告请核对来源和发布者，不要关闭系统安全保护。
 
 All three builds target Windows x64. Portable builds still save settings in your Windows user profile. Keep the complete directory tree, including `current` for full portable. Run one version at a time. Binaries are unsigned. Check provenance before opening them and keep Windows protections enabled.
+
+## 首次试写 · First dictation
+
+- 完整版选本地听写即可免密钥使用。Lite 需要云端服务或自建本机服务，可从引导页打开完整版下载页。引导最后一步可选择登录后静默启动。
+- **设备与用量** 中选择跟随系统或指定一支麦克风。点击 **测试麦克风** 可试用尚未保存的选择，声音只在本机检测，可随时停止。更换耳机后点击 **刷新设备**。指定设备断开时听写停止，重新连接或更换设备后再按 Win + H。
+- **输入与标点** 新增「仅句中逗号」。逗号在后文出现后写入，其他常见自动标点会被过滤。手动更改标点开关会退出这个预设。自动标点依赖识别结果，搜索框可能使用更精简的规则。
+
+The full edition works offline without a key. Lite requires a cloud service or a local server. Its setup guide links to the full edition. Choose whether to run at sign-in on the last step.
+
+- In **Devices & usage**, use the system default or pin a microphone. Test a selection before saving. The local level test can be stopped at any time. Refresh after connecting a headset. If the pinned device disconnects, reconnect it or choose another device before resuming dictation.
+- In **Text & punctuation**, choose Inner commas to hold a comma until more words arrive and filter other common automatic marks. Changing a punctuation switch leaves this preset. Results depend on the recognizer and search fields may apply stricter rules.
 
 ## 下载并校验 · Download and verify
 
@@ -36,7 +47,7 @@ Run one command from a trusted project checkout. The script uses the release tag
 For manual verification, compare all 64 hex digits against the exact filename in the release manifest. A checksum from the same source checks integrity, not publisher identity.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-4.4.0-win-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-4.8.0-win-x64.zip
 ```
 
 ## 首次试用 · First run
