@@ -399,14 +399,17 @@ sealed partial class Session:IDisposable {
                     // Let Qwen acknowledge the task without restarting the full budget.
                     if(backupMs==0&&attempt==0&&!reused&&connected-attemptStart>timeout-800)
                         attemptCts.CancelAfter(850);
-                    try{await Protocol(ws,audio,emit,lex,attemptCts,replay);}
-                    catch(Exception ex)when(ex is JsonException or InvalidOperationException or InvalidCastException or InvalidDataException or
-                        FormatException or OverflowException or ArgumentException){
-                        throw new SpeechResponseFailure(ex);
-                    }
-                    Connection.Accepted(version,reused);
-                    if(reusable&&!ct.IsCancellationRequested&&Connection.Return(ws,version,account:cfg.AccountId))ws=null;
-                    return;
+                    if(reusable)Connection.Draining(cfg.AccountId,1);
+                    try{
+                        try{await Protocol(ws,audio,emit,lex,attemptCts,replay);}
+                        catch(Exception ex)when(ex is JsonException or InvalidOperationException or InvalidCastException or InvalidDataException or
+                            FormatException or OverflowException or ArgumentException){
+                            throw new SpeechResponseFailure(ex);
+                        }
+                        Connection.Accepted(version,reused);
+                        if(reusable&&!ct.IsCancellationRequested&&Connection.Return(ws,version,account:cfg.AccountId))ws=null;
+                        return;
+                    }finally{if(reusable)Connection.Draining(cfg.AccountId,-1);}
                 }catch(Exception e) when((allowRetry||reused)&&attempt==0&&ready==0&&!ct.IsCancellationRequested&&!discard&&
                           e is WebSocketException or HttpRequestException or IOException or TimeoutException) {
                     // Never replay any audio. Only a failed handshake or an idle socket that

@@ -65,8 +65,10 @@ static class ProtocolChecks {
         var previous=new ScriptSocket();
         var late=new ScriptSocket();
         CancellationToken opening=default;
+        Connection.Draining("",1);
         using(var s=new Session(new(Fast:true))){
             var task=s.Transport(AudioFixture(),_=>{},token=>{opening=token;return slow.Task;});
+            await Task.Delay(250);
             if(!Connection.Return(previous,epoch))return 101;
             await task.WaitAsync(TimeSpan.FromSeconds(2));
             slow.SetResult(late);
@@ -76,6 +78,17 @@ static class ProtocolChecks {
             if(Connection.Take(epoch)!=previous)return 103;
             previous.Dispose();
         }
+        // A refused handshake still waits briefly for the socket being returned.
+        {
+            var refused=Connection.Acquire(epoch,"",async _=>{await Task.Delay(50);throw new ProviderFailure("429");},CancellationToken.None);
+            await Task.Delay(320);
+            var back=new ScriptSocket();
+            if(!Connection.Return(back,epoch))return 109;
+            var got=await refused.WaitAsync(TimeSpan.FromSeconds(2));
+            if(!got.reused||got.socket!=back)return 110;
+            back.Dispose();
+        }
+        Connection.Draining("",-1);
         // A different account, or a receipt after network invalidation,
         // must never supply the socket to the old request.
         foreach(bool reset in new[]{false,true}){

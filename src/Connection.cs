@@ -254,19 +254,41 @@ static class Connection {
             return ws;
         }
     }
+    // Sessions per account whose socket may still come back after task-finished.
+    static readonly Dictionary<string,int> draining=new();
+    internal static void Draining(string account,int delta){
+        lock(gate){
+            int n=(draining.TryGetValue(account??"",out int c)?c:0)+delta;
+            if(n>0)draining[account??""]=n;else draining.Remove(account??"");
+        }
+    }
     // A rapid restart can beat the previous task's final receipt. Only race
-    // the handshake. Neither socket gets a task or audio until one wins.
+    // the handshake, and only while a same-account session can still return
+    // its socket. Neither socket gets a task or audio until one wins.
     internal static async Task<(WebSocket socket,bool reused)> Acquire(int version,string account,
         Func<CancellationToken,Task<WebSocket>> connect,CancellationToken token){
         token.ThrowIfCancellationRequested();
-        Task receipt;
+        Task receipt;bool pending;
+        lock(gate){
+            if(Take(version,account) is {} ready)return (ready,true);
+            receipt=returned.Task;
+            pending=draining.ContainsKey(account??"");
+        }
+        if(!pending)return (await connect(token),false);
+        // Most receipts arrive within ~100 ms: avoid a second handshake on the same key.
+        if(await Task.WhenAny(receipt,Task.Delay(150,token))==receipt&&!token.IsCancellationRequested&&
+           Take(version,account) is {} early)return (early,true);
+        token.ThrowIfCancellationRequested();
         lock(gate){
             if(Take(version,account) is {} ready)return (ready,true);
             receipt=returned.Task;
         }
         using var opening=CancellationTokenSource.CreateLinkedTokenSource(token);
         var fresh=connect(opening.Token);
-        if(await Task.WhenAny(fresh,receipt)==receipt&&!fresh.IsCompleted&&!token.IsCancellationRequested&&
+        // A refused handshake (429, network) must not discard a socket that is about to return.
+        if(await Task.WhenAny(fresh,receipt)==fresh&&!fresh.IsCompletedSuccessfully&&!receipt.IsCompleted)
+            await Task.WhenAny(receipt,Task.Delay(600,token));
+        if(receipt.IsCompleted&&!fresh.IsCompletedSuccessfully&&!token.IsCancellationRequested&&
            Take(version,account) is {} late){
             opening.Cancel();
             _=DisposeUnused(fresh);
