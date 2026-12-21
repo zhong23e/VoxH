@@ -72,6 +72,10 @@ static class Profiles {
         "block" or "strict"=>false,"compat"=>true,_=>o.UniversalInput};
     public static bool Blocked(Options o,string app)=>Rule(o,app)?.Mode=="block";
     public static bool SensitiveHost(string app)=>app.ToLowerInvariant() is "windowsterminal" or "cmd" or "powershell" or "pwsh" or "conhost" or "mstsc" or "msrdc" or "keepass" or "keepassxc" or "1password" or "bitwarden";
+    // Terminals where a spoken "new line" would press Enter. Kept apart from SensitiveHost,
+    // which also turns off universal input, so dictation itself keeps working there.
+    static bool TerminalHost(string app)=>app.ToLowerInvariant() is "alacritty" or "wezterm-gui" or "putty" or "mintty" or "openconsole";
+    public static bool NoVoiceActions(string app)=>SensitiveHost(app)||TerminalHost(app);
     static bool Shaped(AppRule r)=>r!=null&&!string.IsNullOrWhiteSpace(r.Process)&&r.Process.Length<=100&&
         r.Process.IndexOfAny(Path.GetInvalidFileNameChars())<0&&r.Mode is "block" or "auto" or "strict" or "compat";
     public static void CheckRules(Options o){

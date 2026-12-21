@@ -556,7 +556,8 @@ partial class Live:Form{
    if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
-   if(x.target.Fallback||Profiles.SensitiveHost(app))x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
+   if(x.target.Fallback||Profiles.NoVoiceActions(app)||EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(x.focus))
+    x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
    x.Command=(action,previous)=>{
     if(exiting||x.stopped||IsDisposed)return;
     try{BeginInvoke(()=>ApplyVoiceAction(x,action,previous));}catch(InvalidOperationException){}
