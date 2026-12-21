@@ -139,10 +139,39 @@ static class Metrics {
     // Called on the UI thread at the end of a session or from the preferences panel.
     public static void Record(Sample s) {
         history.Add(s);Last=history.Latest;Speed=history.Snapshot();All=All.Add(s);Comparison=Routes.Summary(All.Outcomes);
-        if(Local.Current.SaveStats)Persist(true);
+        if(Local.Current.SaveStats)PersistSoon();
         Changed?.Invoke();
     }
+    // The UI thread also dispatches the low-level keyboard hook. Session ends write
+    // totals.json on a pool thread, coalesced, so a slow disk cannot stall the hook.
+    static readonly object persistLock=new();
+    static System.Threading.Timer flushTimer;
+    static bool pending;
+    static void PersistSoon(){
+        lock(persistLock){
+            pending=true;
+            flushTimer??=new(_=>FlushPending());
+            flushTimer.Change(500,Timeout.Infinite);
+        }
+    }
+    // Writes a queued save now. Also called on exit so the last session is kept.
+    public static void FlushPending(){
+        lock(persistLock){
+            if(!pending)return;
+            pending=false;
+            flushTimer?.Change(Timeout.Infinite,Timeout.Infinite);
+            if(Local.Current.SaveStats)Write(true);
+        }
+    }
     public static void Persist(bool enabled) {
+        lock(persistLock){
+            // An explicit save or delete replaces any queued background write.
+            pending=false;
+            flushTimer?.Change(Timeout.Infinite,Timeout.Infinite);
+            Write(enabled);
+        }
+    }
+    static void Write(bool enabled) {
         try {
             if(enabled) Local.Put(PathName,JsonSerializer.SerializeToUtf8Bytes(All));
             else if(File.Exists(PathName))File.Delete(PathName);

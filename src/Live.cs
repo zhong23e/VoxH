@@ -206,6 +206,7 @@ partial class Live:Form{
   exiting=true;updating?.Cancel();Cancel();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
   SetupRestart(false);Interlocked.Exchange(ref restarting,1);Connection.Invalidate();WTSUnRegisterSessionNotification(Handle);
   if(hook!=0)UnhookWindowsHookEx(hook);
+  Metrics.FlushPending();
   readyFlag.Reset();recordingFlag.Reset();Metrics.Changed-=PublishStats;bridge.Dispose();tray.Dispose();brand?.Dispose();menu.Dispose();trayPopup?.Dispose();status?.Dispose();tick.Dispose();
   Application.ExitThread();base.OnFormClosed(e);
  }
