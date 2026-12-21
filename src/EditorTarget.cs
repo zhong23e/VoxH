@@ -58,6 +58,12 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         var name=new StringBuilder(160);
         return h!=0&&GetClassNameW(h,name,160)>0?name.ToString():"";
     }
+    // Console hosts run whatever a line ending submits, whichever process owns them.
+    public static bool IsConsoleWindow(nint h){
+        string cls=WindowClass(h);
+        return cls.Equals("ConsoleWindowClass",StringComparison.OrdinalIgnoreCase)||
+            cls.Equals("CASCADIA_HOSTING_WINDOW_CLASS",StringComparison.OrdinalIgnoreCase);
+    }
     static bool ListOnly(nint h)=>WindowClass(h).Contains("COMBOBOX",StringComparison.OrdinalIgnoreCase)&&(GetWindowLongW(h,-16)&3)==3;
     static bool IsClassic(string cls)=>cls.Equals("Edit",StringComparison.OrdinalIgnoreCase)||
         cls.StartsWith("RichEdit",StringComparison.OrdinalIgnoreCase)||cls.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase)||

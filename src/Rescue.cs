@@ -44,12 +44,12 @@ partial class Live {
         nint hwnd=TargetFocus();
         if(hwnd==0)return;
         EditorTarget ProbeDest(int step)=>EditorTarget.Read(false,hwnd,step);
-        var first=await Task.Run(()=>ProbeDest(1)).WaitAsync(TimeSpan.FromMilliseconds(550));
+        var first=await FocusAcquisition.GatedRead(()=>ProbeDest(1),550);
         if(!Here()||first==null||first.Selected||first.Composing)return;
         long until=Environment.TickCount64+1600;
         while(Here()&&(Mod()||Down(86))&&Environment.TickCount64<until)await Task.Delay(18);
         if(!Here()||Mod()||Down(86)||TargetFocus()!=hwnd)return;
-        var second=await Task.Run(()=>ProbeDest(2)).WaitAsync(TimeSpan.FromMilliseconds(550));
+        var second=await FocusAcquisition.GatedRead(()=>ProbeDest(2),550);
         if(!Here()||!SafeDestination(first,second)||Down(1)||Down(2)||Composing(hwnd))return;
         var value=fragment.Peek(Environment.TickCount64);
         if(value==null)return;

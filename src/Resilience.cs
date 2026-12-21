@@ -36,7 +36,8 @@ partial class Live {
   Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
   AppDomain.CurrentDomain.UnhandledException+=(_,_)=>Crash();
  }
- readonly System.Windows.Forms.Timer repair=new(){Interval=180000};
+ // Windows can drop a slow low-level hook without notice. Reinstall it every 30 s while idle.
+ readonly System.Windows.Forms.Timer repair=new(){Interval=30000};
  void RefreshKeys(){
   if(session!=null||exiting||sessionLocked||sleeping||Mod()||Down(72)||Down(27))return;
   InstallShortcut();

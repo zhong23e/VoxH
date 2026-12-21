@@ -17,7 +17,9 @@ partial class Live:Form{
   [FieldOffset(12)]public uint flags;[FieldOffset(24)]public nuint tag;
  }
  [DllImport("user32")]static extern uint SendInput(uint count,Input[] keys,int size);
- static Input K(int vk,uint flags=0,char ch='\0')=>new Input{type=1,vk=(ushort)vk,flags=flags,ch=ch,tag=0x127AC4};
+ // Random per process so other programs cannot mark their injected keys as ours.
+ static readonly nuint InjectionTag=(nuint)(BitConverter.ToUInt64(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8))|1);
+ static Input K(int vk,uint flags=0,char ch='\0')=>new Input{type=1,vk=(ushort)vk,flags=flags,ch=ch,tag=InjectionTag};
  static bool Down(int k)=>GetAsyncKeyState(k)<0;
  static nint TargetFocus(){
   nint window=GetForegroundWindow();
@@ -152,6 +154,7 @@ partial class Live:Form{
   UpdateTrayMark();tray.Text=title+" · Win + H";tray.Visible=true;
   InstallShortcut();
   PublishStats();
+  if(Local.LoadError is {} loadError)Tip(loadError);
   tick.Tick+=(_,_)=>CheckSession();
   forgetFragment.Tick+=(_,_)=>ClearFragment();
   expireUndo.Tick+=(_,_)=>DropUndo();
@@ -207,6 +210,7 @@ partial class Live:Form{
   exiting=true;updating?.Cancel();Cancel();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
   SetupRestart(false);Interlocked.Exchange(ref restarting,1);Connection.Invalidate();WTSUnRegisterSessionNotification(Handle);
   if(hook!=0)UnhookWindowsHookEx(hook);
+  Metrics.FlushPending();
   readyFlag.Reset();recordingFlag.Reset();Metrics.Changed-=PublishStats;bridge.Dispose();tray.Dispose();brand?.Dispose();menu.Dispose();trayPopup?.Dispose();status?.Dispose();tick.Dispose();
   Application.ExitThread();base.OnFormClosed(e);
  }
@@ -264,12 +268,16 @@ partial class Live:Form{
   try{return ImmGetCompositionStringW(c,8,0,0)>0;}finally{ImmReleaseContext(hwnd,c);}
  }
  nint Keyboard(int code,nint w,nint l){
-  if(code==0&&ReadIntPtr(l,16)!=0x127AC4) {
-   int k=ReadInt32(l);bool up=(ReadInt32(l,8)&128)!=0;
+  // KBDLLHOOKSTRUCT.flags: LLKHF_INJECTED=0x10, LLKHF_LOWER_IL_INJECTED=0x02, LLKHF_UP=0x80.
+  int flags=code==0?ReadInt32(l,8):0;
+  bool injected=(flags&0x12)!=0;
+  if(code==0&&!(injected&&(nuint)ReadIntPtr(l,16)==InjectionTag)) {
+   int k=ReadInt32(l);bool up=(flags&128)!=0;
    bool modifier=k is 16 or 17 or 18 or 91 or 92 or >=160 and <=165;
    if(k==86&&restoreHeld){if(up)restoreHeld=false;return 1;}
    if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
-   // Only physical/user keys reach here. Our own correction events carry 0x127AC4.
+   // Our own correction events carry InjectionTag and skip this block. Keys injected
+   // by other programs still reach here, but they cannot toggle dictation with Win+H.
    bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace));
    if(stop){
     ClearFragment();
@@ -302,6 +310,7 @@ partial class Live:Form{
    }
    if(k==72){
     if(holding){if(up)holding=false;return 1;}
+    if(injected)return CallNextHookEx(0,code,w,l);
     if(!up&&!Other()&&(Down(91)^Down(92))) {
      if(session==null&&Local.Current.GameMode&&InGame())return CallNextHookEx(0,code,w,l);
      holding=true;win=Down(91)?91:92;
@@ -393,7 +402,7 @@ partial class Live:Form{
   int version=x.checkVersion;
   try{
    if(x.target?.Fallback==true){
-    var fbCurrent=await Task.Run(()=>EditorTarget.TryFallback(x.window,x.focus)).WaitAsync(TimeSpan.FromMilliseconds(420));
+    var fbCurrent=await FocusAcquisition.GatedRead(()=>EditorTarget.TryFallback(x.window,x.focus),420);
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
     if(version!=x.checkVersion)return;
@@ -409,7 +418,7 @@ partial class Live:Form{
    }
    bool composing=Composing(x.focus)||x.WaitForIme(x.target);
    bool needCaret=x.cfg.Place==Placement.Caret||composing||Environment.TickCount64-x.lastTyped<1250;
-   var current=await Task.Run(()=>EditorTarget.Read(needCaret,x.focus,x.selectionMiss==0?0:x.selectionMiss+1,x.target)).WaitAsync(TimeSpan.FromMilliseconds(680));
+   var current=await FocusAcquisition.GatedRead(()=>EditorTarget.Read(needCaret,x.focus,x.selectionMiss==0?0:x.selectionMiss+1,x.target),680);
    if(session!=x||x.stopped)return;
    if(!GuardFocus(x))return;
    if(version!=x.checkVersion)return;
@@ -463,7 +472,7 @@ partial class Live:Form{
   string before=x.shown;
   string actual=null;
   try{
-   actual=await Task.Run(()=>target.Tail(x.focus,tail.Length)).WaitAsync(TimeSpan.FromMilliseconds(220));
+   actual=await FocusAcquisition.GatedRead(()=>target.Tail(x.focus,tail.Length),220);
   }catch{}finally{x.matching=false;}
   if(!x.CanWrite(session)||x.checkVersion!=version||x.shown!=before||!target.SameAs(x.target)||!Same(x))return;
   if(actual!=tail){x.Protect();Recheck(x,0);return;}
@@ -551,7 +560,8 @@ partial class Live:Form{
    if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
-   if(x.target.Fallback||Profiles.SensitiveHost(app))x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
+   if(x.target.Fallback||Profiles.NoVoiceActions(app)||EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(x.focus))
+    x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
    x.Command=(action,previous)=>{
     if(exiting||x.stopped||IsDisposed)return;
     SafeBeginInvoke(()=>ApplyVoiceAction(x,action,previous));

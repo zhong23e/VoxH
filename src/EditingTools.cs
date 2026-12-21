@@ -83,11 +83,11 @@ partial class Live {
    long until=Environment.TickCount64+1250;
    while((Mod()||Down(8))&&Environment.TickCount64<until)await Task.Delay(20);
    if(Mod()||Down(8)||generation!=physicalAction||session!=x||!SamePlace(segment))return;
-   bool ok=await Task.Run(()=>{
+   bool ok=await FocusAcquisition.GatedRead(()=>{
     var target=EditorTarget.Read(false,segment.Focus);
     return segment.Target.SameAs(target)&&!target.Selected&&!target.Composing&&
      MayErase(segment.Target,target,segment.Tail,target.Tail(segment.Focus,segment.Tail.Length),segment.Offset);
-   }).WaitAsync(TimeSpan.FromMilliseconds(580));
+   },580);
    if(!ok){Tip("无法确认光标前的听写内容，已保留文字。");return;}
    if(generation!=physicalAction||session!=x||x?.stopped==true||Mod()||Down(1)||Down(2)||
        !SamePlace(segment)||Composing(segment.Focus))return;
@@ -121,7 +121,7 @@ partial class Live {
   ForgetCorrection(x);
   if(count<2||!Same(x))return;
   try{
-   string end=await Task.Run(()=>x.target.Tail(x.focus,Math.Min(46,anchor.Length+7))).WaitAsync(TimeSpan.FromMilliseconds(380));
+   string end=await FocusAcquisition.GatedRead(()=>x.target.Tail(x.focus,Math.Min(46,anchor.Length+7)),380);
    if(session!=x||x.stopped||!Same(x)||version!=x.checkVersion||!Local.Current.Learn)return;
    var pair=CandidateBook.Compare(anchor,count,end);
    if(pair!=null&&candidates.Offer(pair.Value)){
