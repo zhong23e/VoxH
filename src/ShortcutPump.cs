@@ -22,13 +22,19 @@ partial class Live {
   internal bool Consume(int k,bool up,bool left,bool right,bool other,out bool toggle,out bool release){
    toggle=release=false;
    if(k==72){
-    if(held){if(up)held=false;return true;}
+    if(held){
+     if(up){held=false;return true;}
+     if(left||right)return true;
+     held=false;win=0; // Win is no longer down: the H-up and Win-up were missed
+    }
     if(up||other||left==right)return false;
     held=toggle=true;win=left?91:92;
     return true;
    }
    if(k is 91 or 92){
-    if(!up&&win==0)held=false; // a new Win cycle after a missing H-up
+    // A new press of the chord's Win key means its key-up was missed
+    // (Win does not auto-repeat once H has been pressed).
+    if(!up&&(win==0||win==k)){held=false;win=0;}
     if(up&&win==k){win=0;release=true;}
    }
    return false;
