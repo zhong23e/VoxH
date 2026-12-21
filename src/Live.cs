@@ -154,6 +154,7 @@ partial class Live:Form{
   UpdateTrayMark();tray.Text=title+" · Win + H";tray.Visible=true;
   InstallShortcut();
   PublishStats();
+  if(Local.LoadError is {} loadError)Tip(loadError);
   tick.Tick+=(_,_)=>CheckSession();
   forgetFragment.Tick+=(_,_)=>ClearFragment();
   expireUndo.Tick+=(_,_)=>DropUndo();

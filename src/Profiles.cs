@@ -72,12 +72,25 @@ static class Profiles {
         "block" or "strict"=>false,"compat"=>true,_=>o.UniversalInput};
     public static bool Blocked(Options o,string app)=>Rule(o,app)?.Mode=="block";
     public static bool SensitiveHost(string app)=>app.ToLowerInvariant() is "windowsterminal" or "cmd" or "powershell" or "pwsh" or "conhost" or "mstsc" or "msrdc" or "keepass" or "keepassxc" or "1password" or "bitwarden";
+    static bool Shaped(AppRule r)=>r!=null&&!string.IsNullOrWhiteSpace(r.Process)&&r.Process.Length<=100&&
+        r.Process.IndexOfAny(Path.GetInvalidFileNameChars())<0&&r.Mode is "block" or "auto" or "strict" or "compat";
     public static void CheckRules(Options o){
         var apps=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var r in o.AppRules??[]){
-            if(r==null||string.IsNullOrWhiteSpace(r.Process)||r.Process.Length>100||r.Process.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
-               !apps.Add(r.Process)||r.Mode is not ("block" or "auto" or "strict" or "compat"))throw new FormatException("应用名重复或模式无效。请使用程序名，例如 Code。");
+            if(!Shaped(r)||!apps.Add(r.Process))throw new FormatException("应用名重复或模式无效。请使用程序名，例如 Code。");
             _=new Lexicon(new(Words:r.Words??""));
         }
+    }
+    // Keeps the first valid rule per program and drops the rest, so one bad hand edit
+    // does not discard every other setting.
+    public static Options DropInvalidRules(Options o){
+        var apps=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kept=new List<AppRule>();
+        foreach(var r in o.AppRules??[]){
+            if(!Shaped(r)||apps.Contains(r.Process))continue;
+            try{_=new Lexicon(new(Words:r.Words??""));}catch(FormatException){continue;}
+            apps.Add(r.Process);kept.Add(r);
+        }
+        return o with{AppRules=kept.ToArray()};
     }
 }

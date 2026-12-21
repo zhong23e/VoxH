@@ -496,6 +496,8 @@ static class Language {
         ["已重新连接。"]="reconnected.",
         ["快捷键连接失败"]="Shortcut unavailable",
         ["无法接管 Win + H，右键托盘图标可重新连接。"]="Cannot register Win + H. Reconnect from the tray.",
+        ["部分应用规则无效，已停用这些规则。原设置文件已备份。"]="Some app rules were invalid and have been disabled. The original settings file was backed up.",
+        ["设置文件无法读取，已暂时使用默认设置。原设置文件已备份。"]="Settings file could not be read. Using defaults for now. The original file was backed up.",
         ["就绪 · 等待听写"]="Ready",
         ["仅本地识别"]="Offline only",
         ["查看建议词条（"]="Suggestions (",

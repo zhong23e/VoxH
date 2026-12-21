@@ -75,16 +75,40 @@ static class Local {
   Current=pin.Apply(Current);
   pin.Write(CapsulePosition.FileName);
  }
+ // Set when options.json could not be used as written. The original file is kept as options.json.bad-<UTC time>.
+ public static string LoadError {get;private set;}
  static Options LoadPreferences(){
+  LoadError=null;
   try {
    if(!File.Exists(FileName))return new();
    var o=(JsonSerializer.Deserialize<Options>(File.ReadAllText(FileName))??throw new InvalidDataException()).Normalize();
    if(!Profiles.Valid(o))throw new InvalidDataException();
-   Profiles.CheckRules(o);
+   try{Profiles.CheckRules(o);}
+   catch(FormatException){
+    o=Profiles.DropInvalidRules(o);
+    Profiles.CheckRules(o);
+    BackupPreferences();
+    LoadError="部分应用规则无效，已停用这些规则。原设置文件已备份。";
+   }
    // Invalid external phrase edits should not disable the user's other settings.
    try{if(o.QuickPhrases)_=new PhraseBook(o);}catch(FormatException){o=o with{QuickPhrases=false};}
    return o;
-  }catch{return new(Mode:RecognitionMode.Offline);}
+  }catch{
+   BackupPreferences();
+   LoadError="设置文件无法读取，已暂时使用默认设置。原设置文件已备份。";
+   return new(Mode:RecognitionMode.Offline);
+  }
+ }
+ // Copy the unreadable file aside before any later Save replaces it. Never overwrite a
+ // backup, and skip the copy when an identical backup already exists.
+ static void BackupPreferences(){
+  try{
+   if(!File.Exists(FileName))return;
+   var data=File.ReadAllBytes(FileName);
+   foreach(var old in Directory.EnumerateFiles(Home,"options.json.bad-*"))
+    if(new FileInfo(old).Length==data.Length&&File.ReadAllBytes(old).AsSpan().SequenceEqual(data))return;
+   File.Copy(FileName,FileName+$".bad-{DateTime.UtcNow:yyyyMMddHHmmss}",false);
+  }catch{}
  }
  public static string OfflineDir=>Path.Combine(AppContext.BaseDirectory,"Offline");
  public static string Worker=>Path.Combine(OfflineDir,"VoxH.Offline.exe");
