@@ -1,0 +1,597 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using static System.Runtime.InteropServices.Marshal;
+partial class Live:Form{
+ delegate nint Proc(int code,nint w,nint l);
+ [DllImport("user32")]static extern nint SetWindowsHookExW(int id,Proc p,nint module,uint thread);
+ [DllImport("user32")]static extern bool UnhookWindowsHookEx(nint h);
+ [DllImport("kernel32")]static extern nint GetModuleHandleW(nint name);
+ [DllImport("user32")]static extern nint CallNextHookEx(nint h,int code,nint w,nint l);
+ [DllImport("user32")]static extern short GetAsyncKeyState(int k);
+ [DllImport("user32")]static extern nint GetForegroundWindow();
+ [DllImport("user32")]static extern bool GetGUIThreadInfo(uint thread,ref Gui g);
+ [StructLayout(LayoutKind.Sequential)]struct Gui{public int size,flags;public nint active,focus,capture,menu,move,caret;public Rectangle rect;}
+ [StructLayout(LayoutKind.Explicit,Size=40)]struct Input{
+  [FieldOffset(0)]public uint type;[FieldOffset(8)]public ushort vk;[FieldOffset(10)]public ushort ch;
+  [FieldOffset(12)]public uint flags;[FieldOffset(24)]public nuint tag;
+ }
+ [DllImport("user32")]static extern uint SendInput(uint count,Input[] keys,int size);
+ static Input K(int vk,uint flags=0,char ch='\0')=>new Input{type=1,vk=(ushort)vk,flags=flags,ch=ch,tag=0x127AC4};
+ static bool Down(int k)=>GetAsyncKeyState(k)<0;
+ static nint TargetFocus(){
+  nint window=GetForegroundWindow();
+  if(window==0)return 0;
+  Gui g=new(){size=SizeOf<Gui>()};
+  if(GetGUIThreadInfo(0,ref g)){
+   if((g.flags&30)!=0)return 0;
+   if(g.focus!=0&&g.active==window)return g.focus;
+  }
+  uint thread=GetWindowThreadProcessId(window,out _);
+  g=new(){size=SizeOf<Gui>()};
+  return thread!=0&&GetGUIThreadInfo(thread,ref g)&&g.active==window&&(g.flags&30)==0?g.focus:0;
+ }
+ static nint TargetFocusOrWindow(nint window){
+  if(window==0||GetForegroundWindow()!=window)return 0;
+  nint f=TargetFocus();
+  if(f!=0)return f;
+  Gui g=new(){size=SizeOf<Gui>()};
+  if(GetGUIThreadInfo(0,ref g)&&(g.flags&30)==0&&g.active==window)return window;
+  uint thread=GetWindowThreadProcessId(window,out _);
+  g=new(){size=SizeOf<Gui>()};
+  return thread!=0&&GetGUIThreadInfo(thread,ref g)&&(g.flags&30)==0&&g.active==window?window:0;
+ }
+ static bool Same(Session x)=>x.window==GetForegroundWindow()&&
+  (x.target?.Fallback==true?x.focus==TargetFocusOrWindow(x.window):x.focus==TargetFocus());
+ static bool Other()=>Down(16)||Down(17)||Down(18);
+ static bool Mod()=>Other()||Down(91)||Down(92);
+
+ const string title="VoxH";
+ readonly ToolStripMenuItem timing=new("首次上屏 · 暂无记录"){Enabled=false};
+ readonly NotifyIcon tray=new();
+ readonly ContextMenuStrip menu=new();
+ TrayMenu trayPopup;
+ readonly Proc key,mouse;
+ readonly System.Windows.Forms.Timer tick=new(){Interval=35};
+ Icon brand;
+ bool inverse;
+ void UpdateTrayMark(){
+  bool dark=Art.DarkTaskbar();
+  int n=SystemInformation.SmallIconSize.Width;
+  if(brand!=null&&dark==inverse&&brand.Width==n)return;
+  var next=Art.ShellMark(dark,n);
+  var old=brand;
+  tray.Icon=next;brand=next;inverse=dark;
+  old?.Dispose();
+ }
+ Indicator status;
+ Phase? displayed;
+ readonly Bridge bridge=new();
+ readonly EventWaitHandle readyFlag,recordingFlag;
+ DateTime keyStamp;
+ [DllImport("user32")]static extern uint GetWindowThreadProcessId(nint hwnd,out uint process);
+ static bool OwnPanel(nint handle){
+  GetWindowThreadProcessId(handle,out uint pid);
+  if(pid==0)return false;
+  try{using var proc=Process.GetProcessById((int)pid);return proc.ProcessName=="VoxH.Settings";}catch{return false;}
+ }
+ Session session;
+ nint hook,mousehook;
+ bool holding,escapeHeld,installing,exiting,sessionLocked,sleeping;
+ int win;
+ [DllImport("user32")]static extern bool ClientToScreen(nint hwnd,ref Point pt);
+ [DllImport("user32")]static extern int RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)]string msg);
+ [DllImport("wtsapi32")]static extern bool WTSRegisterSessionNotification(nint hwnd,uint flags);
+ [DllImport("wtsapi32")]static extern bool WTSUnRegisterSessionNotification(nint hwnd);
+ readonly int explorerStarted=RegisterWindowMessageW("TaskbarCreated");
+ static Rectangle Caret(Session x,bool composing=false) {
+  if(!composing&&x.cfg.Place!=Placement.Caret)return Rectangle.Empty;
+  Gui gui=new(){size=SizeOf<Gui>()};
+  if(GetGUIThreadInfo(0,ref gui)&&gui.caret!=0&&gui.focus==x.focus) {
+   // GUITHREADINFO gives a Win32 RECT: its last two integers are right and bottom.
+   var pos=gui.rect.Location;
+   int w=Math.Clamp(gui.rect.Width-gui.rect.X,1,120);
+   int h=Math.Clamp(gui.rect.Height-gui.rect.Y,1,180);
+   if(ClientToScreen(gui.caret,ref pos))return new Rectangle(pos,new(w,h));
+  }
+  return x.target?.Caret??Rectangle.Empty;
+ }
+ void Settings() {
+  if(session!=null)Cancel();
+  if(Bridge.Signal(Bridge.Activate))return;
+  try{Bridge.Launch(Bridge.PanelPath);}
+  catch{Tip("没有找到 VoxH.Settings.exe，听写仍可使用。");}
+ }
+ void ApplySettings(bool force=false){
+  var previous=Local.Current;
+  Local.Reload();
+  if(!Local.Current.AutoUpdate||Local.Current.Mode==RecognitionMode.Offline)updating?.Cancel();
+  bool edited=previous.Binding()!=Local.Current.Binding();
+  bool routeChanged=previous.AccountId!=Local.Current.AccountId||previous.Provider!=Local.Current.Provider||previous.Provider==CloudVendor.Custom&&edited;
+  if(session!=null)Cancel();
+  if(edited)Metrics.ResetCustom();
+  if(force||routeChanged||!string.IsNullOrEmpty(previous.AccountId)||previous.Streaming!=Local.Current.Streaming||previous.Mode!=Local.Current.Mode||previous.Fast!=Local.Current.Fast||previous.WarmIdle!=Local.Current.WarmIdle||keyStamp!=Local.KeyStamp) {
+   if(Local.Current.Mode==RecognitionMode.Offline&&session!=null)Cancel();
+   keyStamp=Local.KeyStamp;Connection.Invalidate();
+   if(Local.Current.Fast&&session==null)Connection.Prepare();
+  }
+  if(!Local.Current.Learn){candidates.Clear();review.Visible=false;}
+  if(!Local.Current.Undo)DropUndo();
+  if(!Local.Current.Rescue)ClearFragment();
+  RouteLabel();SetupRestart(Local.Current.Recovery);
+  if(previous.SaveStats!=Local.Current.SaveStats)Metrics.Persist(Local.Current.SaveStats);
+  bridge.Publish();
+  if(Metrics.StorageError)Tip("统计文件写入失败，请检查本地权限。");
+ }
+ void PublishStats(){
+  timing.Text=Metrics.Last?.Summary??"首次上屏 · 暂无记录";
+  bridge.Publish();
+ }
+ public Live() {
+  key=Keyboard;mouse=MouseEvent;
+  var handle=Handle;
+  readyFlag=bridge.Flag(Bridge.Ready);recordingFlag=bridge.Flag(Bridge.Active);
+  keyStamp=Local.KeyStamp;
+  bridge.Listen(Bridge.Reload,this,()=>ApplySettings());bridge.Listen(Bridge.Clear,this,Metrics.Clear);
+  Metrics.Changed+=PublishStats;
+  bridge.Listen("Practice",this,OpenPractice);
+  WTSRegisterSessionNotification(handle,0);
+  menu.Items.Add("VoxH  4.4.0    ·    Win + H").Enabled=false;
+  menu.Items.Add(timing);
+  menu.Items.Add(new ToolStripSeparator());
+  RouteLabel();
+  privacy.Click+=(_,_)=>SetRoute(privacy.Checked?RecognitionMode.Auto:RecognitionMode.Offline);
+  review.Click+=(_,_)=>ReviewWord();
+  menu.Items.Add(privacy);menu.Items.Add(review);
+  menu.Items.Add("听写设置",null,(_,_)=>Settings());
+  menu.Items.Add("重新连接 Win + H",null,(_,_)=>InstallShortcut(true));
+  menu.Items.Add("退出听写引擎，恢复系统 Win + H",null,(_,_)=>Close());
+  tray.DoubleClick+=(_,_)=>Settings();
+  tray.MouseUp+=(_,e)=>{if(e.Button==MouseButtons.Right)ShowTrayMenu(Cursor.Position);};
+  UpdateTrayMark();tray.Text=title+" · Win + H";tray.Visible=true;
+  InstallShortcut();
+  PublishStats();
+  tick.Tick+=(_,_)=>CheckSession();
+  forgetFragment.Tick+=(_,_)=>ClearFragment();
+  expireUndo.Tick+=(_,_)=>DropUndo();
+  repair.Tick+=(_,_)=>RefreshKeys();repair.Start();
+  EditorTarget.Prime();
+  Connection.ObserveNetwork();
+  SetupRestart(Local.Current.Recovery);
+  Connection.Prepare();
+ }
+ protected override void WndProc(ref Message m){
+  if(!exiting&&readyFlag!=null&&m.Msg!=0) {
+   // Settings, theme, high contrast, DPI, or a new taskbar. No polling.
+   if(m.Msg is 0x1A or 0x31A or 0x15 or 0x2E0||m.Msg==explorerStarted)
+    BeginInvoke(()=>{if(!exiting)UpdateTrayMark();});
+   bool changed=false;
+   if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
+   if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
+   if(changed&&(sessionLocked||sleeping)) {queuedStart=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();Connection.Suspend();}
+   else if(changed||m.Msg==explorerStarted) {
+    if(changed)Connection.Resume();
+    BeginInvoke(()=>{if(!exiting)InstallShortcut();});
+   }
+  }
+  base.WndProc(ref m);
+ }
+ async void InstallShortcut(bool manual=false) {
+  if(installing||exiting)return;
+  installing=true;
+  try{
+   for(int i=0;i<4&&!IsDisposed;i++) {
+    if(i>0)await Task.Delay(450*i);
+    if(IsDisposed||exiting)return;
+    var next=SetWindowsHookExW(13,key,GetModuleHandleW(0),0);
+    if(next==0)continue;
+    var previous=hook;hook=next;
+    if(previous!=0)UnhookWindowsHookEx(previous);
+    holding=false;escapeHeld=false;win=0;
+    tray.Text=title+" · Win + H";
+    readyFlag.Set();
+    if(manual)Tip("Win + H 已重新连接。");
+    return;
+   }
+   tray.Text=title+" · 快捷键连接失败";
+   Tip("无法接管 Win + H，右键托盘图标可重新连接。");
+  }finally{installing=false;}
+ }
+ protected override void SetVisibleCore(bool value)=>base.SetVisibleCore(false);
+ protected override void OnFormClosed(FormClosedEventArgs e) {
+  exiting=true;updating?.Cancel();Cancel();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
+  SetupRestart(false);Interlocked.Exchange(ref restarting,1);Connection.Invalidate();WTSUnRegisterSessionNotification(Handle);
+  if(hook!=0)UnhookWindowsHookEx(hook);
+  readyFlag.Reset();recordingFlag.Reset();Metrics.Changed-=PublishStats;bridge.Dispose();tray.Dispose();brand?.Dispose();menu.Dispose();trayPopup?.Dispose();status?.Dispose();tick.Dispose();
+  Application.ExitThread();base.OnFormClosed(e);
+ }
+ void ShowTrayMenu(Point anchor){
+  if(exiting)return;
+  trayPopup??=new TrayMenu();
+  bool offlineOnly=Local.Current.Mode==RecognitionMode.Offline;
+  string modeText=Local.Current.Mode switch{RecognitionMode.Offline=>"仅本地",RecognitionMode.Cloud=>"仅云端",_=>"自动切换"};
+  if(!offlineOnly)modeText+=" · "+Profiles.Name(Profiles.Primary(Local.Current));
+  string detail=Metrics.Last?.Summary??"就绪 · 等待听写";
+  var items=new List<TrayMenu.Entry>();
+  if(Local.Available())items.Add(new("仅本地识别",0,()=>SetRoute(offlineOnly?RecognitionMode.Auto:RecognitionMode.Offline),Toggle:true,Checked:offlineOnly));
+  if(review.Visible||candidates.Pending!=null)items.Add(new($"查看建议词条（{candidates.Size}）…",1,ReviewWord,Dot:true));
+  if(Switchable().Count()>1)items.Add(new("切换语音账号…",3,SwitchAccount));
+  items.Add(new("听写设置",2,Settings));
+  if(Updates.Managed)items.Add(new("检查更新",3,()=>CheckRelease(true)));
+  items.Add(new("重新连接 Win + H",3,()=>InstallShortcut(true)));
+  items.Add(new("退出并恢复系统 Win + H",4,Close,SeparatorBefore:true));
+  trayPopup.Popup(anchor,"4.4.0",$"{modeText} · {detail}",items);
+ }
+ void Tip(string text){if(!exiting)tray.ShowBalloonTip(2000,title,text,ToolTipIcon.Info);}
+ static bool MainClick(int message)=>message is 0x201 or 0x204;
+ static bool IsStopKey(int k)=>k is 27 or 13;
+ object queuedStart;
+ void Cut(Session x,bool settle=false,bool allowUndo=false) {
+  if(x.stopped)return;
+  x.CloseOutput(allowUndo);
+  BeginInvoke(()=>{if(session==x)Cancel(settle);});
+ }
+ static void Recheck(Session x,int delay){
+  x.verify=true;x.nextCheck=Environment.TickCount64+delay;
+  x.checkVersion++;
+ }
+ nint MouseEvent(int code,nint w,nint l){
+  if(code==0&&session is {} x&&!x.stopped){
+   int message=(int)w;
+   if(status!=null&&(message==0x201||status.Dragging&&message is (0x200 or 0x202))
+       &&status.DragMessage(message,new Point(ReadInt32(l),ReadInt32(l,4))))return 1;
+   if(MainClick(message)){
+    physicalAction++;x.movedAt=Environment.TickCount64;ForgetCorrection(x);x.deleted.Clear();
+    var pt=new Point(ReadInt32(l),ReadInt32(l,4));
+    if(x.target==null||x.target.Fallback||x.target.Outside(pt))Cut(x,true);
+    else{if(x.WaitForIme(x.target))x.HintCommit(Environment.TickCount64);x.Protect(120);Recheck(x,48);}
+   }else if(message is 0x207 or 0x20b) {x.Protect(110);Recheck(x,45);}
+   else if(message is 0x20a or 0x20e)x.nextCheck=Environment.TickCount64+45;
+  }
+  return CallNextHookEx(0,code,w,l);
+ }
+ [DllImport("imm32")]static extern nint ImmGetContext(nint hwnd);
+ [DllImport("imm32")]static extern bool ImmReleaseContext(nint hwnd,nint context);
+ [DllImport("imm32")]static extern int ImmGetCompositionStringW(nint context,uint index,nint buffer,uint bytes);
+ static bool Composing(nint hwnd) {
+  var c=ImmGetContext(hwnd);if(c==0)return false;
+  try{return ImmGetCompositionStringW(c,8,0,0)>0;}finally{ImmReleaseContext(hwnd,c);}
+ }
+ nint Keyboard(int code,nint w,nint l){
+  if(code==0&&ReadIntPtr(l,16)!=0x127AC4) {
+   int k=ReadInt32(l);bool up=(ReadInt32(l,8)&128)!=0;
+   bool modifier=k is 16 or 17 or 18 or 91 or 92 or >=160 and <=165;
+   if(k==86&&restoreHeld){if(up)restoreHeld=false;return 1;}
+   if(!up&&k is 13 or 27){
+    ClearFragment();
+    if(queuedStart!=null){
+     queuedStart=null;
+     if(k==27){escapeHeld=true;return 1;}
+    }
+   }
+   if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
+   if(!up&&!modifier)physicalAction++;
+   if(!up&&k==86&&session==null&&Down(16)&&Down(17)&&Down(18)&&!Down(91)&&!Down(92)&&
+      Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null){
+     restoreHeld=true;int epoch=physicalAction;nint window=GetForegroundWindow();
+     BeginInvoke(()=>RestoreFragment(window,epoch));return 1;
+   }
+   if(!up&&k==8&&Down(17)&&Down(18)&&!Down(16)&&!Down(91)&&!Down(92)&&Local.Current.Undo) {
+    var activeSession=session;
+    var owned=activeSession==null?undo:Owned(activeSession);
+    if(owned!=null&&SamePlace(owned)&&owned.Expires>Environment.TickCount64){
+     undoHeld=true;int captured=physicalAction;
+     BeginInvoke(()=>UndoVoice(owned,activeSession,captured));return 1;
+    }
+   }
+   if(!up&&!modifier&&undo!=null)DropUndo();
+   if(!up&&k==13&&session is {} active)Cut(active,true);
+   if(k==27){
+    if(escapeHeld){if(up)escapeHeld=false;return 1;}
+    if(!up&&session is {} x){escapeHeld=true;Cut(x);return 1;}
+   }
+   if(k==72){
+    if(holding){if(up)holding=false;return 1;}
+    if(!up&&!Other()&&(Down(91)^Down(92))) {
+     if(session==null&&Local.Current.GameMode&&InGame())return CallNextHookEx(0,code,w,l);
+     holding=true;win=Down(91)?91:92;
+     if(session is {stopped:false} currentRun){
+      Cut(currentRun,settle:true,allowUndo:true);return 1;
+     }
+     // Two very fast presses can arrive before the first UI dispatch.
+     if(queuedStart!=null){queuedStart=null;return 1;}
+     nint pressed=GetForegroundWindow();
+     var ticket=queuedStart=new object();
+     BeginInvoke(()=>{
+      if(queuedStart!=ticket)return;
+      queuedStart=null;
+      StartListening(pressed);
+     });return 1;
+    }
+   }
+   if(up&&win==k&&win!=0){
+    win=0;var keys=new[]{K(0xe8),K(0xe8,2),K(k,3)};
+    if(SendInput(3,keys,40)==3)return 1;
+   }
+   if(!modifier&&session is {} current&&!current.stopped) {
+    if((current.target==null||current.target.Fallback)&&k==9&&!up){Cut(current);return CallNextHookEx(0,code,w,l);}
+    // Manual edits, shortcuts and navigation seal the voice suffix. Never take over Ctrl+Z.
+    bool navigate=k is 9 or 18 or >=33 and <=40 or 45 or 46 ||Down(17);
+    if(!up&&navigate)current.movedAt=Environment.TickCount64;
+    if(!up)current.BeforeKey(k,navigate);
+    ManualEdit(current,k,up,navigate);
+    current.Protect(navigate?170:150);
+    if(!navigate)current.lastTyped=Environment.TickCount64;
+    if(!up)current.ResetImeHint();
+    if(up&&!navigate&&(k==32||k is >=49 and <=57)&&current.WaitForIme(current.target))
+        current.HintCommit(Environment.TickCount64);
+    Recheck(current,navigate?60:80);
+   }
+  }
+  return CallNextHookEx(0,code,w,l);
+ }
+ bool GuardFocus(Session x){
+  if(session!=x||x.stopped)return false;
+  nint front=GetForegroundWindow();
+  nint active=front==x.window?(x.target?.Fallback==true?TargetFocusOrWindow(x.window):TargetFocus()):0;
+  switch(FocusAcquisition.Check(x.window,x.focus,front,active,Environment.TickCount64,ref x.focusGap)){
+   case FocusDecision.Ready:return true;
+   case FocusDecision.Recheck:x.Protect();Recheck(x,0);return true;
+   case FocusDecision.Wait:x.verify=true;return false;
+   default:EndAfterFocusLoss(x);return false;
+  }
+ }
+ void CheckSession(){
+  if(session is not {} x||x.stopped)return;
+  if(x.target==null){
+   nint front=GetForegroundWindow();
+   if(front!=0&&front!=x.window||x.earlyHandle!=0&&TargetFocus()!=x.earlyHandle)Cancel();
+   return;
+  }
+  if(!GuardFocus(x))return;
+  if(!x.startSound&&x.CanCue&&Same(x)){x.startSound=true;Cue.Play(true,x.cfg);}
+  if(Interlocked.Exchange(ref x.notice,null) is {} note)Tip(note);
+  if(x.mic.IsCancellationRequested){
+   if(!x.transportEnded)Cancel(true);
+   return;
+  }
+  CheckCorrection(x);
+  if(!x.checking&&Environment.TickCount64>=Math.Max(x.nextCheck,x.edit.RequireFreshAfter))Verify(x);
+  bool editing=Editing(x);
+  Phase phase=x.muted||x.changingMic?Phase.Error:!x.startSound?Phase.Connecting:editing?Phase.Editing:
+      x.switchedAt>0&&x.clock.ElapsedMilliseconds-x.switchedAt<260?Phase.Error:
+      x.offline?Phase.Offline:Volatile.Read(ref x.ready)==0?Phase.Connecting:Phase.Listening;
+  if(!editing&&x.AtPause&&x.revision.PendingTail(x.pending,x.shown,Environment.TickCount64)
+      &&phase is Phase.Listening or Phase.Offline)phase=Phase.Finishing;
+  status?.State(phase);
+  if(displayed!=phase){
+   displayed=phase;
+   tray.Text=title+" · "+(phase switch{Phase.Editing=>"等待编辑",Phase.Offline=>"本地离线",Phase.Connecting=>"连接中",
+       Phase.Finishing=>"正在写入尾字",
+       Phase.Error=>x.muted?"麦克风已静音":x.changingMic?"正在恢复麦克风":"正在切换本地识别",_=>x.cfg.Provider.Label()+"云端"});
+  }
+  if(!editing)Flush(x);
+  else if(x.written==0&&x.pending!=null)x.blocked=true;
+ }
+ // Chromium may retain a committed UIA composition range. Only trust that hint
+ // after manual key input. An actual IMM composition or selection has no timeout.
+ bool Editing(Session x)=>x.target?.Selected==true||x.WaitForIme(x.target)||Environment.TickCount64<x.edit.ResumeAt||
+    (Down(1)&&status?.Dragging!=true)||Down(2)||Down(4)||Mod()||Composing(x.focus);
+ async void Verify(Session x){
+  if(x.checking||x.stopped||session!=x)return;
+  x.checking=true;
+  int version=x.checkVersion;
+  try{
+   if(x.target?.Fallback==true){
+    var fbCurrent=await Task.Run(()=>EditorTarget.TryFallback(x.window,x.focus)).WaitAsync(TimeSpan.FromMilliseconds(420));
+    if(session!=x||x.stopped)return;
+    if(!GuardFocus(x))return;
+    if(version!=x.checkVersion)return;
+    if(fbCurrent==null||!x.target.SameAs(fbCurrent)){EndAfterFocusLoss(x);return;}
+    x.replacement=null;x.selectionMiss=0;
+    x.target=fbCurrent;x.verify=false;
+    x.lastChecked=Environment.TickCount64;
+    x.nextCheck=x.lastChecked+220;
+    bool fbComposing=Composing(x.focus);
+    status?.Follow(x.window,fbCurrent.Bounds,Caret(x,fbComposing),fbComposing);
+    Flush(x,true);
+    return;
+   }
+   bool composing=Composing(x.focus)||x.WaitForIme(x.target);
+   bool needCaret=x.cfg.Place==Placement.Caret||composing||Environment.TickCount64-x.lastTyped<1250;
+   var current=await Task.Run(()=>EditorTarget.Read(needCaret,x.focus,x.selectionMiss==0?0:x.selectionMiss+1,x.target)).WaitAsync(TimeSpan.FromMilliseconds(680));
+   if(session!=x||x.stopped)return;
+   if(!GuardFocus(x))return;
+   if(version!=x.checkVersion)return;
+   if(current==null&&x.selectionMiss++<2) {
+    Recheck(x,x.selectionMiss==1?32:68);return;
+   }
+   if(!x.target.SameAs(current)){
+    if(!x.target.SameSlot(current)||Environment.TickCount64-x.movedAt<650){EndAfterFocusLoss(x);return;}
+    // A renderer may replace its DOM node in place. Confirm twice, and
+    // never backspace into the newly created editor.
+    if(x.replacement==null){x.replacement=current;Recheck(x,40);return;}
+    if(!x.replacement.SameAs(current)){EndAfterFocusLoss(x);return;}
+    x.Protect();x.deleted.Clear();ForgetCorrection(x);
+   }
+   x.replacement=null;x.selectionMiss=0;
+   if(current.Offset>=0&&x.expectedOffset>=0&&current.Offset!=x.expectedOffset)x.Protect();
+   x.expectedOffset=current.Offset;
+   bool previousIme=x.WaitForIme(x.target);
+   bool retired=previousIme&&x.RetireIme(current,Composing(x.focus),Environment.TickCount64);
+   bool committed=retired||previousIme&&!x.WaitForIme(current);
+   if(!current.Composing)x.ResetImeHint();
+   if(committed||current.Selected||x.WaitForIme(current))x.Protect(70);
+   x.target=current;x.verify=false;
+   x.lastChecked=Environment.TickCount64;
+   x.nextCheck=x.lastChecked+(current.Selected||x.WaitForIme(current)?74:x.written==0&&x.clock.ElapsedMilliseconds<3800?115:210);
+   if(committed)Recheck(x,55);
+   composing=Composing(x.focus)||x.WaitForIme(current);
+   status?.Follow(x.window,current.Bounds,Caret(x,composing),composing);
+   Flush(x,true);
+  }catch{
+   if(session==x&&!x.stopped){
+    if(x.selectionMiss++==0)Recheck(x,38);else EndAfterFocusLoss(x);
+   }
+  }
+  finally{x.checking=false;}
+ }
+ void Cancel(bool settle=false) {
+  if(session is not {} x)return;
+  session=null;tick.Stop();recordingFlag.Reset();
+  x.Stop(settle);
+  Remember(x);displayed=null;
+  if(mousehook!=0){UnhookWindowsHookEx(mousehook);mousehook=0;}
+  status?.Dismiss();
+  if(x.startSound&&!exiting)Cue.Play(false,x.cfg);
+  tray.Text=title+" · Win + H";
+ }
+ async void ConfirmTail(Session x,string tail) {
+  x.matching=true;
+  int version=x.checkVersion;
+  var target=x.target;
+  string before=x.shown;
+  string actual=null;
+  try{
+   actual=await Task.Run(()=>target.Tail(x.focus,tail.Length)).WaitAsync(TimeSpan.FromMilliseconds(220));
+  }catch{}finally{x.matching=false;}
+  if(!x.CanWrite(session)||x.checkVersion!=version||x.shown!=before||!target.SameAs(x.target)||!Same(x))return;
+  if(actual!=tail){x.Protect();Recheck(x,0);return;}
+  // Tail just revalidated the focused editor and the collapsed selection.
+  x.lastChecked=Environment.TickCount64;
+  Flush(x,false,tail);
+ }
+ void Flush(Session x,bool confirmed=false,string checkedTail=null) {
+  if(x.matching)return;
+  if(x.checking&&!confirmed)return;
+  if(undoing||!x.CanWrite(session)||x.verify||x.pending==null||x.pending==x.shown)return;
+  if(!GuardFocus(x)||x.verify)return;
+  if(Editing(x)){if(x.written==0)x.blocked=true;return;}
+  if(Environment.TickCount64-x.lastChecked>145) {
+   x.nextCheck=Environment.TickCount64;
+   if(!x.checking)Verify(x);
+   return;
+  }
+  long now=Environment.TickCount64;
+  if(x.PlanOutput(session,now) is not {} change)return;
+  var (proposal,erase,add)=change;
+  if(erase>80){x.Protect();return;}
+  if(erase>0){
+   var tail=x.OwnSuffix(erase);
+   // A host may count a multi-code-unit grapheme as several backspaces.
+   if(tail.Length!=erase){x.Protect();return;}
+   if(x.target?.Fallback==true){
+    // No verifiable suffix. Keep the actual text and only append new speech.
+    x.Protect();return;
+   }else if(checkedTail==null||!checkedTail.EndsWith(tail,StringComparison.Ordinal)){
+    ConfirmTail(x,tail);return;
+   }
+  }
+  if(add.Length>3000){x.shown=proposal;x.Protect();Tip("积压的文字过长，已跳过这一段。");return;}
+  var events=new Input[(erase+add.Length)*2];
+  int p=0;
+  for(int i=0;i<erase;i++){events[p++]=K(8);events[p++]=K(8,2);}
+  foreach(var c in add){events[p++]=K(0,4,c);events[p++]=K(0,6,c);}
+  if(x.verify||!Same(x)||Mod()||!x.CanWrite(session))return;
+  if(SendInput((uint)events.Length,events,40)!=events.Length){Bridge.Issue=3;bridge.Publish();Cancel();Tip("写入失败。请确认目标窗口和 VoxH 的权限级别一致，并重新选中输入框。");return;}
+  x.Wrote(proposal,erase,add,now);
+ }
+ void RememberCapsule(CapsulePosition pin){
+  if(session is {} x)x.cfg=pin.Apply(x.cfg);
+  try{Local.PinCapsule(pin);}
+  catch{Tip("胶囊已移动，但未能保存位置。请检查本地写入权限。");}
+ }
+ async void StartListening(nint pressed) {
+  if(exiting||sleeping||sessionLocked||session!=null)return;
+  DropUndo();ClearFragment();
+
+  nint front=GetForegroundWindow();
+  if(pressed!=0&&front!=0&&front!=pressed)return;
+  var x=new Session{window=pressed!=0?pressed:front};
+  if(OwnPanel(x.window)){
+   Tip("请在设置窗口以外的输入框中开始听写。");x.Dispose();return;
+  }
+  if(x.window==0){Tip("请先点击输入框，再按 Win + H。");x.Dispose();return;}
+  string app=AppName(x.window);
+  if(Profiles.Blocked(Local.Current,app)){Bridge.Issue=1;bridge.Publish();Tip("已在此应用中停用听写。");x.Dispose();return;}
+  if(Local.Current.Mode==RecognitionMode.Offline&&!Local.Available()){
+   x.Dispose();Tip("当前为仅本地模式，请使用完整版，或在设置中手动选择云端。");Settings();return;
+  }
+  if(!Local.Configured&&(Local.Current.Mode==RecognitionMode.Cloud||!Local.Available())){x.Dispose();Settings();return;}
+  session=x;mousehook=SetWindowsHookExW(14,mouse,GetModuleHandleW(0),0);
+  if(mousehook==0){Cancel();x.Dispose();Tip("无法检查鼠标焦点，已停止听写。");return;}
+  tick.Start();
+  try {
+   bool hardBlocked=false;
+   bool StillHere(){
+    nint current=GetForegroundWindow();
+    return !hardBlocked&&session==x&&!x.stopped&&!sessionLocked&&!sleeping&&(current==0||current==x.window);
+   }
+   var match=await LocateField(x.window,app,x.cfg.Place==Placement.Caret,StillHere,()=>hardBlocked=true,x.cancel.Token,
+       (h,id)=>{
+        try{BeginInvoke(()=>{
+         if(session!=x||x.started||x.stopped||x.target!=null||sessionLocked||sleeping||exiting||
+            GetForegroundWindow()!=x.window||TargetFocus()!=h)return;
+         x.BeginInput(h,id);
+        });}catch(InvalidOperationException){}
+       });
+   if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
+   x.focus=match.Handle;x.target=match.Editor;
+   if(x.target==null){Bridge.Issue=2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":"未找到可编辑的输入框，请确认光标位置。");return;}
+   if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
+   x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
+   x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
+   if(x.target.Fallback||Profiles.SensitiveHost(app))x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
+   x.Command=(action,previous)=>{
+    if(exiting||x.stopped||IsDisposed)return;
+    try{BeginInvoke(()=>ApplyVoiceAction(x,action,previous));}catch(InvalidOperationException){}
+   };
+   x.focusMs=x.clock.ElapsedMilliseconds;x.expectedOffset=x.target.Offset;
+   updating?.Cancel();x.started=true;recordingFlag.Set();Connection.BeginCapture();
+   x.CaptureReady=()=>{
+    try{BeginInvoke(()=>{
+     if(session!=x||!x.CanCue||x.startSound||!Same(x))return;
+     x.startSound=true;Cue.Play(true,x.cfg);
+    });}catch(InvalidOperationException){}
+   };
+   if(x.CanCue)x.CaptureReady(); // The device may have opened before the final focus check.
+   var run=x.Run(text=>{
+    if(exiting||IsDisposed)return;
+    var info=x.stamp;
+    try{BeginInvoke(()=>{if(x.Receive(session,text,info.id,info.done))Flush(x);});}catch(InvalidOperationException){}
+   });
+   tray.Text=title+" · 录音中 · Esc 停止";
+   if(x.cfg.Theme!=GlassTheme.Hidden){
+    status??=new Indicator{Dropped=RememberCapsule};
+    status.Start(x.window,x.cfg,x.meter,x.target.Bounds,Caret(x));
+   }
+   await run;
+   // Device shutdown (silence or duration limit) is also a hard boundary.
+   // Never wait for an IME, a selection or a delayed final transcript here.
+   if(session==x&&!x.stopped&&Interlocked.Exchange(ref x.notice,null) is {} note)Tip(note);
+  }catch(Exception ex){
+   if(session==x&&!x.stopped){
+    if(ex is LocalFailure||x.attemptedCloud&&!x.offline&&ex is not MicFailure)x.providerFailed=true;
+    Bridge.Issue=ex is MicFailure?4:5;
+    Interrupted(x);
+    status?.State(Phase.Error);
+    if(fragment.Peek(Environment.TickCount64)==null)Tip(ex switch {
+    MicFailure or ProviderFailure or LocalFailure or FormatException=>ex.Message,
+    OperationCanceledException or TimeoutException=>"连接等待超时，已停止录音。",
+    System.Security.Cryptography.CryptographicException=>"无法读取本机密钥，请在设置中重新填写。",
+    _=>"连接中断，已保留写入的内容。请检查网络后重试。"
+   });}
+  }finally{
+   if(session==x)Cancel();
+   await x.EndInput();
+   if(x.started&&!exiting){
+    if(x.offline&&x.providerFailed)Bridge.Issue=7;
+    else if(x.rejected.Count>0&&!x.providerFailed&&x.ready>0)Bridge.Issue=6;
+    foreach(var (vendor,streaming) in x.rejected)Metrics.Reject(vendor,streaming);
+    Metrics.Record(x.Report());
+    Connection.EndCapture();
+   }
+   x.Dispose();
+  }
+ }
+}

@@ -1,0 +1,32 @@
+VoxH 4.4.0 for Windows x64
+
+VoicePaste copyright (c) 2026 that-yolanda. MIT.
+https://github.com/that-yolanda/voicepaste/tree/de1c406e3cfccbe9a377eda3601cacc83a648134
+Start and end cues converted to WAV. Overlay geometry and bar proportions adapted
+to Windows layered windows. The 3.1 animation follows four audio envelopes.
+See VoicePaste-LICENSE.txt.
+
+X-ASR, Chinese and English streaming Zipformer, 480 ms, punctuation, INT8.
+https://github.com/Gilgamesh-J/X-ASR
+https://k2-fsa.github.io/sherpa/onnx/x-asr/index.html
+https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2
+Original archive SHA256 fa5f63d618e5a01526e275a358bb7772e403f84808a4769fba52cffd8160bf74
+Modified by Zhong Voice. The encoder, decoder and joiner ONNX graphs have been
+optimized for CPU using ONNX Runtime 1.28.0 with ORT_ENABLE_EXTENDED and stored as
+Offline/Balanced/encoder.onnx, decoder.onnx and joiner.onnx. tokens.txt is unchanged.
+Apache License 2.0. See X-ASR-LICENSE.txt.
+
+sherpa-onnx 2.0.4. Apache License 2.0. See sherpa-onnx-LICENSE.txt.
+https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4
+C# binding and Windows x64 native runtime from NuGet packages
+org.k2fsa.sherpa.onnx and org.k2fsa.sherpa.onnx.runtime.win-x64.
+
+Microsoft ONNX Runtime 1.28.2 for Windows x64. MIT.
+https://github.com/microsoft/onnxruntime/tree/v1.28.2
+See ONNX-Runtime-LICENSE.txt and ONNX-Runtime-ThirdPartyNotices.txt.
+
+Microsoft.Web.WebView2 SDK 1.0.4402.50 (settings only).
+See WebView2-LICENSE.txt and WebView2-NOTICE.txt.
+
+Velopack 1.2.161 (MIT). See Velopack-LICENSE.txt.
+https://github.com/velopack/velopack/tree/92d6a1c91716729d449034df5c50307dcce39493

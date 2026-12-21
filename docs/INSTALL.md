@@ -1,0 +1,63 @@
+# 安装与排查 · Install and troubleshoot
+
+[简体中文](../README.md) · [English](../README.en.md) · [Releases](https://github.com/zhong23e/VoxH/releases)
+
+| 文件 / Asset | 适用场景 / Best for | 启动 / Open |
+| --- | --- | --- |
+| `*-Setup.exe` | 常规安装，含模型 / Standard install with offline model | 运行安装向导 / Run Setup |
+| `*-win-x64.zip`（无 Lite） | 完整便携版 / Full portable | 完整解压，打开根目录 `VoxH.exe` / Extract all, open the top-level executable |
+| `*-Lite-win-x64.zip` | 仅云端，自备密钥 / Cloud only, bring a key | 解压后打开 `VoxH.exe` / Extract all and run |
+| `*-source.zip` | 开发 / Development | [构建 / Build](BUILD.md) |
+
+安装程序与两个 ZIP 均为 Windows x64。便携版仍将设置保存在当前 Windows 账户中。请勿同时运行多个版本。完整便携版请保留 `current` 目录及同级文件。尚无代码签名，遇到安全警告请核对来源和发布者，不要关闭系统安全保护。
+
+All three builds target Windows x64. Portable builds still save settings in your Windows user profile. Keep the complete directory tree, including `current` for full portable. Run one version at a time. Binaries are unsigned. Check provenance before opening them and keep Windows protections enabled.
+
+## 下载并校验 · Download and verify
+
+在可信的源码副本根目录打开 PowerShell，以下命令任选其一。脚本默认下载与该副本匹配的标签版本。安装到新的用户目录，不更改执行策略。`-Launch` 才会启动应用或交互式安装程序。没有指定 `-Launch` 时会显示本地文件路径。
+
+Run one command from a trusted project checkout. The script uses the release tag matching that checkout. It writes to a new per-user directory and prints the result. Only `-Launch` starts an app or interactive installer.
+
+```powershell
+.\tools\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
+.\tools\Install-VoxH.ps1 -Edition Lite
+.\tools\Install-VoxH.ps1 -Edition Setup -Launch
+.\tools\Install-VoxH.ps1 -Edition Portable -DownloadOnly
+```
+
+- 默认路径 / Default location　`%LOCALAPPDATA%\Programs\VoxH-Portable-<version>` or `VoxH-Lite-<version>`. Setup downloads to `VoxH-Downloads-<version>` and manages its own installation.
+- 自选目录 / Custom destination　`-Destination "D:\Apps\VoxH-test"`. Target must not exist. Installation and checksum staging stay on the same volume.
+- 离线安装 / Local assets　`-SourceDirectory "D:\Downloads\VoxH-release"`. Place the original release asset and its matching `*-SHA256SUMS.txt` in the same trusted folder.
+- 已存在快捷方式 / Existing shortcut　省略 `-DesktopShortcut` 即可保留原快捷方式。Omit this option to leave the shortcut intact.
+- 若脚本被本机策略禁用，请改用手动下载。If scripts are restricted, use the manual steps above.
+
+手动校验时，在下载目录运行下列命令，将输出与同一版本清单中同名文件的 64 位摘要完整比对。校验能发现下载损坏，不能代替发布者签名。
+For manual verification, compare all 64 hex digits against the exact filename in the release manifest. A checksum from the same source checks integrity, not publisher identity.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-4.4.0-win-x64.zip
+```
+
+## 首次试用 · First run
+
+1. [安装 .NET 8 Desktop x64](https://dotnet.microsoft.com/download/dotnet/8.0) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)（如缺失）。Install missing runtimes.
+2. 选「本地听写」或[配置云端](PROVIDERS.md)。Choose local or cloud. Lite requires a working provider.
+3. 允许 Windows 桌面程序使用麦克风。点击记事本正文后按 Win + H。Allow microphone access for desktop apps. Focus Notepad, then press Win + H. Press again to stop.
+4. 按需在「听写与快捷键」打开登录后静默启动。关闭设置端不影响引擎。Auto-start is optional. Close settings to keep using the tray engine.
+
+## 常见问题 · Troubleshooting
+
+| 现象 / Symptom | 操作 / Try |
+| --- | --- |
+| 下载 404 / Missing release | 检查标签是否已公开，未发布可[本机构建](BUILD.md)。Check the published tag or build locally. |
+| Win + H 无反应 / Shortcut inactive | 检查托盘图标，右键重新连接 Win + H。Look for the tray icon and reconnect the shortcut from its menu. |
+| 在某个软件无法输入 / One editor fails | 先在记事本测试，记录应用版本、输入框类型及是否以管理员身份运行。Try Notepad and note any privilege difference. Avoid enabling compatibility mode for sensitive apps. |
+| 没有最后几个字 / Last words missing | 停止会丢弃迟到结果。等文字出现再停止。Wait for the words to appear before stopping. |
+| 无声音或无输出 / No text | 检查 Windows 麦克风权限，在「设备与用量」看输入设备和诊断。Check the microphone and run diagnostics. Verify the provider region and quota for cloud use. |
+
+## 升级、卸载与恢复 · Upgrade, remove and restore
+
+便携版换目录前，在旧版中关闭登录启动并保存，然后退出设置和托盘引擎。解压至新目录，先试写再启用登录启动。未通过验证时退出新版并重新打开旧目录。安装版请通过 Windows 已安装的应用卸载。便携版退出后可移除程序文件夹和自己创建的快捷方式。不要将个人目录 `%LOCALAPPDATA%\ZhongVoice` 上传到仓库。
+
+Before moving a portable copy, disable sign-in startup in the previous version. Quit settings and the engine. Test a fresh folder before enabling startup again. Keep the previous folder for rollback. Use Windows Installed Apps for Setup, or remove the closed portable app and its shortcut. Treat the user data folder above as private. Quitting the tray engine releases Win + H.

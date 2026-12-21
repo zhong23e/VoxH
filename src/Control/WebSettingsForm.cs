@@ -1,0 +1,817 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+
+sealed partial class WebSettingsForm : Form {
+    const int DwmUseImmersiveDarkMode = 20, DwmCaptionColor = 35, DwmTextColor = 36;
+    bool guideVisible;
+    [DllImport("dwmapi.dll")]
+    static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    static readonly JsonSerializerOptions JsonOpts = new() {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
+    };
+
+    static string ThemeFile => Path.Combine(Local.Home, "ui-theme.txt");
+
+    readonly bool renderMode;
+    readonly Options initial;
+    readonly WebView2 web = new() { Dock = DockStyle.Fill };
+    readonly TaskCompletionSource<bool> webReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    TaskCompletionSource<bool> renderStepDone;
+    Indicator previewBar;
+    bool playing;
+    string uiTheme;
+
+    protected override bool ShowWithoutActivation => renderMode;
+
+    public WebSettingsForm(Icon icon, bool renderMode = false) {
+        this.renderMode = renderMode;
+        initial = renderMode ? new Options(Words: "科德克斯=Codex\r\n反重力=Antigravity") : Local.Current;
+        uiTheme = LoadUiTheme();
+        guideVisible = !renderMode && Local.FirstUse;
+
+        Icon = icon;
+        Text = "VoxH";
+        StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+        ApplyWindowChrome();
+
+        Controls.Add(web);
+        HandleCreated += (_, _) => ApplyWindowChrome();
+        Load += (_, _) => PositionWindowCentered();
+        DpiChanged += (_, e) => { if (!IsDisposed) BeginInvoke(() => { if (!IsDisposed) ApplyWindowScale(e.DeviceDpiNew, recenter: false); }); };
+        Shown += async (_, _) => await InitWebViewAsync();
+        Deactivate += (_, _) => { previewBar?.Hide(); playing = false; };
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        if (!renderMode) Metrics.Changed += OnMetricsChanged;
+    }
+
+    void PositionWindowCentered() {
+        var screen = Screen.FromPoint(Cursor.Position);
+        if (Screen.FromControl(this).DeviceName != screen.DeviceName) {
+            Location = screen.WorkingArea.Location;
+        }
+        ApplyWindowScale(DeviceDpi, recenter: true, targetScreen: screen);
+    }
+
+    void ApplyWindowScale(int dpi, bool recenter, Screen targetScreen = null) {
+        float scale = Math.Max(1f, dpi / 96f);
+        var area = (targetScreen ?? Screen.FromControl(this)).WorkingArea;
+        int w = Math.Min((int)Math.Round(900 * scale), Math.Max(780, area.Width - 48));
+        int h = Math.Min((int)Math.Round(640 * scale), Math.Max(540, area.Height - 64));
+        MinimumSize = new Size(
+            Math.Min((int)Math.Round(780 * scale), area.Width - 48),
+            Math.Min((int)Math.Round(540 * scale), area.Height - 64));
+        ClientSize = new Size(w, h);
+        if (recenter) {
+            int x = area.Left + Math.Max(0, (area.Width - Width) / 2);
+            int y = area.Top + Math.Max(0, (area.Height - Height) / 2);
+            Location = new Point(x, y);
+        }
+    }
+
+    static bool IsSystemAppsDark() {
+        if (SystemInformation.HighContrast) return SystemColors.Window.GetBrightness() < 0.5f;
+        try {
+            var val = Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1);
+            return val is int mode && mode == 0;
+        } catch {
+            return false;
+        }
+    }
+
+    static string LoadUiTheme() {
+        try {
+            if (File.Exists(ThemeFile)) {
+                string raw = File.ReadAllText(ThemeFile).Trim().ToLowerInvariant();
+                if (raw is "system" or "light" or "dark") return raw;
+            }
+        } catch { }
+        return "system";
+    }
+
+    static void SaveUiTheme(string mode) {
+        try {
+            if (mode is not ("system" or "light" or "dark")) return;
+            Local.Put(ThemeFile, Encoding.UTF8.GetBytes(mode));
+        } catch { }
+    }
+
+    bool ResolvedDark => uiTheme == "dark" || (uiTheme == "system" && IsSystemAppsDark());
+
+    void ApplyWindowChrome() {
+        bool dark = ResolvedDark;
+        Color canvas = dark ? Color.FromArgb(0x19, 0x19, 0x18) : guideVisible ? Color.FromArgb(0xF8, 0xF7, 0xF3) : Color.FromArgb(0xED, 0xEC, 0xE8);
+        BackColor = canvas;
+        try { web.DefaultBackgroundColor = canvas; } catch { }
+        if (IsHandleCreated) {
+            int flag = dark ? 1 : 0;
+            try {
+                DwmSetWindowAttribute(Handle, DwmUseImmersiveDarkMode, ref flag, sizeof(int));
+                if (OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)) {
+                    int caption = SystemInformation.HighContrast ? -1 : ColorTranslator.ToWin32(canvas);
+                    int ink = SystemInformation.HighContrast ? -1 : dark ? 0xEBEFEF : 0x1F2121;
+                    DwmSetWindowAttribute(Handle, DwmCaptionColor, ref caption, sizeof(int));
+                    DwmSetWindowAttribute(Handle, DwmTextColor, ref ink, sizeof(int));
+                }
+            } catch (DllNotFoundException) { }
+        }
+    }
+
+    void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) {
+        if (IsDisposed || !IsHandleCreated) return;
+        try {
+            BeginInvoke(() => {
+                if (IsDisposed) return;
+                ApplyWindowChrome();
+                Post(new { type = "systemTheme", dark = IsSystemAppsDark() });
+            });
+        } catch { }
+    }
+
+    void OnMetricsChanged() {
+        if (IsDisposed || !IsHandleCreated) return;
+        try {
+            BeginInvoke(() => {
+                if (!IsDisposed) Post(new { type = "metrics", metrics = BuildMetricsPayload() });
+            });
+        } catch { }
+    }
+
+    async Task InitWebViewAsync() {
+        try {
+            string userData = renderMode
+                ? Path.Combine(Path.GetTempPath(), "VoxH-Render-WV2")
+                : Path.Combine(Local.Home, "SettingsWebView2");
+            Directory.CreateDirectory(userData);
+
+            var env = await CoreWebView2Environment.CreateAsync(null, userData);
+            await web.EnsureCoreWebView2Async(env);
+
+            var s = web.CoreWebView2.Settings;
+            s.AreDevToolsEnabled = false;
+            s.IsStatusBarEnabled = false;
+            s.IsZoomControlEnabled = false;
+            s.AreBrowserAcceleratorKeysEnabled = false;
+            s.AreDefaultContextMenusEnabled = true;
+
+            s.IsPasswordAutosaveEnabled = false;
+            s.IsGeneralAutofillEnabled = false;
+            bool loadingEmbeddedPage = true;
+            web.CoreWebView2.NavigationStarting += (_, e) => {
+                e.Cancel = !loadingEmbeddedPage || !(e.Uri == "about:blank" || e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase));
+                loadingEmbeddedPage = false;
+            };
+            web.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
+            web.CoreWebView2.WebMessageReceived += OnWebMessage;
+
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH.ui.html")
+                ?? throw new InvalidOperationException("Missing embedded UI resource.");
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            string Asset(string name){
+                using var a=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH."+name),Encoding.UTF8);
+                return a.ReadToEnd();
+            }
+            web.NavigateToString(reader.ReadToEnd().Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js")));
+
+            if (renderMode) {
+                await RunRenderCaptureAsync();
+            }
+        } catch (Exception ex) {
+            if (renderMode) {
+                Environment.ExitCode=17;
+                File.WriteAllText("ui-state.txt","FAIL "+ex.GetType().Name);
+            }
+            if (!renderMode) {
+                MessageBox.Show(this,
+                    "无法初始化 WebView2 设置界面，请确认系统已安装 Microsoft Edge WebView2 运行时。\n\n" + ex.Message,
+                    "VoxH", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            Close();
+        }
+    }
+
+    void Post(object payload) {
+        if (IsDisposed || web.CoreWebView2 == null) return;
+        try {
+            web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload, JsonOpts));
+        } catch { }
+    }
+
+    void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
+
+        if (e.Source != "about:blank") return;
+        JsonNode root;
+        try { root = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
+        string type = (string)root?["type"];
+        if (string.IsNullOrEmpty(type)) return;
+
+        switch (type) {
+            case "ready":
+                SendInitialState();
+                break;
+            case "rendered":
+                webReady.TrySetResult(true);
+                renderStepDone?.TrySetResult(true);
+                break;
+            case "guideVisibility":
+                guideVisible = (bool?)root["visible"] == true;
+                ApplyWindowChrome();
+                break;
+            case "setUiTheme":
+                string mode = (string)root["mode"] ?? "system";
+                if (mode is "system" or "light" or "dark") {
+                    uiTheme = mode;
+                    if (!renderMode) SaveUiTheme(mode);
+                    ApplyWindowChrome();
+                }
+                break;
+            case "tryPhrase":
+                try{
+                    var cfg=ParseOptions(root["options"],false);
+                    var word=(string)root["word"]??"";
+                    string expansion=new PhraseBook(cfg).Match(word,true);
+                    Post(new{type="phraseResult",text=expansion??"未匹配，请单独输入完整口令。"});
+                }catch(FormatException ex){Post(new{type="phraseResult",text=ex.Message});}
+                break;
+            case "tryRule":
+                HandleTryRule(root);
+                break;
+            case "diagnostics":InspectDevice((bool?)root["export"]==true);break;
+            case "testService":TestService(root);break;
+            case "testMic":RunMicrophone();break;
+            case "keyHelp":
+                if(renderMode)break;
+                string url=(int?)root["vendor"] switch{
+                    0=>"https://platform.qianwenai.com/home/api-keys",
+                    1=>"https://docs.volcengine.com/docs/doubao-voice/bidirectional-streaming-automatic-speech-recognition-websocket?lang=zh",
+                    2=>"https://console.deepgram.com/",
+                    _=>null
+                };
+                if(url!=null)try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});}
+                catch{MessageBox.Show(this,"无法启动系统浏览器，请查看使用指南。","VoxH");}
+                break;
+            case "stopMic":measuring?.Cancel();break;
+            case "inspect-field":CheckField();break;
+            case "practice":if(!renderMode)Bridge.Signal("Practice");break;
+            case "wordFile":
+                if(!renderMode) WordFile((string)root["action"],(string)root["words"]??"");
+                break;
+            case "addRule":
+                HandleAddRule(root);
+                break;
+            case "preview":
+                _ = HandlePreviewAsync(ParseOptions(root["options"], false));
+                break;
+            case "clearStats":
+                if (!renderMode) {
+                    if (!Bridge.Signal(Bridge.Clear)) Metrics.Clear();
+                    Post(new { type = "metrics", metrics = BuildMetricsPayload() });
+                }
+                break;
+            case "save":
+                HandleSave(root);
+                break;
+            case "cancel":
+                Close();
+                break;
+        }
+    }
+
+    void SendInitialState() {
+        string version = Assembly.GetExecutingAssembly().GetName().Version is { } v
+            ? $"{v.Major}.{v.Minor}.{v.Build}"
+            : "4.4.0";
+        int initialTab = !Local.Configured && !renderMode && initial.Mode == RecognitionMode.Cloud ? 1 : 0;
+        Post(new {
+            type = "init",
+            version,
+            initialTab,
+            preview = renderMode,
+            firstUse = !renderMode && Local.FirstUse,
+            commandDefaults=VoiceActions.Defaults,
+            onlineFeed = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().Any(a=>a.Key=="UpdateFeed"&&!string.IsNullOrEmpty(a.Value)),
+            managed = renderMode || File.Exists(Path.Combine(AppContext.BaseDirectory,"sq.version")) && File.Exists(Path.Combine(AppContext.BaseDirectory,"..","Update.exe")),
+            uiTheme,
+            systemDark = IsSystemAppsDark(),
+            startup = Startup.Enabled,
+            configured = renderMode || Local.Configured,
+            keyStatus = renderMode ? new[]{true,false,false,false} : Enum.GetValues<CloudVendor>().Select(Local.HasKey).ToArray(),
+            localAvailable = Local.Available(),
+            license = Local.License(),
+            options = ToOptionsDto(initial),
+            metrics = BuildMetricsPayload()
+        });
+    }
+
+    static object ToOptionsDto(Options o) => new {
+        accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
+        appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
+        chime = o.Chime,
+        periods = o.Periods,
+        polish = o.Polish,
+        theme = (int)o.Theme,
+        place = (int)o.Place,
+        offsetX = o.OffsetX,
+        offsetY = o.OffsetY,
+        volume = o.Volume,
+        softCue = o.SoftCue,
+        motion = o.Motion,
+        compact = o.Compact,
+        commas = o.Commas,
+        questions = o.Questions,
+        exclamations = o.Exclamations,
+        units = o.Units,
+        symbols = o.Symbols,
+        builtIn = o.BuiltIn,
+        words = o.Words ?? "",
+        sendWords = o.SendWords,
+        saveStats = o.SaveStats,
+        micMode = (int)o.MicMode,
+        silence = o.Silence,
+        stable = o.Stable,
+        dialect = o.Dialect,
+        fast = o.Fast,
+        warmIdle = o.Fast && o.WarmIdle,
+        mode = (int)o.Mode,
+        failoverMs = o.FailoverMs,
+        quietSeconds = o.QuietSeconds,
+        denoise = o.Denoise,
+        smartApps = o.SmartApps,
+        learn = o.Learn,
+        gameMode = o.GameMode,
+        retryMic = o.RetryMic,
+        undo = o.Undo,
+        recovery = o.Recovery,
+        rescue = o.Rescue,
+        spacing = o.Spacing,
+        streaming = o.Streaming,
+        customUrl=o.CustomUrl, customModel=o.CustomModel, customProtocol=o.CustomProtocol, autoUpdate=o.AutoUpdate,
+        provider = (int)o.Provider,
+        universalInput = o.UniversalInput
+    };
+
+    Options ParseOptions(JsonNode node, bool positionEdited) {
+        bool B(string k, bool d) => node?[k]?.GetValue<bool>() ?? d;
+        int I(string k, int d) => node?[k]?.GetValue<int>() ?? d;
+        string S(string k, string d) => node?[k]?.GetValue<string>() ?? d;
+        var o = initial;
+        bool fast = B("fast", o.Fast);
+        bool warm = fast && B("warmIdle", o.WarmIdle);
+        return new Options(
+            Accounts:node?["accounts"]?.Deserialize<VoiceAccount[]>(JsonOpts)??o.Accounts,AccountId:S("accountId",o.AccountId),
+            CloudFallback:B("cloudFallback",o.CloudFallback),Backups:node?["backups"]?.Deserialize<string[]>(JsonOpts)??o.Backups,
+            AppRules:node?["appRules"]?.Deserialize<AppRule[]>(JsonOpts)??o.AppRules,
+            VoiceCommands:B("voiceCommands",o.VoiceCommands),CommandMap:S("commandMap",o.CommandMap),Guided:true,
+            QuickPhrases:B("quickPhrases",o.QuickPhrases),PhraseMap:S("phraseMap",o.PhraseMap),
+            Chime: B("chime", o.Chime),
+            Periods: B("periods", o.Periods),
+            Polish: B("polish", o.Polish),
+            Theme: (GlassTheme)I("theme", (int)o.Theme),
+            Place: (Placement)I("place", (int)o.Place),
+            OffsetX: I("offsetX", o.OffsetX),
+            OffsetY: I("offsetY", o.OffsetY),
+            Volume: I("volume", o.Volume),
+            SoftCue: B("softCue", o.SoftCue),
+            Motion: B("motion", o.Motion),
+            Compact: B("compact", o.Compact),
+            Commas: B("commas", o.Commas),
+            Questions: B("questions", o.Questions),
+            Exclamations: B("exclamations", o.Exclamations),
+            Units: B("units", o.Units),
+            Symbols: B("symbols", o.Symbols),
+            BuiltIn: B("builtIn", o.BuiltIn),
+            Words: S("words", o.Words),
+            SendWords: B("sendWords", o.SendWords),
+            SaveStats: B("saveStats", o.SaveStats),
+            MicMode: (CaptureMode)I("micMode", (int)o.MicMode),
+            Silence: I("silence", o.Silence),
+            Stable: B("stable", o.Stable),
+            Dialect: B("dialect", o.Dialect),
+            Fast: fast,
+            WarmIdle: warm,
+            Mode: (RecognitionMode)I("mode", (int)o.Mode),
+            FailoverMs: I("failoverMs", o.FailoverMs),
+            QuietSeconds: I("quietSeconds", o.QuietSeconds),
+            Denoise: B("denoise", o.Denoise),
+            SmartApps: B("smartApps", o.SmartApps),
+            Learn: B("learn", o.Learn),
+            GameMode: B("gameMode", o.GameMode),
+            RetryMic: B("retryMic", o.RetryMic),
+            Undo: B("undo", o.Undo),
+            Recovery: B("recovery", o.Recovery),
+            Rescue: B("rescue", o.Rescue),
+            Spacing: B("spacing", o.Spacing),
+            Streaming: B("streaming", o.Streaming),
+            CustomUrl:S("customUrl",o.CustomUrl).Trim(), CustomModel:S("customModel",o.CustomModel).Trim(),
+            CustomProtocol:I("customProtocol",o.CustomProtocol), AutoUpdate:B("autoUpdate",o.AutoUpdate),
+            Provider: (CloudVendor)I("provider", (int)o.Provider),
+            UniversalInput: B("universalInput", o.UniversalInput)
+        ) { Pin = positionEdited ? null : initial.Pin }.Normalize();
+    }
+
+    object BuildMetricsPayload() {
+        var totals = Metrics.All;
+        var last = renderMode
+            ? new Sample(31,84,290,427,640,661,173,3160,12,null,true,Swaps:1)
+            : Metrics.Last;
+        var speed = Metrics.Speed;
+
+        int durationSec = (int)Math.Min(totals.AudioMs / 1000, int.MaxValue);
+        string durText = durationSec < 60 ? $"{durationSec} 秒" : $"{durationSec / 60} 分 {durationSec % 60} 秒";
+        string priceText = totals.Billed == 0 ? "—" : $"¥{totals.Price:0.00000}";
+
+        string[] labels = {
+            "输入框就绪",
+            "麦克风就绪",
+            last?.Offline == true ? "本地就绪" : last?.Reused == true ? "复用连接" : last?.Retried == true ? "重连成功" : "连接成功",
+            "云端就绪",
+            "首个结果",
+            "首次上屏"
+        };
+        long[] vals = {
+            last?.Focus ?? 0,
+            last?.Mic ?? 0,
+            last?.Offline == true ? last.LocalReady : last?.Connected ?? 0,
+            last?.Ready ?? 0,
+            last?.Heard ?? 0,
+            last?.Written ?? 0
+        };
+        long max = Math.Max(vals.Max(), 1);
+        var bars = new object[vals.Length];
+        for (int i = 0; i < vals.Length; i++) {
+            double pct = vals[i] > 0 ? Math.Max(2.0, vals[i] * 100.0 / max) : 0;
+            bars[i] = new { label = labels[i], pct = Math.Round(pct, 1), text = Sample.Ms(vals[i]) };
+        }
+
+        string lastFoot = last==null ? "完成一次听写后，这里会显示各阶段耗时。" :
+            $"{last.RouteNote} · 开口到首字 {Sample.Ms(last.FromSpeech)}";
+        string totalsFoot = $"仅云端 {totals.Sessions - totals.Offline - totals.Switched} · 仅本地 {totals.Offline} · 断线接续 {totals.Switched} · 千问回执 {totals.Billed}/{totals.Sessions - totals.Offline - totals.OtherCloud} · 输入/输出 {totals.TokensIn:N0}/{totals.TokensOut:N0}";
+        string billingNote = Metrics.StorageError
+            ? "统计文件写入失败，请检查本地权限"
+            : "只估算千问回执费用。其他服务用量请查看对应平台账单。";
+
+        return new {
+            routes = Metrics.Comparison.Select((row,i)=>new {
+                label=Routes.Names[i], count=row.Count, median=Sample.Ms(row.Median), p90=Sample.Ms(row.P90),
+                latest=Sample.Ms(row.LastSuccess),health=row.Count==0?"—":row.Streak>0?$"连续 {row.Streak} 次失败":"成功",
+                spread=row.Count-row.Failed>=2?$"{row.Spread:N0} ms":"—",
+                failure=row.Count>0?$"{row.Failed}/{row.Count} · {100.0*row.Failed/row.Count:0.#}%":"—"
+            }).ToArray(),
+            sessions = $"{totals.Sessions:N0}",
+            characters = $"{totals.Characters:N0}",
+            duration = durText,
+            price = priceText,
+            lastTitle = last == null ? "最近一次听写" : "最近一次 · " + last.Route,
+            speedSummary = $"开口到首字 中位 {Sample.Ms(speed.Median)} · P90 {Sample.Ms(speed.P90)}",
+            bars,
+            lastFoot,
+            timings=last?.TimingNote??"",
+            totalsFoot,
+            billingNote,
+            detail = new {
+                count = speed.Count,
+                median = Sample.Ms(speed.Median),
+                p90 = Sample.Ms(speed.P90),
+                worst = Sample.Ms(speed.Worst),
+                second = Sample.Ms(speed.Second),
+                third = Sample.Ms(speed.Third),
+                cold = Sample.Ms(speed.Cold),
+                coldP90 = Sample.Ms(speed.ColdP90),
+                reused = Sample.Ms(speed.Reused),
+                reusedP90 = Sample.Ms(speed.ReusedP90),
+                silent = speed.Silent,
+                missing = speed.Missing,
+                blocked = speed.Blocked,
+                lastSpeech = Sample.Ms(last?.Speech ?? 0),
+                lastCorrections = last?.Corrections ?? 0
+            }
+        };
+    }
+
+    void HandleTryRule(JsonNode root) {
+        try {
+            var cfg = ParseOptions(root["options"], false);
+            string app = (string)root["trialApp"] ?? "";
+            bool search = app == "msedge:search";
+            if(search)app="msedge";
+            if(app.Length>0)cfg=Lexicon.ForApp(cfg,app,search);
+            var lex = new Lexicon(cfg);
+            string trial = (string)root["trialText"] ?? "";
+            string summary = $"自定义 {lex.PersonalCount} 条" + (cfg.SendWords && cfg.Provider == CloudVendor.Qwen && cfg.Mode != RecognitionMode.Offline ? $" · 云端热词 {lex.Vocabulary.Count} 条" : " · 仅本机处理");
+            string text = Profiles.Blocked(cfg,app) ? "此应用已禁止听写" : trial.Length == 0 ? summary : new StreamText(cfg, lex).Format(trial, true);
+            Post(new { type = "tryRuleResult", text, summary, isError = false });
+        } catch (FormatException ex) {
+            Post(new { type = "tryRuleResult", text = ex.Message, isError = true });
+        }
+    }
+
+    void HandleAddRule(JsonNode root) {
+        string left = ((string)root["left"] ?? "").Trim();
+        string right = ((string)root["right"] ?? "").Trim();
+        if (left == "" && right == "") return;
+
+        var cfg = ParseOptions(root["options"], false);
+        string line = left == "" ? right : right == "" ? left : left + "=" + right;
+        string nextWords = (cfg.Words ?? "").TrimEnd();
+        if (nextWords != "") nextWords += Environment.NewLine;
+        nextWords += line;
+
+        try {
+            _ = new Lexicon(cfg with { Words = nextWords });
+            Post(new { type = "addRuleResult", ok = true, words = nextWords });
+        } catch (FormatException ex) {
+            Post(new { type = "addRuleResult", ok = false, error = ex.Message });
+        }
+    }
+
+    void WordFile(string action,string words){
+        try {
+            if(action=="import"){
+                using var open=new System.Windows.Forms.OpenFileDialog { Filter="UTF-8 文本|*.txt",Title="合并个人词典",RestoreDirectory=true };
+                if(open.ShowDialog(this)!=DialogResult.OK)return;
+                if(new FileInfo(open.FileName).Length>256*1024)throw new FormatException("请选择小于 256 KB 的词典。");
+                var result=Lexicon.Merge(words,File.ReadAllText(open.FileName,new UTF8Encoding(false,true)));
+                Post(new{type="wordResult",words=result.text, note=$"新增 {result.added} 条，跳过 {result.skipped} 条重复原词。保存后生效。"});
+            } else if(action=="export"){
+                _=new Lexicon(new(Words:words));
+                using var save=new System.Windows.Forms.SaveFileDialog { Filter="UTF-8 文本|*.txt",FileName="VoxH-词典.txt",RestoreDirectory=true };
+                if(save.ShowDialog(this)!=DialogResult.OK)return;
+                File.WriteAllText(save.FileName,words,new UTF8Encoding(false));
+                Post(new{type="wordResult",note="已导出个人词典。"});
+            }
+        }catch(Exception ex){Post(new {type="saveError",message=ex is FormatException?ex.Message:"词典文件读写失败，请检查文件权限和 UTF-8 编码。"});}
+    }
+
+    async Task HandlePreviewAsync(Options cfg) {
+        if (playing) return;
+        playing = true;
+        Post(new { type = "previewState", playing = true });
+        using var view = new Indicator();
+        previewBar = view;
+        var meter = new Meter();
+        try {
+            Cue.Play(true, cfg);
+            int anchorW = Math.Max(260, ClientSize.Width - 260);
+            var anchor = new Rectangle(PointToScreen(new Point(220, Math.Max(120, ClientSize.Height - 136))), new Size(anchorW, 45));
+            view.Start(Handle, cfg, meter, anchor);
+            for (int i = 0; i < 34 && !IsDisposed && playing; i++) {
+                meter.Level = (float)(0.58 + 0.42 * Math.Sin(i * 0.67));
+                if (i == 5) view.State(Phase.Listening);
+                if (i == 15) view.State(Phase.Offline);
+                if (i == 22) view.State(Phase.Editing);
+                if (i == 28) { view.State(Phase.Finishing); Cue.Play(false, cfg); }
+                await Task.Delay(78);
+            }
+        } finally {
+            playing = false;
+            previewBar = null;
+            if (!IsDisposed) Post(new { type = "previewState", playing = false });
+        }
+    }
+
+    void HandleSave(JsonNode root) {
+        if (renderMode) return;
+        try {
+            bool positionEdited = root["positionEdited"]?.GetValue<bool>() ?? false;
+            bool startup = root["startup"]?.GetValue<bool>() ?? Startup.Enabled;
+
+            string pendingLeft = ((string)root["pendingLeft"] ?? "").Trim();
+            string pendingRight = ((string)root["pendingRight"] ?? "").Trim();
+
+            var next = ParseOptions(root["options"], positionEdited);
+            if (pendingLeft != "" || pendingRight != "") {
+                string line = pendingLeft == "" ? pendingRight : pendingRight == "" ? pendingLeft : pendingLeft + "=" + pendingRight;
+                string merged = (next.Words ?? "").TrimEnd();
+                if (merged != "") merged += Environment.NewLine;
+                merged += line;
+                next = next with { Words = merged };
+            }
+
+            _ = new Lexicon(next);
+
+            Profiles.CheckRules(next);
+            try{
+                if(next.VoiceCommands)_=new VoiceActions(next.CommandMap);
+                if(next.QuickPhrases)_=new PhraseBook(next);
+            }catch(FormatException ex){
+                bool phrase=ex.Message.Contains("快捷短语");
+                Post(new {type="saveError",tab=phrase?4:2,field=phrase?"phrases-map":"commands-map",message=ex.Message});
+                return;
+            }
+            var extra=Profiles.Changes(initial,next,root["accountKeys"]?.Deserialize<Dictionary<string,string>>()??new());
+            var edits = new Dictionary<CloudVendor,string>();
+            if (root["keys"] is not JsonArray changes || changes.Count != Enum.GetValues<CloudVendor>().Length)
+                throw new InvalidDataException();
+            foreach (CloudVendor vendor in Enum.GetValues<CloudVendor>()) {
+                var value = changes[(int)vendor];
+                if (value == null) continue;
+                if (value is JsonObject obj && (bool?)obj["remove"] == true) { edits[vendor] = null; continue; }
+                string key = ((string)value ?? "").Trim();
+                if (!Local.ValidKey(key)) {
+                    Post(new { type = "saveError", tab = 1, message = vendor.Label() + " 的 API Key 格式无效，请检查长度和空格。" });
+                    return;
+                }
+                edits[vendor] = key;
+            }
+            const CloudVendor custom=CloudVendor.Custom;
+            bool changed=initial.Binding()!=next.Binding();
+            if ((next.Provider==custom && string.IsNullOrEmpty(next.AccountId) || changed && (next.CustomUrl!="" || next.CustomModel!="") ||
+                 edits.GetValueOrDefault(custom)!=null) && !next.ValidEndpoint()) {
+                Post(new { type="saveError",tab=1, message="自定义服务需要完整的 wss:// 地址（不含参数、密码或片段）和有效的模型名或资源 ID。" });
+                return;
+            }
+            if (changed && Local.HasKey(custom) && !edits.ContainsKey(custom)) {
+                Post(new { type="saveError",tab=1,message="自定义地址、模型或鉴权方式已变更。请重新输入自定义密钥，或移除旧密钥。" });
+                return;
+            }
+            bool Available(Options o)=>!string.IsNullOrEmpty(o.AccountId)||(edits.TryGetValue(o.Provider,out var draft)?draft!=null:Local.HasKey(o.Provider));
+            bool enabled=Available(Profiles.Primary(next));
+            if(next.CloudFallback&&next.Mode==RecognitionMode.Auto){
+                var order=Profiles.Chain(next).ToArray();
+                if(order.Length<2||order.Any(x=>!Available(x)))throw new ArgumentException("请为主账号和至少一个不同的备用账号配置密钥，或关闭备用云端。");
+            }
+            if (next.Mode == RecognitionMode.Offline && !Local.Available()) {
+                Post(new { type = "saveError", tab = 1, message = "当前缺少离线模型，无法开启仅本地模式。" });
+                return;
+            }
+            if (!enabled && next.Mode != RecognitionMode.Offline &&
+                (next.Mode == RecognitionMode.Cloud || !Local.Available() ||
+                (next.Provider != initial.Provider && !edits.ContainsKey(next.Provider)))) {
+                Post(new { type = "saveError", tab = 1, field = "inp-apikey",
+                    message = "请填写" + next.Provider.Label() + "的 API Key，或选择已配置的服务。" });
+                return;
+            }
+            if (startup != Startup.Enabled) Startup.Set(startup);
+            Local.SaveKeys(Local.Home, edits, () => Local.Save(next),next.Binding(),extra);
+            if (positionEdited && File.Exists(CapsulePosition.FileName)) {
+                File.Delete(CapsulePosition.FileName);
+            }
+            if (!Bridge.Signal(Bridge.Reload)) {
+                if (next.SaveStats != initial.SaveStats) Metrics.Persist(next.SaveStats);
+                Bridge.Launch(Bridge.EnginePath, "/quiet");
+            }
+            if((bool?)root["practice"]==true)Bridge.Signal("Practice");
+            Close();
+        } catch (ArgumentException ex) {
+            Post(new{type="saveError",tab=1,message=ex.Message});
+        } catch (FormatException ex) {
+            Post(new { type = "saveError", tab = 4, field = "inp-words", message = ex.Message });
+        } catch {
+            Post(new { type = "saveError", message = "保存失败，请检查密钥、启动快捷方式和本地写入权限。" });
+        }
+    }
+
+    async Task RunRenderCaptureAsync() {
+        await webReady.Task.WaitAsync(TimeSpan.FromSeconds(12));
+
+        async Task Capture(string file, string theme, int tab, string modal = null) {
+            renderStepDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            uiTheme=theme;
+            ApplyWindowChrome();
+            Post(new { type = "renderStep", theme, tab, modal });
+            await renderStepDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(modal?.StartsWith("guide")==true?560:180);
+            if(modal?.StartsWith("guide")==true){
+                var expected = ResolvedDark ? Color.FromArgb(25,25,24) : Color.FromArgb(248,247,243);
+                var surface = await web.CoreWebView2.ExecuteScriptAsync("getComputedStyle(document.getElementById('guide')).backgroundColor");
+                if(!guideVisible || BackColor!=expected || surface!=$"\"rgb({expected.R}, {expected.G}, {expected.B})\"")
+                    throw new InvalidDataException($"Theme mismatch {theme} {surface} {BackColor}");
+                if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)&&!SystemInformation.HighContrast &&
+                    DwmGetWindowAttribute(Handle,DwmCaptionColor,out int value,sizeof(int))==0 &&
+                    value!=ColorTranslator.ToWin32(expected))throw new InvalidDataException($"Caption mismatch {theme} {value}");
+            }
+            using var fs = File.Create(file);
+            await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
+        }
+
+        for (int i = 0; i < 6; i++) {
+            await Capture($"Settings-Light-{i}.png", "light", i);
+        }
+        for (int i = 0; i < 6; i++) {
+            await Capture($"Settings-Dark-{i}.png", "dark", i);
+        }
+        await Capture("Settings-Modal-Speed.png", "dark", 5, "speed");
+        await Capture("Settings-Modal-About.png", "light", 0, "about");
+
+        await Capture("Settings-Providers.png", "dark", 1);
+        var passed = await web.CoreWebView2.ExecuteScriptAsync("""
+            (() => {
+              const el = id => document.getElementById(id), key = el("inp-apikey");
+              const pick = i => document.querySelector('[data-seg="provider"] [data-val="'+i+'"]').click();
+              const put = s => { key.value=s; key.dispatchEvent(new Event("input",{bubbles:true})); };
+              pick(1); put("fixture-doubao"); el("btn-toggle-key").click();
+              pick(2); if (key.value || key.type !== "password") return false;
+              put("fixture-deepgram"); pick(0);
+              if (key.value || el("model-row").style.display === "none") return false;
+              pick(1);
+              const ok = key.value === "fixture-doubao" && el("row-fast").style.display === "none";
+              put(""); return ok;
+            })()
+            """);
+        if (passed != "true") throw new InvalidDataException("Provider draft isolation");
+        await Capture("Settings-Doubao.png", "dark", 1);
+        var custom = await web.CoreWebView2.ExecuteScriptAsync("""
+          (() => {
+             const el=id=>document.getElementById(id), pick=(name,i)=>document.querySelector('[data-seg="'+name+'"] [data-val="'+i+'"]').click();
+             pick("provider",3);
+             const input=el("inp-apikey");
+             if(input.value || el("custom-row").style.display==="none")return false;
+             input.value="test-no-secret";input.dispatchEvent(new Event("input"));
+             pick("customProtocol",1);
+             if(input.value||el("route-rows").rows.length!==6)return false;
+             pick("customProtocol",0); return true;
+          })()
+          """);
+        if(custom!="true")throw new InvalidOperationException("custom route preview");
+        await Capture("Settings-Custom.png","dark",1,"custom");
+        await Capture("Settings-Routes.png","dark",5,"routes");
+        await Capture("Settings-Timing.png","dark",5,"timing");
+        if(await Frame("document.getElementById('lat-timings').textContent.includes('467 ms') && document.getElementById('lat-foot').textContent.includes('备用账号')")!="true")
+            throw new InvalidDataException("Timing breakdown");
+        await Capture("Accounts.png","light",1);
+        var extras=await web.CoreWebView2.ExecuteScriptAsync("""
+        (() => {
+          const el=id=>document.getElementById(id), accept=()=>document.querySelector('#modal-foot .btn-primary').click();
+          el("new-account").click();
+          el("a-name").value="Example";
+          el("a-vendor").value="0";el("a-vendor").dispatchEvent(new Event("input"));
+          el("a-key").value="sample-only";accept();
+          if(el("active-account").value.length!==32)return "new account";
+          el("backup-enable").click();
+          const backup=el("backup-add");
+          if(!backup)return "backup toggle";
+          backup.value="0";backup.dispatchEvent(new Event("change"));
+          if(!el("del0"))return "backup selection";
+          el("new-scope").click();el("scope-name").value="Demo.exe";el("scope-mode").value="strict";
+          el("scope-words").value="example=Example";accept();
+          if(!el("scope-list").textContent.includes("Demo"))return "scope";
+          el("commands-enable").click(); return !el("commands-body").hidden;
+        })()
+        """);
+        if(extras!="true")throw new InvalidDataException("Profile form: "+extras);
+        await Capture("Settings-Trial.png","dark",4,"trial");
+        if(await Frame("document.getElementById('trial-output').textContent==='TypeScript 和 WebSocket'")!="true")
+            throw new InvalidDataException("Development dictionary preview");
+        await Frame("document.getElementById('inp-trial').value='example';document.getElementById('trial-profile').value='Demo';document.getElementById('trial-profile').dispatchEvent(new Event('change'));true");
+        for(int attempt=0;attempt<25;attempt++){
+            if(await Frame("document.getElementById('trial-output').textContent==='Example'")=="true")break;
+            if(attempt==24)throw new InvalidDataException("Scoped dictionary preview");
+            await Task.Delay(40);
+        }
+        await Capture("Settings-Phrases.png","light",4,"phrases");
+        if(await Frame("document.getElementById('phrase-result').textContent==='检查相关功能，修复问题后运行测试'")!="true")
+            throw new InvalidDataException("Phrase preview");
+        await Capture("Welcome-1.png","light",0,"guide1");
+        if(!Local.Available()){
+            if(await Frame("document.querySelector('[data-pick=local]').disabled && document.querySelector('[data-pick=local]').getAttribute('aria-pressed')==='false' && document.querySelector('[data-seg=mode] [data-val=\"1\"]').disabled")!="true")
+                throw new InvalidDataException("Lite local mode enabled");
+        }
+        async Task<string> Frame(string script)=>await web.CoreWebView2.ExecuteScriptAsync(script);
+        var motion=await Frame("!document.getElementById('field-pause').hidden");
+        if(motion=="true"){
+            await Frame("window.sample= document.querySelector('#guide canvas').toDataURL(); true");
+            await Task.Delay(700);
+            if(await Frame("window.sample!==document.querySelector('#guide canvas').toDataURL()")!="true")
+                throw new InvalidDataException("Static background");
+            await Frame("document.getElementById('field-pause').click();window.sample=document.querySelector('#guide canvas').toDataURL();true");
+            await Task.Delay(240);
+            if(await Frame("window.sample===document.querySelector('#guide canvas').toDataURL()")!="true")
+                throw new InvalidDataException("Pause");
+            await Frame("delete window.sample;document.getElementById('field-pause').click();true");
+        }
+        await Capture("Welcome-2.png","light",0,"guide2");
+        await Capture("Welcome-3.png","light",0,"guide3");
+        for(int i=1;i<=3;i++)await Capture($"Welcome-Dark-{i}.png","dark",0,"guide"+i);
+        await Capture("Welcome-System.png","system",0,"guide1");
+        await Frame("document.querySelector('[data-pick=cloud]').click()");
+        await Capture("Welcome-Cloud.png","dark",0,"guide3");
+        if(await Frame("document.getElementById('guide-skip').click();!document.querySelector('#guide canvas')")!="true")
+            throw new InvalidDataException("Animation cleanup");
+        File.WriteAllText("ui-state.txt","PASS settings render, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        Close();
+    }
+
+    protected override void Dispose(bool disposing) {
+        if (disposing) {
+            closed.Cancel();
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            Metrics.Changed -= OnMetricsChanged;
+            playing = false;
+            previewBar?.Hide();
+            web.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

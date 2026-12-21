@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <TargetFramework>net8.0-windows</TargetFramework>
+  <OutputType>Exe</OutputType>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  <PlatformTarget>x64</PlatformTarget>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <SelfContained>false</SelfContained>
+  <PublishSingleFile>true</PublishSingleFile>
+  <DebugType>none</DebugType>
+  <Version>4.4.0</Version>
+  <AssemblyTitle>VoxH 离线识别</AssemblyTitle>
+  <ApplicationIcon>..\VoxH.ico</ApplicationIcon>
+  <Product>VoxH</Product>
+  <Company>Zhong</Company>
+ </PropertyGroup>
+ <ItemGroup>
+  <Content Include="cpu.conf" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+  <PackageDownload Include="org.k2fsa.sherpa.onnx" Version="[2.0.4]" />
+  <Reference Include="sherpa-onnx"><HintPath>$(NuGetPackageRoot)\org.k2fsa.sherpa.onnx\2.0.4\lib\net8.0\sherpa-onnx.dll</HintPath></Reference>
+  <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="2.0.4"/>
+ </ItemGroup>
+ <Target Name="EnsureOfflineLibraries" AfterTargets="Publish">
+  <ItemGroup>
+   <OfflineNative Include="$(NuGetPackageRoot)\org.k2fsa.sherpa.onnx.runtime.win-x64\2.0.4\runtimes\win-x64\native\onnxruntime.dll;$(NuGetPackageRoot)\org.k2fsa.sherpa.onnx.runtime.win-x64\2.0.4\runtimes\win-x64\native\sherpa-onnx-c-api.dll" />
+  </ItemGroup>
+  <Copy SourceFiles="@(OfflineNative)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true"/>
+ </Target>
+</Project>

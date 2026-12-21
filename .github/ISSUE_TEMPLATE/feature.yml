@@ -1,0 +1,17 @@
+name: 功能建议 / Feature request
+description: 说说你想解决的具体问题 / Describe a real workflow
+title: "[Feature] "
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 在什么应用中遇到了什么困难？ / Which workflow is difficult today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望 VoxH 怎样表现？ / What should VoxH do?
+      description: 请用虚构文本举例，不要上传私密内容。Use fictional examples only.
+    validations:
+      required: true

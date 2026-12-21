@@ -1,0 +1,69 @@
+using System.Diagnostics;
+
+// One hotkey, one foreground window. The foreground's child HWND and the UIA
+// provider can both change between a mouse click and the first focus query.
+internal readonly record struct FocusMatch(nint Handle,EditorTarget Editor,int Attempts,bool Aborted);
+
+enum FocusDecision { Ready, Wait, Recheck, Stop }
+
+static class FocusAcquisition {
+    public static FocusDecision Check(nint window,nint focus,nint front,nint active,long now,ref long gap){
+        if(front!=0&&front!=window)return FocusDecision.Stop;
+        if(front==0||active==0){
+            if(gap==0)gap=now;
+            return now-gap<140?FocusDecision.Wait:FocusDecision.Stop;
+        }
+        if(active!=focus)return FocusDecision.Stop;
+        if(gap==0)return FocusDecision.Ready;
+        gap=0;
+        return FocusDecision.Recheck;
+    }
+    public const int Budget=1450;
+    static readonly int[] Backoff=[12,22,34,48,60];
+    static readonly SemaphoreSlim concurrentReads=new(2);
+    public static async Task<FocusMatch> Find(Func<bool> valid,Func<nint> current,
+            Func<nint,int,EditorTarget> probe,CancellationToken token,int budget=Budget){
+        var clock=Stopwatch.StartNew();
+        int attempts=0,passes=0;
+        bool retriedTransition=false;
+        bool Live()=>!token.IsCancellationRequested&&valid();
+        FocusMatch End(bool cancel)=>new(0,null,attempts,cancel);
+        try {
+            while(Live()){
+                int left=budget-(int)clock.ElapsedMilliseconds;
+                if(left<=0)break;
+                nint handle=current();
+                if(handle!=0&&concurrentReads.Wait(0)){
+                    int count=++attempts;
+                    // A stalled provider cannot tie up Win+H. Cap the number of reads
+                    // still running after a timeout, and never accept a late answer.
+                    Task<EditorTarget> work=Task.Run(()=>{
+                        try{return token.IsCancellationRequested?null:probe(handle,count);}
+                        catch{return null;}
+                        finally{concurrentReads.Release();}
+                    });
+                    EditorTarget editor=null;
+                    try{
+                        editor=await work.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(left,count==1?620:430)),token);
+                    }catch(TimeoutException){}
+                    if(!Live())return End(true);
+                    nint after=current();
+                    if(editor!=null&&after==handle){
+                        if(!Live())return End(true);
+                        return new(handle,editor,attempts,false);
+                    }
+                    // A click can replace the child window while UIA is reading it.
+                    // Re-probe the new handle once immediately, never reuse the old editor.
+                    if(after!=0&&after!=handle&&!retriedTransition){
+                        retriedTransition=true;
+                        continue;
+                    }
+                }
+                left=budget-(int)clock.ElapsedMilliseconds;
+                if(left<=0)break;
+                await Task.Delay(Math.Min(left,Backoff[Math.Min(passes++,Backoff.Length-1)]),token);
+            }
+            return End(!Live());
+        }catch(OperationCanceledException){return End(true);}
+    }
+}

@@ -1,0 +1,39 @@
+name: Windows
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Check documentation and version consistency
+        shell: pwsh
+        run: ./tools/Check-Project.ps1
+      - name: Build and run simulated tests
+        shell: pwsh
+        run: ./build.ps1 -Test
+      - name: Build Lite and run tests
+        shell: pwsh
+        run: ./build.ps1 -Lite -Test -Package
+      - name: Collect source archive
+        shell: pwsh
+        run: ./tools/Prepare-Release.ps1 -SourceOnly
+      - name: Attach test builds for maintainers
+        uses: actions/upload-artifact@v7
+        with:
+          name: VoxH-windows-preview
+          path: |
+            release/VoxH-*-Lite-win-x64.zip
+            release/public-v*/VoxH-*-source.zip
+          if-no-files-found: error
+          retention-days: 7

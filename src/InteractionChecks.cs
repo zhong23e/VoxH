@@ -1,0 +1,187 @@
+using System.Text.Json;
+using System.Threading.Channels;
+using System.Runtime.InteropServices;
+
+partial class Live {
+ internal static async Task<int> InteractionChecks(){
+    List<string> tests=new();
+    int fails=0;
+    void Check(string title,bool ok){
+        tests.Add($"{(ok?"PASS":"FAIL")}  {title}");
+        if(!ok)fails++;
+    }
+    try{
+        // Check the routed dictionary that the engine builds after acquiring focus.
+        foreach(string app in new[]{"Antigravity","Codex","Code","Cursor","Blender","WeChat","WINWORD","notepad","msedge"}){
+            var settings=Lexicon.ForApp(new Options(),app,app=="msedge");
+            try{
+                var lex=new Lexicon(settings,validateBuiltIns:true);
+                bool dev=app is "Antigravity" or "Codex" or "Code" or "Cursor";
+                Check($"dictionary {app} {settings.Profile}",!dev||
+                    settings.Profile==AppProfile.Development&&
+                    lex.Apply("typescript javascript powershell nuget webview")=="TypeScript JavaScript PowerShell NuGet WebView");
+            }catch(FormatException ex){Check($"dictionary {app} {settings.Profile} {ex.Message}",false);}
+        }
+        foreach(var profile in Enum.GetValues<AppProfile>()){
+            var cfg=new Options(Words:"typescript=个人写法",SendWords:true){Profile=profile};
+            var lex=new Lexicon(cfg,validateBuiltIns:true);
+            Check($"profile override {profile}",lex.PersonalCount==1&&lex.Apply("TypeScript")=="个人写法");
+        }
+        try{_=new Lexicon(new Options(Words:"test=甲\nTEST=乙"));Check("personal duplicate rejected",false);}
+        catch(FormatException error){Check("personal duplicate identified",error.Message.Contains("个人词典第 2 行"));}
+        PlaybackChecks.Run(Check);
+        var old=JsonSerializer.Deserialize<Options>("""{"Fast":true,"WarmIdle":true}""");
+        Check("upgrade defaults",old.Rescue&&old.Spacing&&old.Learn&&old.UniversalInput&&!old.Periods&&!old.SendWords&&old.Fast&&old.WarmIdle);
+        var opt=JsonSerializer.Deserialize<Options>("""{"Rescue":false,"Learn":false,"Spacing":false,"UniversalInput":false}""");
+        Check("off switches preserved",!opt.Rescue&&!opt.Learn&&!opt.Spacing&&!opt.UniversalInput);
+        var fb=new EditorTarget([-23,100,200],new(0,0,800,600),Fallback:true);
+        Check("fallback never reads UIA tail",fb.Fallback&&fb.Tail(200,4)==null&&SafeDestination(fb,fb));
+        using(var fbs=new Session(new()){started=true,target=fb,ready=1}){
+            fbs.Receive(fbs,"今天测式",1,false);
+            long startTick=Environment.TickCount64;
+            var p1=fbs.PlanOutput(fbs,startTick);
+            if(p1 is {} c1)fbs.Wrote(c1.text,c1.erase,c1.add,startTick);
+            fbs.Receive(fbs,"今天测试",1,false);
+            var p2=fbs.PlanOutput(fbs,startTick+450);
+            bool smartRevise=p2 is {erase:1,add:"试"};
+            fbs.Protect();
+            fbs.Receive(fbs,"昨天测试一下",1,false);
+            var p3=fbs.PlanOutput(fbs,startTick+900);
+            Check("fallback smart revise then lock on edit",smartRevise&&p3 is {erase:0});
+        }
+        var original=new EditorTarget([1],new(0,0,80,24),Offset:7){Anchor=555};
+        var replacement=original with {Id=[2]};
+        Check("redraw requires same field",original.SameSlot(replacement)&&!original.SameAs(replacement)&&
+            !original.SameSlot(replacement with{Anchor=0})&&!original.SameSlot(replacement with{Selected=true})&&
+            !original.SameSlot(replacement with{Bounds=new(10,5,80,24)})&&!original.SameSlot(replacement with{Anchor=55}));
+        Check("restore checks original focus twice",SafeDestination(original,original)&&!SafeDestination(original,replacement)&&
+            !SafeDestination(original,original with{Offset=1})&&!SafeDestination(original,original with{Composing=true})&&
+            !SafeDestination(original,original with{Selected=true})&&!SafeDestination(original,null));
+        var frag=new PendingFragment();
+        Check("rescue only undelivered suffix",frag.Store("从前","从前有座山",123)&&frag.Peek(124)=="有座山");
+        Check("rescue expires at 60 seconds",frag.Peek(60122)!=null&&frag.Peek(60123)==null);
+        Check("no correction or already delivered text",!frag.Store("甲","乙",555)&&!frag.Store("测试","测试",560));
+        Check("no control keys in rescue",!frag.Store("","测试\n发送",890));
+        frag.Store("","测试",256);frag.Clear();Check("discard on explicit stop",frag.Peek(257)==null);
+        using var s=new Session(new()){started=true,target=original};
+        int alerts=0;s.CaptureReady=()=>alerts++;
+        Check("silent until device started",!s.CanCue);
+        s.OnCaptureStarted(200);s.OnCaptureStarted(400);
+        Check("device ready exactly once",s.CanCue&&s.meter.Opened==200&&alerts==1);
+        s.mic.Cancel();Check("late cue blocked",!s.CanCue);
+        using var stopped=new Session(new()){started=true,target=original,stopped=true};
+        stopped.Stop(false);stopped.CaptureReady=()=>alerts++;stopped.OnCaptureStarted(1);
+        Check("cancel before open",!stopped.CanCue&&alerts==1);
+        using var next=new Session(new());
+        Check("old callbacks cannot cross the boundary",!s.Receive(next,"A")&&!stopped.Receive(stopped,"B")&&next.Receive(next,"C")&&next.pending=="C");
+        using(var cut=new Session(new()){started=true,target=original,shown="今天",ready=1}){
+            cut.edit.Applied(0,cut.shown);
+            Check("pending when editing",cut.Receive(cut,"今天下午")&&cut.CanWrite(cut));
+            cut.CloseOutput(true);
+            Check("Win H cuts before deferred cleanup",!cut.mic.IsCancellationRequested&&!cut.CanWrite(cut)&&cut.pending==null&&cut.keepUndo);
+            Check("late suffix and correction rejected",!cut.Receive(cut,"今天下午，")&&!cut.Receive(cut,"明天")&&cut.shown=="今天"&&cut.pending==null);
+            cut.Stop(true);
+            Check("receipt still allowed with no editor access",!cut.cancel.IsCancellationRequested&&!cut.Receive(cut,"迟到")&&cut.keepUndo&&cut.OwnSuffix(80)=="今天");
+            Check("restart never takes previous text",!cut.Receive(next,"旧消息")&&next.Receive(next,"新消息")&&next.pending=="新消息");
+        }
+        using(var auto=new Session(new()){started=true,shown="原文",pending="原文待定"}){
+            auto.mic.Cancel();
+            Check("timeout blocks pending IME and late callbacks before UI tick",!auto.CanWrite(auto)&&!auto.Receive(auto,"原文迟到"));
+        }
+        foreach(bool settle in new[]{true,false}){
+            using var halted=new Session(new()){started=true,ready=1,shown="手打",pending="手打语音"};
+            halted.Stop(settle);
+            Check(settle?"Enter or click rejects late result":"Esc rejects late result",
+                !halted.CanWrite(halted)&&!halted.keepUndo&&halted.pending==null&&!halted.Receive(halted,"手打语音")&&halted.shown=="手打");
+        }
+        using(var early=new Session(new())){
+            early.CloseOutput(true);
+            Check("stop before editor ready",!early.keepUndo&&!early.CanWrite(early)&&!early.Receive(early,"未开口"));
+        }
+        var fence=new DeletionFence();
+        fence.Mark("今天",280,300);
+        Check("delete then echo",fence.Advance("今天","今天天晴",280,320)=="今天天");
+        fence.Mark("英语单词",99,100);fence.Mark("",99,137);
+        Check("two manual backspaces",fence.Advance("英语单词","英语单词单词",99,212)=="英语单词单词");
+        fence.Mark("好",0,110);
+        Check("intentional repeat after speech",fence.Advance("好","好好",151,451)=="好");
+        fence.Mark("好",0,110);
+        Check("do not suppress new words",fence.Advance("好","好天气",0,151)=="好");
+        var st=new StreamText(old);
+        Check("technical terms",st.Format("打开科德克斯和吉特哈布以及维艾斯扣德。",true)=="打开 Codex 和 GitHub 以及 VS Code");
+        Check("mixed script and punctuation",st.Format("我在用Blender，打开Claude。",true)=="我在用 Blender，打开 Claude");
+        Check("keep decimals, paths and email",st.Format(@"文件C:\test\abc.py和user@test.com，3.14。",true)==@"文件C:\test\abc.py和user@test.com，3.14");
+        Check("numeric context",st.Format("四千零九十显卡，四千零九十元",true)=="4090显卡，四千零九十元");
+        Check("spacing switch",new StreamText(opt).Format("测试Codex软件",true)=="测试Codex软件");
+        Check("dictionary override",new StreamText(old with{Words="科德克斯=自定义"}).Format("科德克斯",true)=="自定义");
+        var book=new CandidateBook();var pair=("识别","识别器");
+        Check("review after second correction",!book.Offer(pair)&&book.Offer(pair)&&book.Pending==pair);
+        var another=("读音","豆包");
+        Check("queue corrections",!book.Offer(another)&&book.Offer(another)&&book.Size==2);
+        book.Offer(another);
+        Check("rank suggestions by frequency",book.Pending==another&&book.Seen(another)==3);
+        book.Dismiss();
+        Check("dismiss suppresses repeat",!book.Offer(another)&&book.Pending==pair);
+        book.Clear();
+        Check("lock clears learning",book.Pending==null&&book.Seen(pair)==0);
+        var merge=Lexicon.Merge("AI=原规则","ai=忽略\n科德克斯=Codex\n科德克斯=重复");
+        Check("merge without overriding",merge.added==1&&merge.skipped==2&&merge.text=="AI=原规则\n科德克斯=Codex");
+        try{Lexicon.Merge("旧词","=空原词");return 102;}catch(FormatException){Check("reject malformed import",true);}
+        var sample34=new Sample(1,5,10,30,80,110,10,200,4,null,false);
+        var total34=new Totals().Add(sample34).Add(sample34 with{Written=310}).Add(sample34 with{Offline=true})
+            .Add(sample34 with{Provider=CloudVendor.Deepgram,Failed=true})
+            .Add(sample34 with{Provider=CloudVendor.Custom,Blocked=true})
+            .Add(sample34 with{Streaming=true}).Add(sample34 with{Cloud=false,Offline=true});
+        var rows34=Routes.Summary(total34.Outcomes);
+        Check("model and failure isolation",rows34[0]==new RouteRow(3,200,300,1,100,300,1)&&rows34[1].Count==1&&rows34[3].Failed==1&&rows34[4].Count==0&&rows34[5].Median==100);
+        for(int i=0;i<45;i++)total34=total34.Add(sample34);
+        Check("rolling window evicts failures",Routes.Summary(total34.Outcomes)[0]==new RouteRow(30,100,100,0,0,100,0));
+        Check("IME and selection",original with{Composing=true} is {} ime&&ime.WaitForIme(Environment.TickCount64)&&!ime.WaitForIme(0));
+        Check("adaptive warm",Connection.AdaptiveDelay(0,500,0)==50000&&Connection.AdaptiveDelay(0,500,300000)==110000&&
+            Connection.AdaptiveDelay(0,500,1800000)==240000&&Connection.AdaptiveDelay(3,500,1800000)==300000);
+        Check("no warm in offline mode",!Connection.CanWarm(old with{Mode=RecognitionMode.Offline},true,true));
+        var m=new Meter();
+        byte[] signal=new byte[640];
+        for(int i=0;i<320;i++)BitConverter.TryWriteBytes(signal.AsSpan(i*2),(short)(6500*Math.Sin(i*.05)));
+        m.Observe(signal,1);
+        Check("low band responds",m.Band(0)>m.Band(3)&&Indicator.Wave(1,m.Level,.1,m)>4);
+        for(int i=0;i<320;i++)BitConverter.TryWriteBytes(signal.AsSpan(i*2),(short)(6500*Math.Sin(i*2.4)));
+        m.Observe(signal,21);
+        Check("high band responds",m.Band(3)>m.Band(0));
+        m.Observe(new byte[640],41);
+        Check("silence reduces to four dots",Enumerable.Range(0,4).All(i=>Indicator.Wave(i,m.Level,2,m)==4));
+        Check("movement without overshoot",Indicator.SizeAt(0,0)<1&&Indicator.SizeAt(1,0)==1&&Indicator.SizeAt(1,1)<1);
+        var ch=Channel.CreateUnbounded<byte[]>();
+        var ws=new ScriptSocket();using var stream=new Session(new(Fast:false));
+        var start=new TaskCompletionSource<System.Net.WebSockets.WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seen=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var output=new List<string>();
+        var work=stream.Transport(ch.Reader,t=>{output.Add(t);seen.TrySetResult();},_=>start.Task);
+        for(int i=0;i<16;i++)ch.Writer.TryWrite(Enumerable.Repeat((byte)i,640).ToArray());
+        Check("no frames sent before handshake",ws.Frames==0);
+        start.SetResult(ws);
+        await seen.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Check("partial result before stop",output.Count>0&&output[0]=="测试意下"&&!work.IsCompleted);
+        ch.Writer.Complete();await work.WaitAsync(TimeSpan.FromSeconds(3));
+        Check("all queued frames sent exactly once",ws.Frames==4&&ws.Received.SequenceEqual(Enumerable.Range(0,16).SelectMany(i=>Enumerable.Repeat((byte)i,640)))&&ws.Starts==1&&ws.Finishes==1&&output[^1]=="测试一下");
+        // A provider returns a correction with finish-task even when the editor
+        // is still waiting for the key-up. Seal the UI before cleanup runs.
+        using var delayed=new Session(new(Fast:false)){started=true};
+        var lateSocket=new ScriptSocket();
+        var frames=Channel.CreateUnbounded<byte[]>();
+        var partial=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int emissions=0;
+        var network=delayed.Transport(frames.Reader,t=>{Interlocked.Increment(ref emissions);partial.TrySetResult(t);},
+            _=>Task.FromResult<System.Net.WebSockets.WebSocket>(lateSocket));
+        frames.Writer.TryWrite(new byte[640]);
+        string queued=await partial.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        delayed.CloseOutput(true);
+        frames.Writer.TryWrite(new byte[640]);frames.Writer.Complete();
+        await network.WaitAsync(TimeSpan.FromSeconds(3));
+        Check("queued result discarded before posted cleanup",!delayed.Receive(delayed,queued)&&delayed.pending==null);
+        Check("no late cloud correction or extra audio",lateSocket.Frames==1&&lateSocket.Finishes==1&&emissions==1&&delayed.usage!=null);
+    }catch(Exception e){Check("unexpected "+e.GetType().Name,false);}
+    File.WriteAllLines("interaction-results.txt",tests);
+    return fails;
+ }
+}

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
+<ImplicitUsings>enable</ImplicitUsings><PlatformTarget>x64</PlatformTarget><RuntimeIdentifier>win-x64</RuntimeIdentifier>
+<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+<AssemblyName>VoxH</AssemblyName><AssemblyTitle>VoxH 引擎</AssemblyTitle><Product>VoxH</Product><Company>Zhong</Company><Version>4.4.0</Version>
+<ApplicationIcon Condition="Exists('VoxH.ico')">VoxH.ico</ApplicationIcon>
+<SelfContained>false</SelfContained><PublishSingleFile>true</PublishSingleFile><DebugType>none</DebugType>
+</PropertyGroup>
+<PropertyGroup>
+  <TlbImpPath Condition="'$(TlbImpPath)'==''">$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\x64\TlbImp.exe</TlbImpPath>
+  <NativeUia>$(BaseIntermediateOutputPath)NativeUI.dll</NativeUia>
+</PropertyGroup>
+<Target Name="GenerateUia" BeforeTargets="ResolveAssemblyReferences" Inputs="$(SystemRoot)\System32\UIAutomationCore.dll" Outputs="$(NativeUia)">
+  <MakeDir Directories="$(BaseIntermediateOutputPath)" />
+  <Exec Command="&quot;$(TlbImpPath)&quot; &quot;$(SystemRoot)\System32\UIAutomationCore.dll&quot; /nologo /silent /namespace:NativeUI /out:&quot;$(NativeUia)&quot;"/>
+</Target>
+<ItemGroup>
+<PackageReference Include="Velopack" Version="1.2.161"/>
+<AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
+<Compile Remove="Control/**/*.cs;Offline/**/*.cs;PanelForm.cs;PageArt.cs;OptionsPage.cs;Widgets.cs"/>
+<Reference Include="NativeUI"><HintPath>$(NativeUia)</HintPath><EmbedInteropTypes>true</EmbedInteropTypes><Private>false</Private></Reference>
+<EmbeddedResource Include="VoxH.ico" LogicalName="VoxH.graphite"/>
+  <EmbeddedResource Include="VoxH-Inverse.ico" LogicalName="VoxH.inverse"/>
+  <EmbeddedResource Include="VoicePaste-LICENSE.txt" LogicalName="notice" />
+<EmbeddedResource Include="start.wav" LogicalName="start"/>
+<EmbeddedResource Include="end.wav" LogicalName="end"/>
+</ItemGroup></Project>
+

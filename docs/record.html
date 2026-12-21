@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>VoxH · 试写</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f0;--ink:#222320;--mid:#686a64;--line:#d9d8d1;--accent:#cc5324}
+@media(prefers-color-scheme:dark){:root{--bg:#171816;--ink:#f3f2ee;--mid:#aaa9a3;--line:#393a36;--accent:#ec8959}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:500 18px 'Segoe UI','Microsoft YaHei',sans-serif}
+main{width:min(78vw,1300px);margin:0 auto;height:100vh;display:flex;flex-direction:column;justify-content:center}
+header,footer{display:flex;align-items:center;gap:14px}
+header{font-size:clamp(28px,3vw,48px);font-weight:650;letter-spacing:-.05em;padding-bottom:4vh}
+svg{width:1.7em;fill:currentColor}
+textarea{background:transparent;resize:none;outline:none;border:0;border-block:1px solid var(--line);color:var(--ink);width:100%;height:43vh;padding:6vh 0;font:400 clamp(26px,3.5vw,70px)/1.65 'Segoe UI','Microsoft YaHei',sans-serif;caret-color:var(--accent)}
+textarea::placeholder{color:var(--mid);opacity:.48}
+footer{padding-top:3.6vh;color:var(--mid);font-size:clamp(15px,1.4vw,25px)}
+kbd{border:1px solid var(--line);border-radius:8px;padding:.22em .65em;font:600 1em 'Segoe UI',sans-serif;color:var(--ink)}
+</style>
+<main>
+<header><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M7 16h9l4.25 22L31.5 16h9L24 48h-9.5Z M29 28h17l-1.5 8H27Z M48 16h9l-8 32h-9Z"/></svg>VoxH</header>
+<textarea autofocus spellcheck="false" autocomplete="off" aria-label="听写试写区 / Dictation" placeholder="…"></textarea>
+<footer><kbd>Win</kbd> + <kbd>H</kbd> &nbsp; 听写 &nbsp; / &nbsp; Dictate</footer>
+</main>
+</html>

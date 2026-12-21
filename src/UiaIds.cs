@@ -1,0 +1,32 @@
+// IDs from the Windows UIAutomationCore type library.
+static class UiaIds {
+    public const int UIA_AutomationIdPropertyId=30011;
+    public const int UIA_AriaRolePropertyId=30101;
+    public const int UIA_BoundingRectanglePropertyId=30001;
+    public const int UIA_ComboBoxControlTypeId=50003;
+    public const int UIA_ControlTypePropertyId=30003;
+    public const int UIA_CustomControlTypeId=50025;
+    public const int UIA_DocumentControlTypeId=50030;
+    public const int UIA_EditControlTypeId=50004;
+    public const int UIA_GroupControlTypeId=50026;
+    public const int UIA_HasKeyboardFocusPropertyId=30008;
+    public const int UIA_IsEnabledPropertyId=30010;
+    public const int UIA_IsKeyboardFocusablePropertyId=30009;
+    public const int UIA_IsPasswordPropertyId=30019;
+    public const int UIA_IsReadOnlyAttributeId=40015;
+    public const int UIA_IsTextEditPatternAvailablePropertyId=30149;
+    public const int UIA_IsTextPattern2AvailablePropertyId=30119;
+    public const int UIA_IsTextPatternAvailablePropertyId=30040;
+    public const int UIA_IsValuePatternAvailablePropertyId=30043;
+    public const int UIA_IsLegacyIAccessiblePatternAvailablePropertyId=30090;
+    public const int UIA_LegacyIAccessibleRolePropertyId=30095;
+    public const int UIA_LegacyIAccessibleStatePropertyId=30096;
+    public const int UIA_PaneControlTypeId=50033;
+    public const int UIA_RuntimeIdPropertyId=30000;
+    public const int UIA_TextControlTypeId=50020;
+    public const int UIA_TextEditPatternId=10032;
+    public const int UIA_TextPattern2Id=10024;
+    public const int UIA_TextPatternId=10014;
+    public const int UIA_ValueIsReadOnlyPropertyId=30046;
+    public const int UIA_ValuePatternId=10002;
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="VoxH">
+  <g fill="#252525" transform="translate(32 32) scale(1.18) translate(-32 -32)">
+    <path d="M7 16h9l4.25 22L31.5 16h9L24 48h-9.5Z"/>
+    <path d="M29 28h17l-1.5 8H27Z"/>
+    <path d="M48 16h9l-8 32h-9Z"/>
+  </g>
+</svg>

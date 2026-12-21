@@ -1,0 +1,101 @@
+using System.IO.MemoryMappedFiles;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+// No network port, shared files or resident helper. Objects live in this Windows logon session.
+// The only shared payload is a fixed-length array of counters. No strings or command lines.
+sealed class Bridge:IDisposable {
+    const string Prefix=@"Local\ZhongVoice_2_";
+    public const string Reload="Reload",Clear="Clear",Settings="Settings",Activate="Activate",Changed="Changed",Ready="Ready",Active="Active";
+    const string Counters=Prefix+"Counters42";
+    const int HealthOffset=50+6*5+3,Count=HealthOffset+6*2;
+    public static int Issue;
+    public static string LastIssue=>Issue switch{1=>"E01 · 应用禁止听写",2=>"E02 · 未确认可编辑焦点",3=>"E03 · 目标未接受写入",4=>"E04 · 麦克风",5=>"E05 · 服务或网络",6=>"E06 · 已切换备用服务",7=>"E07 · 云端故障，切换本地",_=>"本次运行未记录异常"};
+    readonly List<EventWaitHandle> events=new();
+    readonly List<RegisteredWaitHandle> listeners=new();
+    MemoryMappedFile map;
+    int serial;
+    public static string EnginePath=>Path.Combine(AppContext.BaseDirectory,"VoxH.exe");
+    public static string PanelPath=>Path.Combine(AppContext.BaseDirectory,"VoxH.Settings.exe");
+    public static bool Signal(string name){
+        try{
+            if(!EventWaitHandle.TryOpenExisting(Prefix+name,out var handle))return false;
+            using(handle)return handle.Set();
+        }catch{return false;}
+    }
+    public EventWaitHandle Flag(string name) {
+        var value=new EventWaitHandle(false,EventResetMode.ManualReset,Prefix+name);
+        value.Reset();events.Add(value);return value;
+    }
+    public static bool Check(string name){
+        try{
+            if(!EventWaitHandle.TryOpenExisting(Prefix+name,out var handle))return false;
+            using(handle)return handle.WaitOne(0);
+        }catch{return false;}
+    }
+    public void Listen(string name,Control target,Action action){
+        var evt=new EventWaitHandle(false,EventResetMode.AutoReset,Prefix+name);
+        events.Add(evt);
+        listeners.Add(ThreadPool.RegisterWaitForSingleObject(evt,(_,_)=>{
+            try{if(!target.IsDisposed)target.BeginInvoke(()=>{if(!target.IsDisposed)action();});}
+            catch(InvalidOperationException){}
+        },null,Timeout.Infinite,false));
+    }
+    public static void Launch(string program,string arg="") {
+        using var p=Process.Start(new ProcessStartInfo(program,arg){
+            UseShellExecute=false,WorkingDirectory=AppContext.BaseDirectory,CreateNoWindow=true
+        });
+    }
+    public void Publish(){
+        try{
+            map??=MemoryMappedFile.CreateOrOpen(Counters,1024);
+            using var view=map.CreateViewAccessor();
+            int stamp=++serial;
+            var speed=Metrics.Speed;var total=Metrics.All;var s=Metrics.Last;
+            long[] nums={
+                total.Sessions,total.Characters,total.AudioMs,total.TokensIn,total.TokensOut,total.Billed,
+                s?.Focus??0,s?.Mic??0,s?.Connected??0,s?.Ready??0,s?.Heard??0,s?.Written??0,
+                s?.Speech??0,s?.AudioMs??0,s?.Characters??0,s?.Bill?.Input??-1,s?.Bill?.Output??-1,
+                s?.Retried==true?1:0,speed.Median,Metrics.StorageError?1:0,s==null?0:1,s?.Reused==true?1:0,
+                total.Offline,total.Switched,total.RemoteMs,total.Restarts,
+                s?.Cloud==true?1:0,s?.Offline==true?1:0,s?.LocalReady??0,s?.CloudMs??0,s?.Reopens??0,
+                speed.Count,speed.P90,speed.Worst,speed.Second,speed.Third,speed.Silent,speed.Missing,speed.Blocked,
+                speed.Cold,speed.Reused,speed.ColdP90,speed.ReusedP90,s?.Sequence??0,s?.Blocked==true?1:0,s?.Corrections??0,s?.Streaming==true?1:0,(int)(s?.Provider??CloudVendor.Qwen),total.OtherCloud
+            };
+            nums=nums.Concat(Metrics.Comparison.SelectMany(r=>new[]{r.Count,r.Median,r.P90,r.Failed,r.Spread})).Append((long)Issue).Append((long)(s?.Reason??Handoff.None)).Append((long)(s?.Swaps??0)).Append(s?.Failed==true?1L:0L)
+                .Concat(Metrics.Comparison.SelectMany(r=>new long[]{r.LastSuccess,r.Streak})).ToArray();
+            view.Write(0,-stamp);
+            Thread.MemoryBarrier();view.WriteArray(8,nums,0,nums.Length);Thread.MemoryBarrier();
+            view.Write(0,stamp);
+            Signal(Changed);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    public static bool Fetch(){
+        try {
+            using var source=MemoryMappedFile.OpenExisting(Counters,MemoryMappedFileRights.Read);
+            using var view=source.CreateViewAccessor(0,1024,MemoryMappedFileAccess.Read);
+            long[] n=new long[Count];
+            for(int i=0;i<3;i++){
+                int a=view.ReadInt32(0);Thread.MemoryBarrier();
+                view.ReadArray(8,n,0,n.Length);Thread.MemoryBarrier();
+                if(a<=0||view.ReadInt32(0)!=a)continue;
+                var total=new Totals(n[0],n[1],n[2],n[3],n[4],n[5],n[22],n[23],n[24],n[25],n[48]);
+                Sample sample=n[20]==0?null:new(n[6],n[7],n[8],n[9],n[10],n[11],n[12],n[13],
+                    (int)n[14],n[15]<0?null:new Usage(n[15],n[16]),n[17]==1,n[21]==1,n[26]==1,n[27]==1,n[28],n[29],(int)n[30],n[43],n[44]==1,(int)n[45],n[46]==1,(CloudVendor)n[47],n[82]==1,(Handoff)n[80],(int)n[81]);
+                var speed=new Latency(n[31],n[18],n[32],n[33],n[34],n[35],n[36],n[37],n[38],n[39],n[40],n[41],n[42]);
+                var rows=Enumerable.Range(0,Routes.Names.Length).Select(i=>{
+                    int j=49+i*5,k=HealthOffset+i*2;
+                    return new RouteRow(n[j],n[j+1],n[j+2],n[j+3],n[j+4],n[k],(int)n[k+1]);
+                }).ToArray();
+                Issue=(int)n[79];
+                Metrics.Receive(total,sample,speed,n[19]==1,rows);return true;
+            }
+        }catch{}
+        return false;
+    }
+    public void Dispose(){
+        foreach(var listener in listeners)listener.Unregister(null);
+        foreach(var evt in events)evt.Dispose();
+        map?.Dispose();
+    }
+}

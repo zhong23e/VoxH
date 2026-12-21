@@ -1,0 +1,43 @@
+name: 问题反馈 / Bug report
+description: 输入、识别、安装或兼容性问题 / Input, recognition, setup or compatibility
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请勿上传密钥、聊天正文、真实语音或个人词典。Do not share keys, private text, recordings or dictionaries.
+  - type: input
+    id: version
+    attributes:
+      label: VoxH 版本和 Windows 版本 / Versions
+      placeholder: VoxH 4.3.0 Lite, Windows 11 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 使用模式 / Recognition mode
+      options:
+        - 自动 / Automatic
+        - 本地 / Local
+        - 云端 / Cloud
+        - 安装或其他 / Setup or other
+    validations:
+      required: true
+  - type: input
+    id: editor
+    attributes:
+      label: 应用、输入法、服务名称 / Editor, IME and provider
+      description: 请勿填写账号、密钥或私有服务地址。Omit account details and private URLs.
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤 / Steps to reproduce
+      description: 请用测试句说明，注明是否能在记事本复现。Use a sample sentence. Does it reproduce in Notepad?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际表现 / Expected and actual results
+    validations:
+      required: true

@@ -1,0 +1,83 @@
+
+[hidden]{display:none!important}
+.fx-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fx-form{display:grid;gap:14px}
+.fx-form label,.keysetup label{display:grid;gap:6px}
+.fx-form textarea{height:104px}
+select.input{color:var(--text-primary);background:var(--bg-popover);appearance:auto;width:100%;cursor:pointer}
+.btn.mini{font-size:12px;height:28px;padding:0 10px}
+#probe-note:not(:empty),#scope-message,#a-error{padding:6px 0}
+#backup-area{padding-bottom:10px}
+.diag-list{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
+.diag-list>div{padding:10px 0;border-bottom:1px solid var(--border-hairline);font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.diag-list strong{font-weight:500}
+.diag-list span{color:var(--text-secondary)}
+#guide{
+ --paper:#f8f7f3;--ink:#21211f;--soft:#61605a;--caption:#6c6b65;
+ --rule:#deddd6;--edge:#c9c8c1;--strong:#4d4d47;--muted-fill:#ecebe5;
+ --choice:rgba(253,252,248,.83);--selected:rgba(255,254,250,.94);
+ --cta:#22221f;--cta-hover:#373733;--cta-ink:#fffefa;--meter:#63635b;
+ --text-primary:var(--ink);--bg-popover:#fffefa;--border-control:#d5d3ca;--border-focus:#403f3b;
+ --key-face:linear-gradient(#fffefa,#f7f6f1);--key-shadow:0 4px 0 #e1dfd8,0 5px 0 #cfcec7,0 12px 22px #453b2510;
+ color-scheme:light;isolation:isolate;
+}
+html[data-theme="dark"] #guide{
+ --paper:var(--bg-canvas);--ink:#efefeb;--soft:#c1c0ba;--caption:#adada6;
+ --rule:#393936;--edge:#65655f;--strong:#b3b3a9;--muted-fill:#323230;
+ --choice:rgba(35,35,33,.83);--selected:rgba(46,46,43,.94);
+ --cta:#eaeae4;--cta-hover:#fffefa;--cta-ink:#1b1b19;--meter:#babbb3;
+ --bg-popover:#262624;--border-control:#4b4b47;--border-focus:#b5b5af;
+ --key-face:linear-gradient(#363633,#2b2b29);--key-shadow:0 4px 0 #242422,0 5px 0 #454541,0 12px 22px #0002;
+ color-scheme:dark;
+}
+html[data-theme="dark"] .soundfield{filter:invert(1);opacity:.76}
+#guide{position:fixed;inset:0;z-index:1200;background:var(--paper);color:var(--ink);font:14px/1.5 "Segoe UI Variable", "Microsoft YaHei UI",sans-serif;overflow:auto}
+.guide-frame{display:flex;flex-direction:column;min-height:100%;margin:auto;max-width:990px;padding:28px 42px}
+.guide-main{flex:1;display:grid;place-items:center;position:relative}
+.guide-center{width:min(100%,456px);text-align:center;animation:enter-guide .32s ease-out both}
+@keyframes enter-guide{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.guide-top,.guide-bottom,.guide-top>div{display:flex;align-items:center;justify-content:space-between}
+.guide-top{position:relative}.guide-top .brand-mark{width:34px;height:34px}
+.guide-top strong{font-size:18px;margin-left:6px;letter-spacing:-.6px}
+#guide button{background:transparent;border:0;cursor:pointer;color:var(--soft);font:inherit;font-size:13px}
+#guide button:hover{color:var(--ink)}
+
+.steps{position:absolute;left:50%;transform:translateX(-50%);gap:5px}
+.steps i{background:var(--rule);width:22px;height:3px;border-radius:4px}
+.steps .past{background:var(--ink)}
+#guide h1{font-weight:600;letter-spacing:-.8px;font-size:clamp(25px,3.5vw,31px);line-height:1.35;margin:0 0 8px}
+#guide p{font-size:14px;color:var(--caption);margin:0 0 26px}
+
+.guide-choices{display:grid;gap:9px;width:min(100%,420px);margin:auto}
+#guide .pick{display:flex;align-items:center;gap:16px;padding:13px 19px;text-align:left;border:1px solid var(--rule);border-radius:17px;background:var(--choice);backdrop-filter:blur(9px);color:var(--ink);transition:border-color .15s,background .15s;box-shadow:0 2px 6px #2f291905}
+#guide .pick:hover{border-color:var(--edge)}
+#guide .pick[aria-pressed=true]{background:var(--selected);border-color:var(--strong)}
+.pick span{font-size:14px;font-weight:600}
+#guide small,.guide-tip{display:block;font-size:12.5px;font-weight:400;color:var(--caption);margin-top:3px}
+#guide button:disabled{opacity:.54;cursor:default}
+.pick i{width:15px;height:15px;margin-left:auto;border-radius:50%;border:1px solid var(--edge)}
+.pick[aria-pressed=true] i{background:var(--ink);border-color:var(--ink);box-shadow:inset 0 0 0 3px var(--bg-popover)}
+.guide-bottom{padding-top:16px}
+#guide #guide-next,#guide #mic-start{padding:10px 23px;border-radius:12px;font-size:14px;background:var(--cta);color:var(--cta-ink);display:flex;align-items:center;justify-content:center;gap:16px;line-height:20px}
+#guide #guide-next:hover{background:var(--cta-hover)}
+#guide-back{padding:8px 0}
+#guide-next span{font-family:"Segoe UI";font-size:18px}
+#guide #mic-start{margin:24px auto 0;background:var(--muted-fill);color:var(--ink);font-size:13px;padding:8px 17px}
+.meterline,.keys-art{display:flex;align-items:center;justify-content:center;height:110px;gap:4px}
+.meterbar{display:block;background:var(--meter);width:4px;height:4px;border-radius:8px;transition:height .09s}
+.keys-art{gap:18px;margin:18px 0;color:var(--soft);font-size:20px}
+.keys-art kbd{display:grid;place-items:center;height:72px;width:78px;border:1px solid var(--border-control);background:var(--key-face);border-radius:16px;font:600 27px "Segoe UI";color:var(--ink);box-shadow:var(--key-shadow)}
+.keysetup{text-align:left;gap:15px}.keysetup input.input,.keysetup select.input{height:40px;background:var(--bg-popover);color:var(--ink)}
+@media(max-height:570px){.guide-frame{padding:15px 26px}#guide p{margin-bottom:12px}#guide .pick{padding:8px 16px}}
+@media(prefers-reduced-motion:reduce){.guide-center{animation:none}}
+.soundfield{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:-1;pointer-events:none;mask-image:linear-gradient(transparent 6%,black 24%,black 76%,transparent 94%)}
+.guide-frame{z-index:1;position:relative}
+#guide .guide-bottom{position:relative}
+#guide #field-pause{position:absolute;left:50%;transform:translateX(-50%);font-size:12px;color:var(--caption)}
+#guide #field-pause:hover{color:var(--ink)}
+#guide #guide-next,#guide #mic-start{border-radius:24px}
+@media(max-width:650px){#guide #field-pause{left:42%}}
+#guide .keytitle{display:flex;align-items:center;justify-content:space-between;margin-bottom:-9px}
+#guide #guide-help{font-size:12px;text-decoration:underline;text-underline-offset:3px}
+#guide h1:focus{outline:none}
+#guide button:focus-visible{outline:2px solid var(--border-focus);outline-offset:3px}

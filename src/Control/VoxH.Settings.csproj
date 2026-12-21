@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyTitle>VoxH 设置</AssemblyTitle>
+    <AssemblyName>VoxH.Settings</AssemblyName>
+    <Product>VoxH</Product>
+    <Company>Zhong</Company>
+    <Version>4.4.0</Version>
+    <ApplicationIcon>..\VoxH.ico</ApplicationIcon>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    <SelfContained>false</SelfContained>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <Compile Include="../Profiles.cs;../ServiceSpec.cs;../VoiceActions.cs;../CaptureTools.cs;../MicSample.cs;../Art.cs;../Capsule.cs;../Bridge.cs;../Cue.cs;../DictationText.cs;../Indicator.cs;../Lens.cs;../Local.cs;../Meter.cs;../Metrics.cs;../Startup.cs;../Vp.cs"/>
+    <EmbeddedResource Include="soundfield.js" LogicalName="VoxH.soundfield.js"/>
+    <EmbeddedResource Include="features.js" LogicalName="VoxH.features.js"/>
+    <EmbeddedResource Include="welcome.css" LogicalName="VoxH.welcome.css"/>
+    <EmbeddedResource Include="ui.html" LogicalName="VoxH.ui.html"/>
+    <EmbeddedResource Include="..\VoxH.ico" LogicalName="VoxH.graphite"/>
+    <EmbeddedResource Include="..\VoxH-Inverse.ico" LogicalName="VoxH.inverse"/>
+    <EmbeddedResource Include="..\VoicePaste-LICENSE.txt" LogicalName="notice"/>
+    <EmbeddedResource Include="..\start.wav" LogicalName="start"/>
+    <EmbeddedResource Include="..\end.wav" LogicalName="end"/>
+  </ItemGroup>
+</Project>
