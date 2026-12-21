@@ -67,9 +67,11 @@ partial class Live {
   };
   timer.Start();Application.Run();return result;
  }
- static string MissingField(string app)=>ClawHost(app)&&Profiles.Compatible(Local.Current,app)
-    ?Language.English?"Click inside the ClawChat message box, then press Win + H.":"请单击 ClawChat 底部消息框的文字区域，再按 Win + H。"
-    :"未找到可编辑的输入框，请确认光标位置。";
+ static string MissingField(string app){
+  if(!ClawHost(app)||!Profiles.Compatible(Local.Current,app))return "未找到可编辑的输入框，请确认光标位置。";
+  if(chatClick==null)return Language.English?"ClawChat · No click detected. Click inside the message box.":"ClawChat · 未收到输入框点击，请单击底部消息框中间。";
+  return Language.English?"ClawChat · Could not confirm the caret. Check the message box focus.":"ClawChat · 已收到点击，但未能确认输入光标。请检查底部消息框焦点。";
+ }
  static async Task<string> InspectField(){
   nint window=GetForegroundWindow();
   if(window==0||OwnPanel(window))return "请重试，点击检测后切换到其他应用的输入框。";

@@ -182,7 +182,7 @@ partial class Live:Form{
    bool changed=false;
    if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
    if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
-   if(changed&&(sessionLocked||sleeping)) {queuedStart=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
+   if(changed&&(sessionLocked||sleeping)) {queuedStart=null;chatClick=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
    else if(changed||m.Msg==explorerStarted) {
     if(changed)Connection.Resume();
     SafeBeginInvoke(()=>{if(!exiting)InstallShortcut();});
@@ -247,6 +247,11 @@ partial class Live:Form{
  static bool MainClick(int message)=>message is 0x201 or 0x204;
  static bool IsStopKey(int k,bool stopOnBackspace)=>k is 27 or 13 || k==8&&stopOnBackspace;
  object queuedStart;
+ enum ShortcutAction {Start,CancelPending,Stop}
+ static ShortcutAction ShortcutFor(bool queued,Session current)=>current is {stopped:false}?
+    (current.started?ShortcutAction.Stop:ShortcutAction.CancelPending):queued?ShortcutAction.CancelPending:ShortcutAction.Start;
+ void NotifyCancelledStart()=>SafeBeginInvoke(()=>Tip(Language.English?
+  "The second shortcut cancelled dictation before it started.":"再次按下了快捷键，已取消本次听写启动。"));
  void Cut(Session x,bool settle=false,bool allowUndo=false) {
   if(x.stopped)return;
   x.CloseOutput(allowUndo,settle);
@@ -339,11 +344,13 @@ partial class Live:Form{
      if(session==null&&Local.Current.GameMode&&InGame())return CallNextHookEx(0,code,w,l);
      heldKey=k;
      if(system)win=Down(91)?91:92;
-     if(session is {stopped:false} currentRun){
-      Cut(currentRun,settle:true,allowUndo:true);return 1;
+     var action=ShortcutFor(queuedStart!=null,session);
+     if(action!=ShortcutAction.Start){
+      queuedStart=null;
+      if(session is {stopped:false} currentRun)Cut(currentRun,settle:true,allowUndo:true);
+      if(action==ShortcutAction.CancelPending)NotifyCancelledStart();
+      return 1;
      }
-     // Two very fast presses can arrive before the first UI dispatch.
-     if(queuedStart!=null){queuedStart=null;return 1;}
      nint pressed=GetForegroundWindow();
      var ticket=queuedStart=new object();
      SafeBeginInvoke(()=>{
@@ -353,7 +360,7 @@ partial class Live:Form{
      });return 1;
     }
    }
-   if(!up&&!modifier&&chatClick!=null)chatClick=null;
+   if(!up&&!modifier&&chatClick!=null&&LeavesChat(k,Down(17)||Down(18)||Down(91)||Down(92),Down(16)))chatClick=null;
    if(up&&win==k&&win!=0){
     win=0;var keys=new[]{K(0xe8),K(0xe8,2),K(k,3)};
     if(SendInput(3,keys,40)==3)return 1;

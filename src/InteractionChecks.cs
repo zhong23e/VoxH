@@ -81,10 +81,33 @@ partial class Live {
             new(414,782),new(39,new(-580,770),100),true)!=null);
         Check("ClawChat rejects search, sidebar and button clicks",Chat(186,119)==null&&Chat(150)==null&&
             Chat(at:click with{Point=new(622,333)})==null&&Chat(at:click with{Point=new(1840,1383)})==null);
-        Check("ClawChat invalidates stale clicks and changed focus",click.Fresh(30099)&&!click.Fresh(30101)&&
+        Check("ClawChat invalidates stale clicks and changed focus",click.Recent(5100)&&!click.Recent(5101)&&
             msgBox.MatchesClick(click)&&!msgBox.MatchesClick(null)&&!msgBox.MatchesClick(click with{Time=101})&&
             !msgBox.SameAs(Chat(at:click with{View=40}))&&Chat(186,119,false)==null);
         Check("ClawChat caret may move during dictation",msgBox.SameAs(Chat(822,1060,false))&&Chat(822,1060)==null);
+        var press=new ChatPress();
+        press.Begin(39,new(1115,1389),false);
+        var jitter=press.End(39,click.Point,false,100,144);
+        Check("ClawChat click before text pointer appears, small motion at 150%",jitter==click&&Chat(at:jitter)!=null);
+        press.Begin(39,click.Point,true);
+        var firstClick=press.End(39,click.Point,false,100,144);
+        Check("ClawChat initial empty IME caret requires text pointer",firstClick!=null&&Chat(0,0,at:firstClick)!=null&&
+            Chat(0,0)==null&&Chat(186,119,at:firstClick)==null&&Chat(0,0,at:firstClick with{Point=new(622,333)})==null);
+        press.Begin(39,new(1080,1383),true);
+        Check("ClawChat drag and unpaired release rejected",press.End(39,click.Point,true,100,144)==null&&
+            press.End(39,click.Point,true,100,144)==null);
+        press.Begin(39,click.Point,true);press.Clear();
+        Check("ClawChat switch during click rejected",press.End(39,click.Point,true,100,144)==null);
+        Check("ClawChat ordinary typing keeps focus, traversal and shortcuts clear it",
+            !LeavesChat(65,false,false)&&!LeavesChat(229,false,false)&&LeavesChat(9,false,false)&&
+            LeavesChat(27,false,false)&&LeavesChat(65,true,false)&&LeavesChat(37,false,true));
+        using(var acquiring=new Session(new())){
+            Check("Win+H during queued start or focus check gives cancellation feedback",
+                ShortcutFor(true,null)==ShortcutAction.CancelPending&&ShortcutFor(false,acquiring)==ShortcutAction.CancelPending);
+            acquiring.started=true;
+            Check("Win+H stops a started session and can start again after cleanup",
+                ShortcutFor(false,acquiring)==ShortcutAction.Stop&&ShortcutFor(false,null)==ShortcutAction.Start);
+        }
         Check("Codex desktop host aliases",FieldBudget("ChatGPT")==FieldBudget("Codex")&&FieldBudget("ChatGPT")>FieldBudget("notepad"));
         var startup=System.Diagnostics.Stopwatch.StartNew();
         var switched=await FocusAcquisition.Find(()=>true,()=>21,(_,_)=>startup.ElapsedMilliseconds<1550?null:fb,
