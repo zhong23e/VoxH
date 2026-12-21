@@ -2,15 +2,19 @@
 
 ![语音与键盘交替输入 / Voice and keyboard](assets/voxh-mixed.gif)
 
-4.3.0 演示把合成语音实时送入本地识别引擎，用脚本插入应用名和逗号。独立演示页按原时间回放引擎的写入事件，胶囊由 VoxH 的绘制代码生成。画面里的快捷键是操作提示。该演示不测试物理键盘、麦克风、真实应用焦点或云端延迟。
+5.0.0 开发版演示把合成语音实时送入本地识别引擎，用脚本插入应用名和逗号。独立演示页按原时间回放引擎的写入事件，胶囊由 VoxH 的绘制代码生成。画面里的快捷键是操作提示。该演示不测试物理键盘、麦克风、真实应用焦点或云端延迟。
 
-The demo feeds synthetic speech to the local engine at normal speed. A script types the app name and comma. The demo field replays the resulting edit events at their original timestamps. The capsule uses VoxH’s renderer. Shortcut labels illustrate the controls. This is not a recording of physical keys, microphone capture, third-party editor focus or cloud latency.
+The 5.0 development build feeds synthetic speech to the local engine at normal speed. A script types the app name and comma. The demo field replays the resulting edit events at their original timestamps. The capsule uses VoxH’s renderer. Shortcut labels illustrate the controls. This is not a recording of physical keys, microphone capture, third-party editor focus or cloud latency.
 
 | 时间 / Time | 内容 / Scene |
 | --- | --- |
 | 00:02 | 离线实时听写 / Live local recognition |
 | 00:10 | 说话中间插入 VoxH / Scripted typing between spoken phrases |
 | 00:18 | 停止后丢弃迟到结果 / Ignore late results after stopping |
+
+同目录发布材料中的 27.7 秒 MP4 含中英文可选字幕，另有 SRT。上方 GIF 是 8.33 秒的混合输入片段。演示使用开发快照，不作为最终版性能测试。
+
+The separate 27.7-second MP4 includes selectable Chinese and English subtitles, with SRT files alongside it. The GIF is an 8.33-second mixed-input excerpt from a development build.
 
 ## 可选的真人录制方案 · Optional live recording
 

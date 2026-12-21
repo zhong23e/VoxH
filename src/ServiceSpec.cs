@@ -4,7 +4,7 @@ static class ServiceSpec {
     internal static Uri Endpoint(Options o)=>o.Provider switch{
         CloudVendor.Qwen=>new("wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference"),
         CloudVendor.Custom when o.ValidEndpoint()=>new(o.CustomUrl+(o.CustomProtocol==2?"":
-            "?model="+Uri.EscapeDataString(o.CustomModel)+"&language=multi&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true&endpointing="+o.Silence)),
+            "?model="+Uri.EscapeDataString(o.CustomModel)+"&language="+(o.English()?"en":"multi")+"&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true&endpointing="+o.Silence)),
         CloudVendor.Custom=>throw new InvalidDataException("请检查自定义服务的 WSS 地址、协议和模型。"),
         CloudVendor.Doubao=>new("wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"),
         CloudVendor.Deepgram=>new("wss://api.deepgram.com/v1/listen?model=nova-3&language="+(o.English()?"en":"multi&language_hint=zh-CN&language_hint=en")+"&encoding=linear16&sample_rate=16000&channels=1&interim_results=true&punctuate=true&endpointing="+o.Silence),

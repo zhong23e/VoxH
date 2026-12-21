@@ -1436,6 +1436,12 @@ input, textarea {
   }
 }
 /*welcome-styles*/
+.fx-form details summary{cursor:pointer;font-weight:550;padding:5px 0}
+.fx-form .inset{padding:12px 0 0}
+#profile-note,#compare-results,#release-hint{overflow-wrap:anywhere}
+#release-notes{white-space:pre-wrap;font:inherit;line-height:1.6;overflow-wrap:anywhere}
+#mic-panel .row{padding:9px 0 0}
+#diag-results+div.fx-tools{flex-wrap:wrap}
 </style>
 <style>
 html:lang(en) body {font-family:"Segoe UI Variable","Segoe UI",sans-serif}
@@ -1635,7 +1641,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         </svg>
         <div class="brand-text">
           <span class="brand-name">VoxH</span>
-          <span class="brand-ver" id="brand-ver">4.8.0</span>
+          <span class="brand-ver" id="brand-ver">5.0.0</span>
         </div>
       </div>
 
@@ -2314,7 +2320,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         <div class="latency-box">
           <div class="latency-head"><span class="latency-title">服务对比</span><span class="latency-summary">每项最近 30 次</span></div>
           <div style="overflow-x:auto"><table style="width:100%;font-size:12px;text-align:right;line-height:2;font-variant-numeric:tabular-nums;white-space:nowrap">
-            <thead><tr><th style="text-align:left">服务</th><th>最近结果</th><th>上次成功</th><th>中位</th><th>P90</th><th>失败率</th></tr></thead>
+            <thead><tr><th style="text-align:left">服务</th><th>最近结果</th><th>上次成功</th><th>中位</th><th>P90</th><th>成功率</th></tr></thead>
             <tbody id="route-rows"></tbody>
           </table></div>
           <div class="latency-foot">首字耗时从开口算到首次上屏，每组最多保留近 30 次。服务异常和断线接续计为失败，未开口、主动提前停止和编辑阻塞不计入速度。</div>
@@ -2453,7 +2459,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
   const post = (msg) => { if (host) host.postMessage(msg); };
 
   const state = {
-    version: "4.8.0",
+    version: "5.0.0",
     preview: false,
     uiTheme: "system",
     systemDark: false,
@@ -2633,7 +2639,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     // Segmented controls
     setSegUI("micMode", o.micMode);
     setSegUI("silence", o.silence);
-    document.querySelectorAll(".punct-sym").forEach((el,i)=>el.textContent=(o.speechLanguage?".,?!":"。，？！")[i]);
+    document.querySelectorAll(".punct-sym").forEach((el,i)=>el.textContent=(effectiveLanguage()?".,?!":"。，？！")[i]);
     setSegUI("speechLanguage",o.speechLanguage);
     setSegUI("localServer",o.localServer?1:0);
     document.getElementById("server-fields").hidden=!o.localServer;
@@ -2648,7 +2654,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     }
     document.getElementById("customModel").placeholder=o.customProtocol===2?"资源 ID，例如 volc.seedasr.sauc.duration":"模型名称，例如 nova-3";
     document.getElementById("customUrl").placeholder=o.customProtocol===2?"wss://example.com/api/v3/sauc/bigmodel_async":"wss://example.com/v1/listen";
-    const qwen = o.provider === 0;
+    const currentProfile=o.accounts?.find(a=>a.id===o.accountId);
+    const qwen = (currentProfile?.vendor??o.provider) === 0;
+    const streaming = currentProfile?.streaming??o.streaming;
     for (const id of ["model-row","row-fast","row-warm"]) document.getElementById(id).style.display = qwen ? "" : "none";
     for (const name of ["dialect","sendWords","micMode"]) {
       const row = document.querySelector('[data-toggle-row="'+name+'"]') || document.querySelector('[data-seg="'+name+'"]')?.closest(".row");
@@ -2707,7 +2715,14 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         : "当前版本没有离线组件。断网时保留已输入的文字并停止听写。";
     }
 
-    document.getElementById("row-failover").classList.toggle("disabled", o.mode !== 0);
+    const timeoutRow=document.getElementById("row-failover");
+    const override=currentProfile?.timeoutMs||0;
+    const fixedLimit=o.mode===2||(!state.localAvailable&&!o.cloudFallback);
+    timeoutRow.classList.toggle("disabled",o.mode===1||fixedLimit||override>0);
+    timeoutRow.querySelector(".row-note").textContent=o.mode===1?tx("仅本地模式不连接云端。","Offline mode does not connect to cloud services."):
+      override?tx("当前账号已单独设置为 ","Account override · ")+override+" ms":
+      fixedLimit?tx("没有备用路径时最多等待 13 秒。","Allows 13 seconds when no fallback is available."):
+      "主账号的连接等待时间。启用备用账号后，整轮最多额外等待 1.8 秒。";
     document.getElementById("row-fast").classList.toggle("disabled", o.mode === 1);
     document.getElementById("row-warm").classList.toggle("disabled", o.mode === 1);
     document.getElementById("warm-note").textContent =
@@ -2715,9 +2730,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
       : o.warmIdle ? "常用时约 45 秒一次，久置后降至 4 分钟，断网或锁屏暂停"
       : "只在启动与听写后预连接一次，空闲时不轮询";
 
-    document.getElementById("row-polish").classList.toggle("disabled", !qwen || o.streaming);
+    document.getElementById("row-polish").classList.toggle("disabled", !qwen || streaming);
     document.getElementById("polish-note").textContent =
-      !qwen || o.streaming ? "仅千问 Message 模型提供口语整理" : "由千问在定稿时整理重复词和语气词";
+      !qwen || streaming ? "仅千问 Message 模型提供口语整理" : "由千问在定稿时整理重复词和语气词";
 
     const placeNotes = [
       "默认在屏幕底部居中，遇到输入框自动避让",
@@ -2747,7 +2762,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
 
   function renderMetrics(m) {
     if (!m) return;
-    state.metrics = m;
+    state.metrics = m;refreshAccountStats();
     const rows=document.getElementById("route-rows");rows.replaceChildren();
     for(const r of m.routes||[]){
       const tr=rows.insertRow();
@@ -3134,6 +3149,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         updateDirty();
         if (msg.metrics) renderMetrics(msg.metrics);
         switchTab(msg.initialTab || 0);
+        if(msg.openUpdates&&!msg.firstUse)openDownloads();
         scheduleTryRule(true);
         requestAnimationFrame(() => {
           positionGliders(true);
@@ -3190,6 +3206,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         }
         if (typeof msg.tab === "number") switchTab(msg.tab);
         if (msg.modal?.startsWith("guide"))guide(Number(msg.modal.slice(-1)));
+        if (msg.modal === "micPreset") $v("preset").click();
         if (msg.modal === "about") openAboutModal();
         if (msg.modal === "speed") openSpeedModal();
         if (msg.modal === "routes") scrollRoutes();
@@ -3215,6 +3232,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
   }
 
   /*features*/
+  /*five*/
   post({ type: "ready" });
 })();
 </script>

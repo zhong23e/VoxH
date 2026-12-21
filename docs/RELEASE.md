@@ -37,6 +37,14 @@ Start from the reviewed source archive, including dotfiles. Keep installed binar
 
 6. GitHub CLI 会向 `zhong23e/VoxH` 上传六个文件并生成未发布的预发布草稿。检查标签、说明、包名、隐私和下载内容，手动决定何时公开。发布后用新的 Windows 账户复测两个 README 的下载和 Agent 安装。The explicit upload creates a [draft](https://cli.github.com/manual/gh_release_create). Review before manually publishing. Check the real public links afterwards.
 
+## 5.0 本地核验 · Local review
+
+- 默认不签名。已配置当前用户签名证书和 SignTool 时，可向构建或打包脚本传入 `-CertificateThumbprint`。先校验签名者，再生成发行校验清单。签名路径需要独立验收。
+- 运行 `.\tools\New-WinGetManifest.ps1 -Validate` 生成完整便携包的本机清单并调用 WinGet 检查。清单引用未来公开的下载地址。通过本机验证不代表可在线安装或已提交。
+- 用完整版运行 [长测、控件及本地接续](BUILD.md)，中英文设置使用隔离示例。源码包只放文档截图和演示 GIF。视频、字幕、真实配置、调试目录与证书文件均留在包外。
+
+Signing is optional via `-CertificateThumbprint`. Verify the signer before computing final hashes. Generate and validate a local WinGet manifest with the command above, then verify public URLs separately after publication. Keep recordings, credentials, user profiles and signing material outside distribution archives.
+
 ## 发布边界 · Distribution
 
 - 完整版和 Lite 随包附带 MIT 及第三方声明。尚未配置代码签名证书。签名应先于生成最终 SHA-256。Keep license notices. If signing is introduced, sign before computing release checksums.

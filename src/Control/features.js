@@ -18,6 +18,7 @@ function setupHelp(el,vendor){
 const englishUI=document.documentElement.lang==="en";
 const languageLabel=englishUI?"简体中文":"English";
 function changeLanguage(){
+ if(!state.preview&&(getting||!$v("stop-compare").hidden))return showAlert(tx("请先结束测试或下载。","Finish the test or download first."));
  if(state.dirty&&!state.preview){showAlert("先保存更改再切换界面语言。");return;}
  post({type:"displayLanguage",english:!englishUI});
 }
@@ -42,8 +43,12 @@ $v("test-local").onclick=()=>{
  post({type:"testLocal",revision:localRevision,options:opts(),serverKey:$v("server-key").value,removeServerKey:!!state.removeServerKey});
 };
 let defaultMaps=[];
+function effectiveLanguage(){
+ const o=opts(),lang=o.accounts?.find(a=>a.id===o.accountId)?.languageMode;
+ return o.mode!==1&&lang>=0?lang:o.speechLanguage;
+}
 function updateCommandLanguage(){
- commandDefaults=defaultMaps[opts().speechLanguage];
+ commandDefaults=defaultMaps[effectiveLanguage()];
  $v("commands-map").value=opts().commandMap||commandDefaults;
 }
 const baseSection=$v("provider-note").closest(".section");
@@ -187,6 +192,7 @@ function names(){
 }
 function refreshProfile(){
  const o=opts(), active=activeId(),accounts=names(),a=o.accounts?.find(a=>a.id===active);
+ if(commandDefaults!==defaultMaps[effectiveLanguage()])updateCommandLanguage();
  if($v("active-account").value!==active)$v("probe-note").textContent="";
  $v("active-account").innerHTML=accounts.map(([id,t,ok])=>opt(id,t+(ok?"":" · 未配置"),id===active)).join("");
  $v("edit-account").style.display=a?"":"none";
@@ -196,7 +202,7 @@ function refreshProfile(){
     const q=a.vendor===0;
     for(const id of ["dialect","sendWords","micMode"]){
       const row=document.querySelector('[data-toggle-row="'+id+'"]')||document.querySelector('[data-seg="'+id+'"]')?.closest(".row");
-      if(row)row.classList.toggle("disabled",!q||(id==="dialect"&&o.speechLanguage===1));
+      if(row)row.classList.toggle("disabled",!q||(id==="dialect"&&effectiveLanguage()===1));
     }
     state.configured=true;
     if(o.mode!==1)$v("status-text").textContent=(o.mode===0?"自动切换":"仅云端")+" · "+a.name;
@@ -225,11 +231,12 @@ function selectAccount(id){
 $v("active-account").onchange=e=>selectAccount(e.target.value);
 $v("backup-enable").onclick=()=>{opts().cloudFallback=!opts().cloudFallback;syncAllUI(true);};
 function testService(){
+ if(opts().mode===1)return showAlert(tx("仅本地模式不连接云端。","Offline mode does not connect to cloud services."));
  const id=activeId(),o=opts(),key=o.accountId?accountKeys[id]:drafts[o.provider];
  if(key?.remove){$v("probe-note").textContent="该密钥待移除";return;}
  const profile=o.accounts.find(a=>a.id===id);
  const target=profile?.vendor===3?profile.url:!profile&&o.provider===3?o.customUrl:vendors[profile?.vendor??o.provider];
- openModal("测试连接","将使用该账号的密钥连接 "+safe(target)+"，只验证实时连接握手，不录音、不发送文本。仅本地模式下，此次测试也会联网。",[
+ openModal("测试连接","将使用该账号的密钥连接 "+safe(target)+"，只验证实时连接握手，不录音、不发送文本。",[
  {label:"取消",ghost:true},{label:"连接",primary:true,onClick:()=>{
  $v("probe-note").textContent="正在连接…";$v("inspect-account").disabled=true;
  post({type:"testService",id,options:o,key:key||""});}}]);
@@ -243,24 +250,37 @@ function accountForm(a){
  <div id="a-custom" class="fx-form"><label>协议${extraSelect("a-proto",["Deepgram · Token","Deepgram · Bearer","豆包 · API Key"].map((t,i)=>opt(i,t,i===(a?.protocol||0))).join(""))}</label>
  <input id="a-url" class="input" placeholder="wss://… 完整地址，不带参数" value="${safe(a?.url||"")}">
  <input id="a-model" class="input" placeholder="模型或资源 ID" value="${safe(a?.model||"")}"></div>
+ ${accountSettings(a)}
  <label>API Key<input id="a-key" class="input" type="password" autocomplete="off" maxlength="512" placeholder="${a?"留空沿用原密钥":"输入此账号的密钥"}"></label>
  <div class="row-note" id="a-error">修改服务后需要重新填入密钥。保存设置后生效。</div></div>`;
  const controls=[{label:"取消",ghost:true},{label:"使用此账号",primary:true,close:false,onClick:()=>{
    const val=n=>$v("a-"+n).value.trim(),vendor=Number(val("vendor"));
-   const next={id,name:val("name"),vendor,streaming:vendor===0&&val("stream")==="1",protocol:vendor===3?Number(val("proto")):0,url:vendor===3?val("url"):"",model:vendor===3?val("model"):""};
+   const next={id,name:val("name"),vendor,...profileOptions(vendor,val),streaming:vendor===0&&val("stream")==="1",protocol:vendor===3?Number(val("proto")):0,url:vendor===3?val("url"):"",model:vendor===3?val("model"):""};
    const warn=t=>$v("a-error").textContent=t;
+   const used=new Set();
+   for(const raw of next.terms.split("\n")){
+     const line=raw.trim();if(!line||line.startsWith("#"))continue;
+     const pair=line.split("=").map(t=>t.trim()),key=pair[0].toLowerCase();
+     if(pair.length>2||pair.some(t=>!t||t.length>64)||used.has(key)||used.size>=300){
+       $v("profile-detail").open=true;$v("a-terms").focus();
+       return warn(tx("请检查账号词条。每行一条，原词不能重复。","Check vocabulary. Use one unique source per line."));
+     }
+     used.add(key);
+   }
    if(!next.name||o.accounts.some(x=>x.id!==id&&x.name===next.name))return warn("请填写唯一的账号名称。");
    if(vendor===3&&(!/^wss:\/\/[^?#@\s]+$/i.test(next.url)||!/^[a-zA-Z0-9._-]{1,100}$/.test(next.model)))return warn("请检查 WSS 地址及模型名称。");
    const changed=!a||["vendor","url","model","protocol"].some(k=>next[k]!==a[k]);
    if((changed||val("key"))&&!/^[!-~]{8,512}$/.test(val("key")))return warn("请重新填写此服务对应的密钥。");
    if(val("key"))accountKeys[id]=val("key");
    o.accounts=a?o.accounts.map(x=>x.id===id?next:x):[...o.accounts,next];
-   closeModal();selectAccount(id);
+   closeModal();
+   if(activeId()===id){syncAllUI(true);scheduleTryRule(true);}
+   else selectAccount(id);
  }}];
  if(a)controls.unshift({label:"删除",ghost:true,close:false,onClick:()=>openModal("删除账号","保存设置后删除「"+safe(a.name)+"」和对应的本地密钥。",[{label:"取消"},{label:"删除",primary:true,onClick:()=>{
    delete accountKeys[id];o.accounts=o.accounts.filter(x=>x.id!==id);o.backups=o.backups.filter(b=>b!==id);selectAccount(String(o.provider));}}])});
  openModal(a?"编辑语音账号":"添加语音账号",html,controls);
- const show=()=>{$v("a-stream-wrap").hidden=$v("a-vendor").value!=="0";$v("a-custom").hidden=$v("a-vendor").value!=="3";};
+ const show=()=>{$v("a-heat-row").hidden=$v("a-vendor").value!=="0";$v("a-stream-wrap").hidden=$v("a-vendor").value!=="0";$v("a-custom").hidden=$v("a-vendor").value!=="3";};
  show();$v("a-key").value=accountKeys[id]||"";
  for(const id of ["a-vendor","a-url","a-model","a-proto"])$v(id).oninput=()=>{$v("a-key").value="";show();};
 }
@@ -286,7 +306,7 @@ function drawScopes(){
    const n=words.split(/\n/).filter(t=>t.trim()&&!t.startsWith("#")).length;
    return englishUI?n+(n===1?" rule":" rules"):n+" 条规则";
  };
- $v("scope-list").innerHTML=rules.map((r,i)=>`<div class="row"><div class="row-info"><div class="row-title">${safe(r.process)}</div><div class="row-note">${r.enabled?scopeLabels[r.mode]:"已暂停"} · ${countLabel(r.words)}</div></div><div class="fx-tools">${button("scopeToggle"+i,r.enabled?"暂停":"启用")}${button("scopeEdit"+i,"编辑")}</div></div>`).join("");
+ $v("scope-list").innerHTML=rules.map((r,i)=>`<div class="row"><div class="row-info"><div class="row-title">${safe(r.process)}</div><div class="row-note">${r.enabled?scopeLabels[r.mode]:"已暂停"} · ${countLabel(r.words)} · ${safe(appStyles.find(a=>a[0]===(r.style||"inherit"))?.[1]||"")}</div></div><div class="fx-tools">${button("scopeToggle"+i,r.enabled?"暂停":"启用")}${button("scopeEdit"+i,"编辑")}</div></div>`).join("");
  rules.forEach((r,i)=>{$v("scopeToggle"+i).onclick=()=>{r.enabled=!r.enabled;drawScopes();updateDirty();};$v("scopeEdit"+i).onclick=()=>scopeForm(i);});
 }
 function scopeForm(i){
@@ -294,7 +314,7 @@ function scopeForm(i){
  const actions=[{label:"取消",ghost:true},{label:"完成",primary:true,close:false,onClick:()=>{
     const p=$v("scope-name").value.trim().replace(/\.exe$/i,"");
     if(!p||/[\\\/:*?"<>|]/.test(p)||all.some((x,j)=>i!==j&&x.process.toLowerCase()===p.toLowerCase())){$v("scope-message").textContent="请使用不重复的进程名，不带路径。";return;}
-    const next={process:p,mode:$v("scope-mode").value,words:$v("scope-words").value,enabled:r.enabled};
+    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,words:$v("scope-words").value,enabled:r.enabled};
     if(i<0)all.push(next);else all[i]=next;
     closeModal();drawScopes();updateDirty();
  }}];
@@ -302,6 +322,7 @@ function scopeForm(i){
  openModal("应用规则",`<div class="fx-form"><label>程序名<input id="scope-name" class="input" placeholder="例如 Code.exe、WeChat.exe" maxlength="100" value="${safe(r.process)}"></label>
  <label>输入权限${extraSelect("scope-mode",Object.entries(scopeLabels).map(([k,v])=>opt(k,v,r.mode===k)).join(""))}</label>
  <div id="scope-message" class="row-note">严格模式只允许确认可编辑的输入框。兼容模式用于可信的自绘窗口，部分特殊窗口无法判断密码状态。</div>
+ ${labelField(tx("写作习惯","Writing style"),choices("scope-style",appStyles,r.style||"inherit"))}
  <label>此应用的词典<textarea id="scope-words" class="dict-area" placeholder="原词=正确写法，每行一条" maxlength="39000">${safe(r.words)}</textarea></label>
  <div class="row-note">开启千问云端热词时，合规词条可能随识别发送。</div></div>`,actions);
 }
@@ -322,10 +343,12 @@ function setExtras(msg){
   if(msg.firstUse){firstTime=true;chosen=state.localAvailable?'local':'cloud';guide(1);}
 }
 function extraMessage(msg){
+ if(fiveMessage(msg))return true;
  if(msg.type==="localTestResult"){$v("test-local").disabled=false;if(msg.revision===localRevision)$v("test-local-note").textContent=msg.note;return true;}
  if(msg.type==="fieldResult"){$v("inspect-field").disabled=false;$v("field-result").textContent=msg.note;return true;}
  if(msg.type==="phraseResult"){$v("phrase-result").textContent=msg.text;return true;}
  if(msg.type==="report"){
+  $v("report-copy").disabled=false;$v("report-copy").textContent=tx("复制报告","Copy report");
   $v("diag-results").innerHTML=Object.entries(msg.data).map(([k,v])=>`<div><span>${safe(k)}</span><strong>${safe(v)}</strong></div>`).join("");return true;
  }
  if(msg.type==="probeResult"){
@@ -334,7 +357,7 @@ function extraMessage(msg){
  }
  if(msg.type==="micList"){
    if(msg.revision!==deviceVersion)return true;
-   inputs=msg.inputs||[];refreshEveryday();drawChoices($v("guide-mic"),guideMic);
+   systemMic=msg.systemMic||"";inputs=msg.inputs||[];refreshEveryday();drawChoices($v("guide-mic"),guideMic);
    if(!micBusy){
      const area=$v(wizardStep===2?"mic-note":"device-note");
      const missing="未找到麦克风，请检查连接并刷新设备。";
@@ -375,7 +398,7 @@ function refreshStyle(){
  const mask=styleMask();
  const inner=mask===2&&!!opts().innerCommas;
  for(const [id,,bits] of styles)$v("writing-style").querySelector('[data-style="'+id+'"]').setAttribute("aria-pressed",String(bits===mask&&(id!=="inner"||inner)));
- const en=opts().speechLanguage===1||englishUI;
+ const en=effectiveLanguage()===1||englishUI;
  $v("style-note").textContent=inner?"逗号后有正文才显示，过滤其他常见自动标点。手动调整下方开关会退出此模式。":"仅调整下方四种自动标点，仍可单独修改。示例取决于识别结果。";
  if(inner){
    $v("style-example").textContent=en?"It started raining, so I went home":"外面下雨了，所以我先回家";
@@ -409,6 +432,7 @@ function drawChoices(select,id){
  select.title=select.selectedOptions[0]?.textContent||"";
 }
 function refreshEveryday(){
+ refreshFive();
  refreshStyle();
  drawChoices($v("device-id"),opts().captureId||"");
  const pinned=!!opts().captureId;
@@ -433,7 +457,7 @@ function checkMic(guided){
  micBusy=true;
  $v(guided?"mic-start":"device-check").textContent="停止测试";
  $v(guided?"mic-note":"device-note").textContent="正在本机检测，请说话…";
- post({type:"testMic",test:++testNumber,captureId:guided?guideMic:opts().captureId,speech:opts().speechCapture});
+ post({type:"testMic",test:++testNumber,captureId:guided?guideMic:opts().captureId,speech:opts().speechCapture,options:opts()});
 }
 $v("device-id").onchange=e=>{
  const id=e.target.value;endMicCheck();opts().captureId=id;refreshEveryday();updateDirty();

@@ -62,7 +62,7 @@ static class ReleaseChecks {
             if(++attempts==3)throw new ProviderFailure("fixture");
             return Task.FromResult<WebSocket>(attempts==1?first:second);
         },null,_=>true);}catch(ProviderFailure){}
-        check(group.rejected.SequenceEqual(new[]{(CloudVendor.Qwen,true),(CloudVendor.Qwen,false)})&&attempts==3,"separate rejected Message and Streaming statistics");
+        check(group.rejected.Select(o=>(o.Provider,o.Streaming)).SequenceEqual(new[]{(CloudVendor.Qwen,true),(CloudVendor.Qwen,false)})&&attempts==3,"separate rejected Message and Streaming statistics");
     }
     using(var stopped=new Session(p)){
         int attempts=0;

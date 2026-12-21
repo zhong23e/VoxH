@@ -11,7 +11,7 @@
     <AssemblyName>VoxH.Settings</AssemblyName>
     <Product>VoxH</Product>
     <Company>Zhong</Company>
-    <Version>4.8.0</Version>
+    <Version>5.0.0</Version>
     <ApplicationIcon>..\VoxH.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -23,8 +23,9 @@
     <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <Compile Include="../Language.cs;../LocalEndpoint.cs;../Profiles.cs;../ServiceSpec.cs;../VoiceActions.cs;../CaptureTools.cs;../SpeechCapture.cs;../MicSample.cs;../Art.cs;../Capsule.cs;../Bridge.cs;../Cue.cs;../DictationText.cs;../Indicator.cs;../Lens.cs;../Local.cs;../Meter.cs;../Metrics.cs;../Startup.cs;../Vp.cs"/>
+    <Compile Include="../GitHubReleases.cs;../Language.cs;../LocalEndpoint.cs;../Profiles.cs;../ServiceSpec.cs;../VoiceActions.cs;../CaptureTools.cs;../SpeechCapture.cs;../MicSample.cs;../Art.cs;../Capsule.cs;../Bridge.cs;../Cue.cs;../DictationText.cs;../Indicator.cs;../Lens.cs;../Local.cs;../Meter.cs;../Metrics.cs;../Startup.cs;../Vp.cs"/>
     <EmbeddedResource Include="soundfield.js" LogicalName="VoxH.soundfield.js"/>
+    <EmbeddedResource Include="five.js" LogicalName="VoxH.five.js"/>
     <EmbeddedResource Include="features.js" LogicalName="VoxH.features.js"/>
     <EmbeddedResource Include="welcome.css" LogicalName="VoxH.welcome.css"/>
     <EmbeddedResource Include="ui.html" LogicalName="VoxH.ui.html"/>

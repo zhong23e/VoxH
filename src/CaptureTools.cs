@@ -106,9 +106,36 @@ internal readonly record struct CaptureDevice(string Id,bool Muted) {
  }
 }
 
+// Stored by endpoint ID. Missing or new hardware inherits the global options.
+sealed record MicPreset(string Id,int Distance,bool Speech,int Suppression,int Gain,int Quiet){
+ public static void Validate(MicPreset[] devices){
+  var ids=new HashSet<string>();
+  foreach(var d in devices??[])if(d==null||string.IsNullOrWhiteSpace(d.Id)||d.Id.Length>512||!ids.Add(d.Id)||
+    d.Distance is <0 or >1||d.Suppression is <0 or >2||d.Gain is <50 or >200||d.Quiet is not (0 or 20 or 45 or 90))
+     throw new FormatException(Language.English?"Invalid microphone profile.":"麦克风配置无效。");
+ }
+ public static MicPreset Find(Options o,string id)=>o.Devices?.FirstOrDefault(d=>d.Id==id);
+ public Options Apply(Options o)=>o with{MicMode=(CaptureMode)Distance,SpeechCapture=Speech,Denoise=Suppression>0,QuietSeconds=Quiet};
+}
+sealed class FrameFilter {
+ readonly NoiseControl noise;
+ readonly int gain;
+ public FrameFilter(bool denoise,MicPreset profile){
+  int level=profile?.Suppression??(denoise?2:0);
+  noise=level==0?null:new NoiseControl(level==1);
+  gain=profile?.Gain??100;
+ }
+ public void Process(Span<byte> bytes){
+  noise?.Process(bytes);
+  if(gain==100)return;
+  foreach(ref short value in MemoryMarshal.Cast<byte,short>(bytes))
+   value=(short)Math.Clamp(value*gain/100,short.MinValue,short.MaxValue);
+ }
+}
+
 // Low-cut and soft adaptive suppression. Each 20 ms frame retains its duration.
 // Very short high-crest transients are attenuated only outside voiced runs.
-sealed class NoiseControl {
+sealed class NoiseControl(bool light=false) {
  float previous,filtered,gain=1,baseline=72;
  int hold;
  public void Process(Span<byte> bytes){
@@ -126,6 +153,7 @@ sealed class NoiseControl {
   if(rms>baseline*2.4f&&!spike)hold=8;
   else if(hold>0)hold--;
   float target=spike?.28f:hold>0?1f:Math.Clamp((rms/baseline-.68f)*.72f,.17f,1f);
+  if(light)target=.55f+.45f*target;
   float k=target>gain?.14f:spike?.18f:.012f;
   for(int i=0;i<a.Length;i++){gain+=(target-gain)*k;a[i]=(short)(gain*a[i]);}
  }

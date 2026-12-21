@@ -89,7 +89,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         cls.StartsWith("GLFW",StringComparison.OrdinalIgnoreCase);
     public static bool IsFastFallback(nint window,nint focus)=>
         IsSelfDrawnClass(WindowClass(focus))||IsSelfDrawnClass(WindowClass(window));
-    public static bool IsHardBlocked(nint window,nint focus) {
+    public static bool IsHardBlocked(nint window,nint focus,bool composer=false,bool caret=false) {
         if(window==0||!IsWindowEnabled(window)||IsShellClass(WindowClass(window)))return true;
         if(focus!=0) {
             string cls=WindowClass(focus);
@@ -101,21 +101,45 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         }
         try {
             var el=Client.GetFocusedElementBuildCache(Cache);
+            if(composer&&(el==null||el.CachedHasKeyboardFocus==0||
+               (!caret&&el.CachedControlType!=UIA_EditControlTypeId&&el.CachedAriaRole is not ("textbox" or "searchbox"))))return true;
             if(el!=null) {
                 if(el.CachedIsPassword!=0||el.CachedIsEnabled==0||el.CachedControlType is 50000 or 50002 or 50005 or 50007 or 50011 or 50013 or 50019 or 50024)return true;
-                if(Available(el,UIA_IsValuePatternAvailablePropertyId)&&
-                   el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is true)return true;
+                if(Available(el,UIA_IsValuePatternAvailablePropertyId)){
+                    var readOnly=el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1);
+                    if(readOnly is true||composer&&readOnly is not false)return true;
+                }
             }
-        }catch{return !IsFastFallback(window,focus);}
+        }catch{return composer||!IsFastFallback(window,focus);}
         return false;
     }
-    public static EditorTarget TryFallback(nint window,nint focus) {
-        if(IsHardBlocked(window,focus))return null;
+    // KuGou exposes a focused Edit with a writable Value pattern, but no HWND or
+    // runtime ID of its own. Never treat the entire player as a text editor.
+    public bool KuGouSearch=>Fallback&&Id is [-24, ..];
+    internal static EditorTarget SearchIdentity(nint focus,int owner,int provider,Rectangle box,
+            bool focused,bool enabled,bool password,bool writable) {
+        if(focus==0||owner<=0||provider!=owner||!focused||!enabled||password||!writable||
+           box.Width<=0||box.Height<=0)return null;
+        return new([-24,owner,unchecked((int)focus),box.X,box.Y,box.Width,box.Height],box,Search:true,Fallback:true);
+    }
+    public static bool IsKuGouWindow(nint focus)=>WindowClass(focus).Equals("kugou_ui",StringComparison.OrdinalIgnoreCase);
+    public static EditorTarget ReadKuGou(nint focus,int owner){
+        if(!IsKuGouWindow(focus)||!IsWindowEnabled(focus))return null;
+        var el=Client.GetFocusedElementBuildCache(Cache);
+        if(el==null||el.CachedControlType!=UIA_EditControlTypeId)return null;
+        return SearchIdentity(focus,owner,el.CurrentProcessId,Rect(el.CachedBoundingRectangle),
+            el.CachedHasKeyboardFocus!=0,el.CachedIsEnabled!=0,el.CachedIsPassword!=0,
+            Available(el,UIA_IsValuePatternAvailablePropertyId)&&
+            el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is false);
+    }
+    public bool Composer=>Fallback&&Id is [-25, ..];
+    public static EditorTarget TryFallback(nint window,nint focus,bool composer=false,bool caret=false) {
+        if(IsHardBlocked(window,focus,composer,caret))return null;
         nint target=focus!=0?focus:window;
         if(!GetWindowRect(target,out var rect)||rect.right<=rect.left||rect.bottom<=rect.top) {
             if(!GetWindowRect(window,out rect))rect=default;
         }
-        return new(new[]{-23,unchecked((int)window),unchecked((int)target)},Rect(rect),Fallback:true);
+        return new(new[]{composer?-25:-23,unchecked((int)window),unchecked((int)target)},Rect(rect),Fallback:true);
     }
     static Rectangle Rect(tagRECT rect)=>rect.right>rect.left&&rect.bottom>rect.top?
         Rectangle.FromLTRB(rect.left,rect.top,rect.right,rect.bottom):Rectangle.Empty;

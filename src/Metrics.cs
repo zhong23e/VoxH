@@ -18,7 +18,7 @@ enum CapturePath { Unknown, Standard, Speech, Compatibility }
 enum Handoff { None, NoKey, Unavailable, Account, Timeout, Interrupted, NoResult }
 sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,long Written,long Speech,
                      long AudioMs,int Characters,Usage Bill,bool Retried,bool Reused=false,
-                     bool Cloud=true,bool Offline=false,long LocalReady=0,long CloudMs=0,int Reopens=0,long Sequence=0,bool Blocked=false,int Corrections=0,bool Streaming=false,CloudVendor Provider=CloudVendor.Qwen,bool Failed=false,Handoff Reason=Handoff.None,int Swaps=0,CapturePath Capture=CapturePath.Unknown) {
+                     bool Cloud=true,bool Offline=false,long LocalReady=0,long CloudMs=0,int Reopens=0,long Sequence=0,bool Blocked=false,int Corrections=0,bool Streaming=false,CloudVendor Provider=CloudVendor.Qwen,bool Failed=false,Handoff Reason=Handoff.None,int Swaps=0,CapturePath Capture=CapturePath.Unknown,bool Server=false,int Parts=1) {
     public string Advice=>this switch{
         {Written:>0}=>"最近一次听写已写入文字。",
         {Heard:>0} or {Blocked:true}=>"已识别但未写入。请结束选词，并检查目标输入框。",
@@ -33,7 +33,7 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
     };
     public long FromSpeech=>Speech>0&&Written>=Speech?Written-Speech:0;
     public static string Ms(long value)=>value>0?$"{value:N0} ms":"—";
-    public string Route=>Offline?(Cloud?Provider.Label()+"转离线":"本地离线"):Provider!=CloudVendor.Qwen?Provider.Label():Streaming?"千问 Streaming":"千问 Message";
+    public string Route=>Server?"本机服务":Offline?(Cloud?Provider.Label()+"转离线":"本地离线"):Provider!=CloudVendor.Qwen?Provider.Label():Streaming?"千问 Streaming":"千问 Message";
     public string RouteNote=>Reason switch{
         Handoff.NoKey=>"未配置云端账号，直接使用本地识别",
         Handoff.Unavailable=>"网络不可用或刚发生连续故障，直接使用本地识别",
@@ -46,6 +46,7 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
         _ when Swaps>0=>$"尝试了 {Swaps} 个备用账号，未完成连接",
         _ when Reused&&Ready>0=>"复用了已有连接",
         _ when Retried&&Ready>0=>"重新连接成功",
+        _ when Server=>"本机服务",
         _ when Offline=>"本地识别",
         _ when Ready>0=>"使用新连接",
         _=>"未完成连接"
@@ -65,30 +66,64 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
 // A switch counts against the attempted cloud, never as a slow local sample.
 sealed record RouteRow(long Count,long Median,long P90,long Failed,long Spread,long LastSuccess=0,int Streak=0);
 static class Routes {
-    public static readonly string[] Names={"千问 Message","千问 Streaming","豆包","Deepgram","自定义","本地"};
+    public static readonly string[] Names={"千问 Message","千问 Streaming","豆包","Deepgram","自定义","本地","本机服务"};
     public static int[][] Add(int[][] previous,Sample s){
         int[][] rows=Names.Select((_,i)=>(previous?.ElementAtOrDefault(i)??[]).TakeLast(30).ToArray()).ToArray();
-        int at=!s.Cloud?5:s.Provider==CloudVendor.Qwen?(s.Streaming?1:0):(int)s.Provider+1;
-        bool failed=s.Failed||s.Cloud&&s.Offline;
-        if(!failed&&(s.Blocked||s.FromSpeech<=0))return rows;
-        rows[at]=rows[at].Append(failed?0:(int)Math.Min(s.FromSpeech,int.MaxValue)).TakeLast(30).ToArray();
+        int at=s.Server?6:!s.Cloud?5:s.Provider==CloudVendor.Qwen?(s.Streaming?1:0):(int)s.Provider+1;
+        if(Outcome(s) is int value)rows[at]=Append(rows[at],value);
         return rows;
     }
-    public static RouteRow[] Summary(int[][] rows)=>Names.Select((_,i)=>{
-        var r=rows?.ElementAtOrDefault(i)?.TakeLast(30).ToArray()??[];
+    internal static int? Outcome(Sample s)=>s.Failed||s.Cloud&&s.Offline?0:
+        s.Blocked||s.FromSpeech<=0?null:(int)Math.Min(s.FromSpeech,int.MaxValue);
+    internal static int[] Append(int[] row,int value)=>(row??[]).Append(value).TakeLast(30).ToArray();
+    public static RouteRow[] Summary(int[][] rows)=>Names.Select((_,i)=>Summarize(rows?.ElementAtOrDefault(i))).ToArray();
+    internal static RouteRow Summarize(int[] values){
+        var r=values?.TakeLast(30).ToArray()??[];
         var ok=r.Where(v=>v>0).Order().ToArray();
         int n=ok.Length;
         long mid=n==0?0:((long)ok[n/2]+ok[(n-1)/2])/2;
         long p90=n==0?0:ok[(9*n-1)/10];
         return new RouteRow(r.Length,mid,p90,r.Length-n,p90-mid,r.LastOrDefault(x=>x>0),r.Reverse().TakeWhile(x=>x==0).Count());
+    }
+}
+// Opaque local buckets are separate from diagnostics. Only numeric summaries
+// in saved profile order cross the engine/settings bridge.
+sealed record AccountRow(long Count,long Median,long Failed);
+static class AccountStats {
+    public static string Key(Options o){
+        string target=o.Provider==CloudVendor.Custom?o.Binding():"";
+        string key=$"{Profiles.Id(o)}/{(int)o.Provider}/{target}";
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
+    }
+    public static IEnumerable<Options> Slots(Options raw){
+        foreach(var v in Enum.GetValues<CloudVendor>())yield return raw with{Provider=v,AccountId=""};
+        foreach(var a in Profiles.List(raw))yield return a.Apply(raw);
+    }
+    internal static AccountRow[] Summary(Totals t,Options raw)=>Slots(raw).Select(o=>{
+        var row=Routes.Summarize(t.AccountOutcomes?.GetValueOrDefault(Key(o)));
+        return new AccountRow(row.Count,row.Median,row.Failed);
     }).ToArray();
+    internal static Totals Record(Totals t,Options o,int? value){
+        if(value==null)return t;
+        var buckets=t.AccountOutcomes??new();
+        var key=Key(o);
+        buckets[key]=Routes.Append(buckets.GetValueOrDefault(key),value.Value);
+        return t with{AccountOutcomes=buckets};
+    }
+    internal static Totals Prune(Totals t,Options raw,Func<Options,bool> configured){
+        if(t.AccountOutcomes==null)return t;
+        var valid=Slots(raw).Where(configured).Select(Key).ToHashSet();
+        var keep=t.AccountOutcomes.Where(p=>valid.Contains(p.Key)&&p.Value!=null)
+            .ToDictionary(p=>p.Key,p=>p.Value.TakeLast(30).ToArray());
+        return t with{AccountOutcomes=keep};
+    }
 }
 sealed record Totals(long Sessions=0,long Characters=0,long AudioMs=0,long TokensIn=0,long TokensOut=0,long Billed=0,
-                     long Offline=0,long Switched=0,long RemoteMs=0,long Restarts=0,long OtherCloud=0,int[][] Outcomes=null) {
+                     long Offline=0,long Switched=0,long RemoteMs=0,long Restarts=0,long OtherCloud=0,int[][] Outcomes=null,Dictionary<string,int[]> AccountOutcomes=null) {
     public decimal Price=>new Usage(TokensIn,TokensOut).Price;
     public Totals Add(Sample s)=>new(Sessions+1,Characters+s.Characters,AudioMs+s.AudioMs,
         TokensIn+(s.Bill?.Input??0), TokensOut+(s.Bill?.Output??0), Billed+(s.Bill==null?0:1),
-        Offline+(s.Offline&&!s.Cloud?1:0),Switched+(s.Offline&&s.Cloud?1:0),RemoteMs+s.CloudMs,Restarts+s.Reopens,OtherCloud+(s.Cloud&&s.Provider!=CloudVendor.Qwen?1:0),Routes.Add(Outcomes,s));
+        Offline+(s.Offline&&!s.Cloud?1:0),Switched+(s.Offline&&s.Cloud?1:0),RemoteMs+s.CloudMs,Restarts+s.Reopens,OtherCloud+(s.Cloud&&s.Provider!=CloudVendor.Qwen?1:0),Routes.Add(Outcomes,s),AccountOutcomes);
 }
 sealed record Latency(long Count=0,long Median=0,long P90=0,long Worst=0,long Second=0,long Third=0,
     long Silent=0,long Missing=0,long Blocked=0,long Cold=0,long Reused=0,long ColdP90=0,long ReusedP90=0);
@@ -120,7 +155,7 @@ static class Metrics {
     static Totals Load(){
         try {
             if(Local.Current.SaveStats&&File.Exists(PathName))
-                return JsonSerializer.Deserialize<Totals>(File.ReadAllBytes(PathName))??new();
+                return AccountStats.Prune(JsonSerializer.Deserialize<Totals>(File.ReadAllBytes(PathName))??new(),Local.Current,Profiles.Has);
         }catch{}
         return new();
     }
@@ -129,15 +164,18 @@ static class Metrics {
     public static Sample Last {get;private set;}
     static History history=new();
     public static Latency Speed {get;private set;}=new();
-    public static void Receive(Totals totals,Sample last,Latency speed,bool error,RouteRow[] comparison){
-        Comparison=comparison;
+    public static AccountRow[] Accounts {get;private set;}=AccountStats.Summary(All,Local.Current);
+    public static void Receive(Totals totals,Sample last,Latency speed,bool error,RouteRow[] comparison,AccountRow[] accounts){
+        Accounts=accounts;Comparison=comparison;
         All=totals;Last=last;Speed=speed;StorageError=error;
         Changed?.Invoke();
     }
     public static RouteRow[] Comparison {get;private set;}=Routes.Summary(All.Outcomes);
     public static bool StorageError {get;private set;}
     // Called on the UI thread at the end of a session or from the preferences panel.
-    public static void Record(Sample s) {
+    public static void Record(Sample s,Options account) {
+        if(s.Cloud)All=AccountStats.Record(All,account,Routes.Outcome(s));
+        RefreshAccounts();
         history.Add(s);Last=history.Latest;Speed=history.Snapshot();All=All.Add(s);Comparison=Routes.Summary(All.Outcomes);
         if(Local.Current.SaveStats)PersistSoon();
         Changed?.Invoke();
@@ -178,8 +216,13 @@ static class Metrics {
             StorageError=false;
         }catch{StorageError=true;}
     }
-    public static void Reject(CloudVendor provider,bool streaming){
-        var failure=new Sample(0,0,0,0,0,0,0,0,0,null,false,Provider:provider,Streaming:streaming,Failed:true);
+    public static void RefreshAccounts(){
+        All=AccountStats.Prune(All,Local.Current,Profiles.Has);
+        Accounts=AccountStats.Summary(All,Local.Current);
+    }
+    public static void Reject(Options rejected){
+        All=AccountStats.Record(All,rejected,0);
+        var failure=new Sample(0,0,0,0,0,0,0,0,0,null,false,Provider:rejected.Provider,Streaming:rejected.Streaming,Failed:true);
         All=All with{Outcomes=Routes.Add(All.Outcomes,failure)};
     }
     public static void ResetCustom(){
@@ -189,6 +232,6 @@ static class Metrics {
         if(Local.Current.SaveStats)Persist(true);
     }
     public static void Clear() {
-        Last=null;All=new();Comparison=Routes.Summary(null);history=new();Speed=new();Persist(false);Changed?.Invoke();
+        Last=null;All=new();Accounts=[];Comparison=Routes.Summary(null);history=new();Speed=new();Persist(false);Changed?.Invoke();
     }
 }

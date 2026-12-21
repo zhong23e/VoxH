@@ -2,16 +2,19 @@ using System.Text.Json;
 using System.Text;
 using System.Security.Cryptography;
 
-sealed record VoiceAccount(string Id,string Name,CloudVendor Vendor,bool Streaming=false,string Url="",string Model="",int Protocol=0){
+sealed record VoiceAccount(string Id,string Name,CloudVendor Vendor,bool Streaming=false,string Url="",string Model="",int Protocol=0,
+    int LanguageMode=-1,int TimeoutMs=0,string Terms="",bool? Hotwords=null){
     public bool ValidId=>Guid.TryParseExact(Id,"N",out var id)&&id.ToString("N")==Id;
     public string PathName()=>ValidId?"account-"+Id+".bin":throw new InvalidDataException();
     public Options Apply(Options o)=>o with{AccountId=Id,Provider=Vendor,Streaming=Vendor==CloudVendor.Qwen&&Streaming,
-        CustomUrl=Url,CustomModel=Model,CustomProtocol=Protocol};
+        CustomUrl=Url,CustomModel=Model,CustomProtocol=Protocol,
+        SpeechLanguage=LanguageMode<0?o.SpeechLanguage:LanguageMode,FailoverMs=TimeoutMs==0?o.FailoverMs:TimeoutMs,
+        AccountWords=Terms??"",SendWords=Vendor==CloudVendor.Qwen&&(Hotwords??o.SendWords)};
     public byte[] Entropy()=>Encoding.UTF8.GetBytes($"VoxH/{PathName()}/{(int)Vendor}/{(Vendor==CloudVendor.Custom?Apply(new()).Binding():"")}");
     public bool SameTarget(VoiceAccount other)=>other!=null&&Id==other.Id&&Vendor==other.Vendor&&
         (Vendor!=CloudVendor.Custom||Apply(new()).Binding()==other.Apply(new()).Binding());
 }
-sealed record AppRule(string Process,string Mode="auto",string Words="",bool Enabled=true);
+sealed record AppRule(string Process,string Mode="auto",string Words="",bool Enabled=true,string Style="inherit");
 static class Profiles {
     public static VoiceAccount[] List(Options o)=>o.Accounts??[];
     public static string Id(Options o)=>string.IsNullOrEmpty(o.AccountId)?((int)o.Provider).ToString():o.AccountId;
@@ -20,7 +23,10 @@ static class Profiles {
         var a=List(o).FirstOrDefault(a=>a.Id==id&&a.ValidId);
         return a==null?throw new InvalidDataException():a.Apply(o);
     }
-    public static Options Primary(Options raw)=>Resolve(raw,Id(raw));
+    public static Options Primary(Options raw){
+        var resolved=Resolve(raw,Id(raw));
+        return raw.Mode==RecognitionMode.Offline?resolved with{SpeechLanguage=raw.SpeechLanguage,AccountWords="",SendWords=false}:resolved;
+    }
     public static IEnumerable<Options> Chain(Options raw){
         var first=Primary(raw);yield return first;
         if(raw.Mode!=RecognitionMode.Auto||!raw.CloudFallback)yield break;
@@ -33,7 +39,7 @@ static class Profiles {
         var ids=new HashSet<string>{"0","1","2","3"};
         foreach(var a in List(o)){
             if(a==null||!a.ValidId||!ids.Add(a.Id)||!Enum.IsDefined(a.Vendor)||string.IsNullOrWhiteSpace(a.Name)||
-               a.Name.Length>36||a.Name.Any(char.IsControl)||a.Vendor==CloudVendor.Custom&&!a.Apply(o).ValidEndpoint())return false;
+               a.LanguageMode is <-1 or >1||a.TimeoutMs is not (0 or 1600 or 2800 or 4500)||a.Name.Length>36||a.Name.Any(char.IsControl)||a.Vendor==CloudVendor.Custom&&!a.Apply(o).ValidEndpoint())return false;
         }
         return (string.IsNullOrEmpty(o.AccountId)||List(o).Any(x=>x.Id==o.AccountId))&&(o.Backups??[]).All(ids.Contains);
     }
@@ -77,8 +83,10 @@ static class Profiles {
     static bool TerminalHost(string app)=>app.ToLowerInvariant() is "alacritty" or "wezterm-gui" or "putty" or "mintty" or "openconsole";
     public static bool NoVoiceActions(string app)=>SensitiveHost(app)||TerminalHost(app);
     static bool Shaped(AppRule r)=>r!=null&&!string.IsNullOrWhiteSpace(r.Process)&&r.Process.Length<=100&&
-        r.Process.IndexOfAny(Path.GetInvalidFileNameChars())<0&&r.Mode is "block" or "auto" or "strict" or "compat";
+        r.Process.IndexOfAny(Path.GetInvalidFileNameChars())<0&&r.Style is ("inherit" or "plain" or "chat" or "code" or "document" or "search")&&r.Mode is "block" or "auto" or "strict" or "compat";
     public static void CheckRules(Options o){
+        foreach(var a in List(o))_=new Lexicon(new(Words:a.Terms??""));
+        MicPreset.Validate(o.Devices);
         var apps=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var r in o.AppRules??[]){
             if(!Shaped(r)||!apps.Add(r.Process))throw new FormatException("应用名重复或模式无效。请使用程序名，例如 Code。");

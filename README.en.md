@@ -18,22 +18,24 @@
 
 ## Quick start
 
-1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
+> **5.0.0 is an unsigned trial build.** Until publication, use the supplied local packages and checksums or build this source snapshot. The 5.0 links and online install commands below require a public release.
+
+1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
 2. Choose **On device** to start without an account, or [configure a cloud provider](docs/PROVIDERS.md) with your own API key. Provider charges may apply. Select **English** on the welcome screen or the first Settings page.
 3. Click inside Notepad, press <kbd>Win</kbd> + <kbd>H</kbd> once and say “Meet me at three.” Wait for the last word to appear, then press the shortcut again.
 
 Choose a microphone and test it locally during setup. Change it later under **Devices & usage**. Choose Chat, Inner commas, Writing or Minimal in **Text & punctuation**. If no text appears, run diagnostics for a suggested fix.
 
-Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
+Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
 
-> 4.8.0 is an unsigned public beta candidate. Downloads work once the matching release is public. Until then, [build from source](docs/BUILD.md). [Checksums](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/VoxH-4.8.0-SHA256SUMS.txt)
+[Build from source](docs/BUILD.md) · [Checksums](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-SHA256SUMS.txt)
 
 ### Install with a coding agent
 
 ```text
-Install VoxH v4.8.0 full portable on Windows x64. Use only the v4.8.0 release at https://github.com/zhong23e/VoxH.
+Install VoxH v5.0.0 full portable on Windows x64. Use only the v5.0.0 release at https://github.com/zhong23e/VoxH.
 Check existing installations and running instances. Never overwrite or force quit.
-Download VoxH-4.8.0-win-x64.zip and VoxH-4.8.0-SHA256SUMS.txt.
+Download VoxH-5.0.0-win-x64.zip and VoxH-5.0.0-SHA256SUMS.txt.
 Match the exact filename and verify SHA-256. Stop and explain if unpublished, missing or invalid.
 Check .NET 8 Desktop x64 and WebView2.
 Extract the entire ZIP to a new user folder, create a non-conflicting desktop shortcut to the top-level VoxH.exe,
@@ -41,7 +43,7 @@ launch it once, verify engine readiness and report the path.
 Do not elevate, weaken security, enable startup, access keys or start recording.
 ```
 
-[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v4.8.0/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
+[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
 
 ```powershell
 .\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
@@ -64,6 +66,16 @@ Say “Open”, type the app name and a comma, then say “try voice typing”. 
 | Click outside or switch windows | Stop writing when you leave the editor. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Backspace</kbd> | Undo the last voice segment when ownership can be verified. |
 
+## Try 5.0
+
+- **Long sessions** continue beyond five minutes. Cloud tasks rotate at pauses when possible. A forced boundary can split a word. Wait until the last words appear before stopping.
+- **Teach a word** by closing Settings, selecting a mistake and pressing **Ctrl + Alt + F8**. Confirm a new spelling for future sessions. The current document stays intact. Disable the shortcut if it conflicts with another app.
+- **App settings** control writing style, vocabulary and input permissions. In **Devices & usage → Device profile**, set gain, noise suppression, distance, speech processing and silence limits per microphone.
+- **Speech services** lets you edit language, timeout and vocabulary per named account. View outcomes for up to 30 recent attempts. Confirming **Compare models** sends one synthetic 2.73-second Mandarin clip to each of two saved accounts. Charges may apply. The microphone stays off.
+- **Releases & downloads** checks GitHub manually or at startup if enabled. Downloads are verified and saved without running. The installation feed has a separate switch. Keep your previous build and a private settings backup for [rollback](docs/INSTALL.md).
+
+[Benchmarks and editor checklist](docs/BUILD.md) · [Privacy](SECURITY.md)
+
 ## Language and local servers
 
 Display language and recognition are independent. Under **Hotkeys & input**, choose **English** for English formatting and recognition hints where supported. Turn on voice commands to say “new line” or “new paragraph” separately. Periods remain optional.
@@ -78,7 +90,7 @@ Under **Speech services → Local server**, enter a loopback transcription URL, 
 | Full builds include Chinese and English offline recognition. Switch to Qwen, Doubao, Deepgram or a compatible streaming endpoint. | Try `type script` → `TypeScript` in the Codex profile. Preview changes locally without recording. |
 
 - **Mixed input**　After typing or pasting, only new verified speech can be corrected. Compatibility mode appends only.
-- **Troubleshooting**　Choose **Check field** under **Diagnostics**, focus the target field within three seconds and wait two seconds before returning. The service table shows the last successful first-text latency and consecutive failures.
+- **Troubleshooting**　Choose **Check field** under **Run checks**, focus the target field within three seconds and wait two seconds before returning. The service table shows the last successful first-text latency and consecutive failures.
 - **Tray engine**　Close settings without losing the shortcut. Drag the floating capsule to a position it remembers.
 - **Connection loss**　In automatic mode, full builds can try local recovery. Backup cloud accounts are opt-in. Stopping discards pending results.
 - **Privacy**　Local-only mode uses no cloud recognition. Custom controls can hide password state from compatibility mode. Block sensitive apps in settings. [Privacy and security](SECURITY.md)
@@ -88,11 +100,10 @@ Under **Speech services → Local server**, enter a loopback transcription URL, 
 On Windows x64, install Git, PowerShell 7, the .NET 8 SDK and x64 TlbImp from the .NET Framework 4.8 SDK.
 
 ```powershell
-git clone https://github.com/zhong23e/VoxH.git
-cd VoxH
+# Run in this source snapshot. The public repository may still contain an earlier release.
 .\build.ps1 -Lite -Test
 ```
 
 [Build and test](docs/BUILD.md) · [Troubleshooting](docs/INSTALL.md) · [Full manual (中文)](src/README.md) · [Contribute](CONTRIBUTING.md) · [Release process](docs/RELEASE.md) · [Report an issue](https://github.com/zhong23e/VoxH/issues/new/choose)
 
-VoxH code is licensed under [MIT](LICENSE). Credits to [VoicePaste](https://github.com/that-yolanda/voicepaste) for the cues and overlay design, and [X-ASR](https://github.com/Gilgamesh-J/X-ASR) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for offline recognition. [Third-party terms](Notices/NOTICE.txt) still apply.
+© 2026 VoxH contributors · VoxH code is licensed under [MIT](LICENSE). Credits to [VoicePaste](https://github.com/that-yolanda/voicepaste) for the cues and overlay design, and [X-ASR](https://github.com/Gilgamesh-J/X-ASR) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for offline recognition. [Third-party terms](Notices/NOTICE.txt) still apply.

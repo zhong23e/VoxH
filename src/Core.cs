@@ -6,12 +6,12 @@ using System.Threading.Channels;
 
 sealed class ProviderFailure(string message):Exception(message);
 
-sealed class Session:IDisposable {
+sealed partial class Session:IDisposable {
     public readonly CancellationTokenSource mic=new(),cancel=new();
     public readonly Stopwatch clock=Stopwatch.StartNew();
     public Options cfg;
     public Options routing;
-    public readonly List<(CloudVendor vendor,bool streaming)> rejected=new();
+    public readonly List<Options> rejected=new();
     public Handoff handoff;
     public readonly Meter meter=new();
     public readonly EditBoundary edit=new();
@@ -107,7 +107,8 @@ sealed class Session:IDisposable {
         return shown[starts[^Math.Min(n,limit)]..];
     }
     long progress;
-    internal bool IsQuiet(long now)=>cfg.QuietSeconds>0&&now-Math.Max(meter.Opened,Math.Max(Volatile.Read(ref meter.LastVoice),Volatile.Read(ref progress)))>=cfg.QuietSeconds*1000L;
+    internal bool IsQuiet(long now)=>IsQuiet(now,cfg.QuietSeconds);
+    internal bool IsQuiet(long now,int seconds)=>seconds>0&&now-Math.Max(meter.Opened,Math.Max(Volatile.Read(ref meter.LastVoice),Volatile.Read(ref progress)))>=seconds*1000L;
     public void Notice(string message)=>Interlocked.Exchange(ref notice,message);
     public int delivered,expectedOffset=-1;
     public Usage usage;
@@ -147,7 +148,7 @@ sealed class Session:IDisposable {
     }
     public bool providerFailed;
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
-        meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath);
+        meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath,cfg.UseServer(),partNumber+1);
     public void Dispose(){mic.Dispose();cancel.Dispose();}
     Channel<byte[]> pipe;
     Task capture;
@@ -161,7 +162,7 @@ sealed class Session:IDisposable {
         pipe=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(720){
             SingleReader=true,SingleWriter=true,FullMode=BoundedChannelFullMode.Wait
         });
-        mic.CancelAfter(TimeSpan.FromMinutes(5));
+        // The microphone follows explicit stops and inactivity. Only cloud tasks rotate.
         source??=Audio.Capture;
         capture=Task.Factory.StartNew(()=>source(pipe.Writer,this),CancellationToken.None,
             TaskCreationOptions.LongRunning,TaskScheduler.Default);
@@ -209,7 +210,7 @@ sealed class Session:IDisposable {
         using var replay=fallback?new RecoveryAudio():null;
         attemptedCloud=true;
         try{
-            await RunChain(input,emit,connect,replay);
+            await Continuous(input,emit,connect,replay);
         }
         catch(Exception e)when(fallback&&!discard&&!cancel.IsCancellationRequested&&!mic.IsCancellationRequested&&
             e is ProviderFailure or InvalidDataException or WebSocketException or HttpRequestException or IOException or TimeoutException or
@@ -242,20 +243,20 @@ sealed class Session:IDisposable {
     }
     internal async Task RunChain(ChannelReader<byte[]> input,Action<string,int,bool> emit,Func<CancellationToken,Task<WebSocket>> connect,RecoveryAudio replay,Func<Options,bool> exists=null){
         var next=Profiles.Chain(routing).Skip(1).Where(exists??Profiles.Has).ToArray();
-        var deadline=next.Length==0?0:clock.ElapsedMilliseconds+Budget(routing.FailoverMs);
+        var deadline=next.Length==0?0:clock.ElapsedMilliseconds+Budget(cfg.FailoverMs);
         for(int i=0;;i++){
             if(discard||mic.IsCancellationRequested)throw new OperationCanceledException();
-            int slice=i==0?0:Slice((int)(deadline-clock.ElapsedMilliseconds),next.Length-i+1,routing.FailoverMs);
+            int slice=i==0?0:Slice((int)(deadline-clock.ElapsedMilliseconds),next.Length-i+1,next[i-1].FailoverMs);
             if(i>0&&slice==0)throw new TimeoutException();
             try{await Transport(input,emit,connect,i>=next.Length,replay,slice);return;}
             catch(Exception e)when(i<next.Length&&ready==0&&!discard&&!mic.IsCancellationRequested&&!cancel.IsCancellationRequested&&
                 e is WebSocketException or IOException or HttpRequestException or TimeoutException or ProviderFailure or OperationCanceledException or System.Security.Cryptography.CryptographicException){
                 if(clock.ElapsedMilliseconds>=deadline||Connection.LinkDown)throw;
-                rejected.Add((cfg.Provider,cfg.Streaming));
+                rejected.Add(cfg);
                 var alt=next[i];
                 cfg=cfg with{Provider=alt.Provider,AccountId=alt.AccountId,CustomUrl=alt.CustomUrl,
                     CustomModel=alt.CustomModel,CustomProtocol=alt.CustomProtocol,Streaming=alt.Streaming,
-                    SendWords=false,Fast=false,WarmIdle=false};
+                    SendWords=false,Fast=false,WarmIdle=false,AccountWords=alt.AccountWords,SpeechLanguage=alt.SpeechLanguage,FailoverMs=alt.FailoverMs};
                 connected=0;reused=false;retried=false;
                 Notice("主服务无法连接，已尝试「"+Profiles.Name(cfg)+"」。");
             }
@@ -265,33 +266,51 @@ sealed class Session:IDisposable {
     // sentences isn't a network timeout and must not start a local worker.
     internal struct CloudWait {
         long waiting,observed;
-        internal bool Stalled(long now,long last,long speech,long recent,int timeout,bool noResult=false){
+        internal long Since=>waiting;
+        internal static bool ShowWait(long now,long since)=>since>0&&now-since>=1450;
+        internal bool Stalled(long now,long last,long speech,long recent,int timeout,bool noResult=false,int firstBudget=0){
             if(last!=observed){waiting=0;observed=last;}
             bool bufferedSpeech=noResult&&recent>=speech+160;
             if(speech==0||!bufferedSpeech&&recent<=last+450){waiting=0;return false;}
             if(waiting==0)waiting=now;
-            return now-waiting>=Math.Max(4000,timeout+1200);
+            return now-waiting>=(noResult&&firstBudget>0?firstBudget:Math.Max(4000,timeout+1200));
         }
     }
-    async Task MonitorCloud(CancellationTokenSource attempt,CancellationToken token) {
+    async Task MonitorCloud(CancellationTokenSource attempt,CancellationToken token,bool fallback) {
         var wait=new CloudWait();
         try{
             while(!token.IsCancellationRequested) {
                 await Task.Delay(180,token);
                 if(discard||mic.IsCancellationRequested)return;
                 long now=clock.ElapsedMilliseconds;
-                if(Connection.LinkDown){handoff=Handoff.Interrupted;attempt.Cancel();return;}
+                if(Connection.LinkDown){if(fallback)handoff=Handoff.Interrupted;attempt.Cancel();return;}
                 if(Volatile.Read(ref ready)==0)continue;
                 long update=Volatile.Read(ref progress);
                 long last=Math.Max(update,Volatile.Read(ref ready));
                 long speech=Volatile.Read(ref meter.Speech),recent=Volatile.Read(ref meter.LastVoice);
                 // No words are expected while the user is silently reading. Allow
                 // extra time for a first partial, especially in a noisy room.
-                if(wait.Stalled(now,last,speech,recent,cfg.FailoverMs,update==0)){
-                    handoff=Handoff.NoResult;attempt.Cancel();return;
+                // A task waiting for its final receipt can still stall before the first word.
+                bool first=update==0;
+                if(speech<=segmentStart&&recent<=segmentStart)continue;
+                bool stalled=wait.Stalled(now,last,Math.Max(speech,segmentStart),recent,fallback?cfg.FailoverMs:10500,first,
+                    fallback?Connection.FirstBudget(cfg):11500);
+                Volatile.Write(ref waitingSince,wait.Since);
+                if(stalled){
+                    if(fallback)handoff=Handoff.NoResult;
+                    noTextTimeout=true;attempt.Cancel();return;
                 }
             }
         }catch(OperationCanceledException){}
+        finally{Volatile.Write(ref waitingSince,0);}
+    }
+    // Keep the pre-5.0 grace period when there is nowhere else to send
+    // speech. An explicit per-account timeout still takes precedence.
+    internal int ConnectBudget(bool localFallback,int backupMs){
+        if(backupMs>0)return Math.Min(backupMs,cfg.FailoverMs);
+        if(localFallback||routing.Mode==RecognitionMode.Auto&&routing.CloudFallback||
+           Profiles.List(routing).Any(a=>a.Id==cfg.AccountId&&a.TimeoutMs>0))return cfg.FailoverMs;
+        return 13000;
     }
     internal static object Payload(Options options,Lexicon lex) {
         var parameters=new Dictionary<string,object>{
@@ -312,12 +331,14 @@ sealed class Session:IDisposable {
     internal async Task Transport(ChannelReader<byte[]> audio,Action<string,int,bool> emit,Func<CancellationToken,Task<WebSocket>> connect,bool allowRetry=true,RecoveryAudio replay=null,int backupMs=0) {
         using var attemptCts=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
         var ct=attemptCts.Token;
+        noTextTimeout=false;
         ct.ThrowIfCancellationRequested();
         var lex=new Lexicon(cfg);
-        attemptCts.CancelAfter(backupMs>0?backupMs:replay==null&&!routing.CloudFallback?13000:cfg.FailoverMs);
+        int timeout=ConnectBudget(replay!=null,backupMs);
+        attemptCts.CancelAfter(timeout);
         long attemptStart=clock.ElapsedMilliseconds;
         using var watch=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task monitor=replay==null?Task.CompletedTask:MonitorCloud(attemptCts,watch.Token);
+        Task monitor=MonitorCloud(attemptCts,watch.Token,replay!=null);
         bool reusable=cfg.Fast&&cfg.Provider==CloudVendor.Qwen;
         WebSocket ws=reusable?Connection.Take(version):null;
         reused=ws!=null;
@@ -328,7 +349,7 @@ sealed class Session:IDisposable {
                     connected=Math.Max(1,clock.ElapsedMilliseconds);
                     // A successful TLS upgrade just before the deadline is progress.
                     // Let Qwen acknowledge the task without restarting the full budget.
-                    if(backupMs==0&&replay!=null&&attempt==0&&!reused&&connected-attemptStart>cfg.FailoverMs-800)
+                    if(backupMs==0&&attempt==0&&!reused&&connected-attemptStart>timeout-800)
                         attemptCts.CancelAfter(850);
                     await Protocol(ws,audio,emit,lex,attemptCts,replay);
                     Connection.Accepted(version,reused);
@@ -344,6 +365,8 @@ sealed class Session:IDisposable {
                     reused=false;
                 }
             }
+        }catch(Exception e)when(noTextTimeout&&!discard&&!mic.IsCancellationRequested&&!cancel.IsCancellationRequested){
+            throw new TimeoutException("No recognition progress",e);
         }finally{watch.Cancel();await monitor;ws?.Dispose();}
     }
     async Task Protocol(WebSocket socket,ChannelReader<byte[]> audio,Action<string,int,bool> emit,Lexicon lex,CancellationTokenSource attemptCts,RecoveryAudio replay) {
@@ -379,7 +402,7 @@ sealed class Session:IDisposable {
         }
         if(adapter!=null)await adapter.Start(cfg,ct);
         else using(var init=CancellationTokenSource.CreateLinkedTokenSource(ct)) {
-            if(reused)init.CancelAfter(Connection.ReuseDeadline(version,replay==null?2100:Math.Min(1500,cfg.FailoverMs/2)));
+            if(reused)init.CancelAfter(Connection.ReuseDeadline(version,Math.Min(1500,cfg.FailoverMs/2)));
             try {
                 await Send("run-task",Payload(cfg,lex),init.Token);
                 if((string)(await Read(init.Token))["header"]["event"]!="task-started")throw new InvalidDataException();
@@ -390,6 +413,7 @@ sealed class Session:IDisposable {
         }
         attemptCts.CancelAfter(TimeSpan.FromMinutes(6));
         Volatile.Write(ref ready,Math.Max(1,clock.ElapsedMilliseconds));
+        var partBase=cloudMs;
         async Task Write() {
             byte[] burst=null;
             while(!discard&&!mic.IsCancellationRequested&&await audio.WaitToReadAsync(ct)){
@@ -410,11 +434,17 @@ sealed class Session:IDisposable {
                 if(adapter==null)await socket.SendAsync(packet,WebSocketMessageType.Binary,true,ct);
                 else await adapter.Audio(packet,false,ct);
                 cloudMs+=packet.Length/32;
+                long now=clock.ElapsedMilliseconds;
+                if(ShouldRotate(Math.Max(cloudMs-partBase,now-ready),now-Volatile.Read(ref meter.LastVoice),PartLimit)){
+                    rotateAt=now;rotate=true;break;
+                }
             }
+            finishingPart=true;
+            // Bound the final write as well as the wait for a receipt.
+            if(!discard)attemptCts.CancelAfter(TimeSpan.FromSeconds(7));
             if(adapter==null)await Send("finish-task",new{input=new{}},ct);
             else if(!discard&&!mic.IsCancellationRequested)await adapter.Audio(ReadOnlyMemory<byte>.Empty,true,ct);
             else attemptCts.Cancel();
-            if(!discard)attemptCts.CancelAfter(TimeSpan.FromSeconds(7));
         }
         async Task Listen() {
             var state=new StreamText(cfg,lex){Command=Command};
@@ -427,15 +457,19 @@ sealed class Session:IDisposable {
                 bool final=(bool?)sentence["sentence_end"]==true;
                 if(result==last&&!final)return;
                 int sentenceId=(int?)sentence["sentence_id"]??0;
-                Volatile.Write(ref progress,clock.ElapsedMilliseconds);
+                Volatile.Write(ref waitingSince,0);
+                Volatile.Write(ref progress,Math.Max(1,clock.ElapsedMilliseconds));
                 last=result;
-                if(heard==0&&result.Length>0)heard=Math.Max(1,clock.ElapsedMilliseconds);
+                if(heard==0&&result.Length>0){
+                    heard=Math.Max(1,clock.ElapsedMilliseconds);
+                    if(meter.Speech>0)Connection.SampleFirst(version,cfg,heard-meter.Speech);
+                }
                 if(!discard&&!mic.IsCancellationRequested)emit(result,sentenceId,final);
             }
             if(adapter!=null){
                 try{
                     while(!await adapter.Receive(Apply,ct))ct.ThrowIfCancellationRequested();
-                    if(!audio.Completion.IsCompleted&&!discard&&!mic.IsCancellationRequested)
+                    if(!finishingPart&&!audio.Completion.IsCompleted&&!discard&&!mic.IsCancellationRequested)
                         throw new IOException("Provider ended session early");
                 }catch(Exception e)when(e is JsonException or InvalidOperationException or InvalidCastException or InvalidDataException){
                     throw new IOException("Invalid speech response",e);
@@ -445,7 +479,10 @@ sealed class Session:IDisposable {
             while(true){
                 var ev=await Read(ct);
                 string kind=(string)ev["header"]["event"];
-                if(kind=="task-finished"){usage=Usage.FromFinal(ev);return;}
+                if(kind=="task-finished"){
+                    if(!finishingPart&&!discard&&!mic.IsCancellationRequested)throw new IOException("Unexpected end");
+                    usage=Usage.FromFinal(ev);return;
+                }
                 if(kind=="result-generated")Apply(ev["payload"]?["output"]?["sentence"]);
             }
         }
@@ -453,7 +490,7 @@ sealed class Session:IDisposable {
         try {
             var first=await Task.WhenAny(tx,rx);
             await first;
-            if(first==rx&&!tx.IsCompleted)mic.Cancel();
+            if(first==rx&&!tx.IsCompleted&&!finishingPart)mic.Cancel();
             await Task.WhenAll(tx,rx);
         }catch{
             socket.Abort();attemptCts.Cancel();

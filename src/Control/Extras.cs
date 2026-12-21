@@ -23,6 +23,7 @@ sealed partial class WebSettingsForm {
         }catch(Exception error){note=LocalEndpoint.Failure(error);}
         finally{testingLocal=false;if(!IsDisposed)Post(new{type="localTestResult",note,revision=(int?)msg["revision"]});}
     }
+    string lastReport;
     bool inspecting;
     async void CheckField(){
         if(inspecting)return;
@@ -50,12 +51,13 @@ sealed partial class WebSettingsForm {
     }
     async void ListMicrophones(int revision){
         if(renderMode){
-            Post(new{type="micList",revision,inputs=new[]{new MicChoice("fixture-1","Microphone Array"),new MicChoice("fixture-2","USB Audio")}});
+            Post(new{type="micList",revision,systemMic="fixture-1",inputs=new[]{new MicChoice("fixture-1","Microphone Array"),new MicChoice("fixture-2","USB Audio")}});
             return;
         }
         try{
             var inputs=await Task.Run(CaptureDevice.ListInputs);
-            if(!closed.IsCancellationRequested)Post(new{type="micList",revision,inputs});
+            string systemMic=await Task.Run(()=>CaptureDevice.Read().Id);
+            if(!closed.IsCancellationRequested)Post(new{type="micList",revision,inputs,systemMic});
         }catch{if(!IsDisposed)Post(new{type="micList",revision,inputs=Array.Empty<MicChoice>()});}
     }
     async void RunMicrophone(JsonNode msg){
@@ -75,7 +77,10 @@ sealed partial class WebSettingsForm {
                 Post(new{type="micDone",test,ok=false,note=info.Muted?"麦克风已静音，取消静音后可继续。":"未找到麦克风，请检查连接并刷新设备。"});
                 return;
             }
-            var ok=await Task.Run(()=>MicSample.Measure(((IProgress<float>)progress).Report,source.Token,preferred,speech));
+            var options=ParseOptions(msg["options"],false);
+            MicPreset.Validate(options.Devices);
+            var d=MicPreset.Find(options,info.Id);
+            var ok=await Task.Run(()=>MicSample.Measure(((IProgress<float>)progress).Report,source.Token,preferred,d?.Speech??speech,new FrameFilter(options.Denoise,d)));
             if(!source.IsCancellationRequested)Post(new{type="micDone",test,ok,note=ok?"已收到清晰的声音":"未检测到说话声，请检查麦克风或静音键"});
         }catch{if(!closed.IsCancellationRequested)Post(new{type="micDone",test,ok=false,note="无法使用麦克风，请检查 Windows 麦克风权限"});}
         finally{measuring=null;}
@@ -103,6 +108,7 @@ sealed partial class WebSettingsForm {
             ["最近收音方式"]=Metrics.Last?.CaptureNote??"暂无记录",
             ["最近识别路径"]=Metrics.Last?.RouteNote??"暂无记录",
             ["最近分段耗时"]=Metrics.Last?.TimingNote??"暂无记录",
+            ["识别分段"]=(Metrics.Last?.Parts??0).ToString(),
             ["最近连接"]=Sample.Ms(Metrics.Last?.Connected??0),
             ["写入检查"]=Bridge.Check(Bridge.Active)?"听写中":"在试写窗口验证",
             ["最近异常"]=Bridge.LastIssue
@@ -114,6 +120,8 @@ sealed partial class WebSettingsForm {
             try{File.WriteAllText(dialog.FileName,JsonSerializer.Serialize(data,new JsonSerializerOptions{WriteIndented=true,Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping}),new UTF8Encoding(false));}
             catch{Post(new{type="saveError",message="诊断报告写入失败。"});}
         }
+        // Copy only the already reviewed allow-list, never arbitrary WebView content.
+        lastReport=string.Join(Environment.NewLine,data.Select(x=>x.Key+"  "+x.Value));
         Post(new{type="report",data});
     }
     async void TestService(JsonNode msg){
@@ -122,6 +130,9 @@ sealed partial class WebSettingsForm {
         string note;
         try{
             var raw=ParseOptions(msg["options"],false);
+            if(raw.Mode==RecognitionMode.Offline||!OnlineAllowed){
+                Post(new{type="probeResult",note=Language.English?"Save an online mode and stop dictation first.":"请先保存联网模式并结束听写。",id=(string)msg["id"]});return;
+            }
             string id=(string)msg["id"];
             var route=Profiles.Resolve(raw,id);
             if(route.Provider==CloudVendor.Custom&&!route.ValidEndpoint())throw new InvalidDataException();

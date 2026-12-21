@@ -2,7 +2,7 @@
 
 [安装 / Install](INSTALL.md) · [隐私 / Privacy](../SECURITY.md)
 
-![本地和云端选择 / Local and cloud choices](assets/welcome.png)
+![麦克风与听写语言 / Microphone and dictation language](assets/welcome.png)
 
 ## 无需密钥 · Without an account
 
@@ -26,6 +26,21 @@ Open **识别与云端** (recognition and cloud), choose a provider and account,
 自动模式可选备用云端。只有主账号尚未发送语音时才尝试下一个云端。发送后断线，完整版可尝试本地接续。千问热词上传可单独关闭。更改自定义地址后重新授权，不把密钥写入 URL。
 
 Backup cloud accounts are opt-in in automatic mode. Another cloud account can be tried only before audio is sent. Full builds may fall back locally after a disconnect. Qwen vocabulary uploads are optional. Reauthorize custom endpoints after changing them. Never embed secrets in URLs.
+
+## 模型、备用账号与比较 · Model preferences
+
+在「识别与云端 → 添加账号」或「编辑 → 模型偏好与专用词典」选择语言、连接等待、专用词条和千问热词。应用词条优先，其次是账号词条和个人词典。备用连接只在本机替换词条。仅本地识别独立使用全局语言。切换主账号后，请按需重新启用备用顺序。
+
+- 完整版自动模式默认等待 2.8 秒，备用账号共享有限的剩余时间，最多额外约 1.8 秒。无备用路径时保留 13 秒连接窗口，命名账号指定的超时优先。连接后等待文字是另一项计时。
+- 发送音频之前，可按顺序尝试其他账号。已经发送音频的云端任务只在原账号上换段。短暂断线时完整版自动模式可用最近十秒内尚未确认的音频在本机接续，可能丢词或重复。
+- 「测试连接」只验证握手。「对比模型」必须选择两个不同的已保存账号，确认后按顺序各发送一次 2.73 秒中文合成语音，可能产生两笔费用。不开麦、不发送个人词典。取消无法撤回已发出的请求。仅本地模式禁用两种云端测试。
+- 比较结果是从启动样本测试到首个非空结果的时间，包含联网时间。当前账号历史使用开口到首次上屏的时间。两项口径不同，单个中文样本不能判断英文准确率。
+
+Edit a named account to override language, connection timeout, vocabulary and Qwen hotwords. App rules take precedence over account and personal entries. Backups use local replacements only. Offline dictation uses the global language. Switching primary accounts disables cloud fallback until you enable it again.
+
+Automatic full builds allow 2.8 seconds by default plus up to about 1.8 seconds shared across backups. Without an alternative route, the default is 13 seconds. Explicit account deadlines take precedence. A started task never moves its audio to another cloud. Local recovery can reuse up to ten seconds of unconfirmed audio, with possible gaps or repetitions.
+
+**Test connection** checks authentication at handshake time. **Compare models** sends the same 2.73-second synthetic Mandarin clip once to each of two different saved accounts after confirmation. Both may charge. Cancelling cannot recall requests. No microphone or dictionary is used. Offline mode disables both cloud tests. Comparison measures time from test start to first result, including connection setup. Account history measures speech onset to first write.
 
 ## 不开麦测试词典 · Try the dictionary without recording
 

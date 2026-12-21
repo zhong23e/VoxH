@@ -40,11 +40,22 @@ partial class Live {
     CancellationTokenSource updating;
     async void CheckRelease(bool manual){
         if(exiting||session!=null||updating!=null)return;
-        if(!manual&&(!Updates.Managed||!Local.Current.AutoUpdate))return;
+        bool github=!manual&&Local.Current.GitHubUpdates&&Local.Current.Mode!=RecognitionMode.Offline;
+        if(!manual&&!github&&(!Updates.Managed||!Local.Current.AutoUpdate))return;
         using var cts=updating=new CancellationTokenSource(TimeSpan.FromMinutes(12));
         try {
             if(!manual)await Task.Delay(8000,cts.Token);
-            if(exiting||session!=null||!manual&&!Local.Current.AutoUpdate)return;
+            if(exiting||session!=null)return;
+            if(github&&Local.Current.GitHubUpdates&&Local.Current.Mode!=RecognitionMode.Offline){
+                try{
+                    var found=await GitHubReleases.List(Local.Current.PreviewUpdates,cts.Token);
+                    if(!exiting&&session==null&&!cts.IsCancellationRequested&&found.FirstOrDefault() is {} first&&
+                        first.Version>GitHubReleases.Current&&!GitHubReleases.Skipped(first.Version)){
+                        Tip("VoxH "+first.Version+(Language.English?" is available. Open GitHub releases from the tray.":" 已发布，可从托盘查看 GitHub 版本。"));
+                    }
+                }catch{}
+            }
+            if(!manual&&(!Updates.Managed||!Local.Current.AutoUpdate)||exiting||session!=null||cts.IsCancellationRequested)return;
             var message=await Task.Run(()=>Updates.Check(manual,cts.Token),cts.Token);
             if(message!=null&&!exiting&&session==null&&!cts.IsCancellationRequested)Tip(message);
         } catch(OperationCanceledException){}catch{if(manual&&!exiting)Tip("更新检查失败，请检查发布目录或网络。");}

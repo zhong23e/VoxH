@@ -192,6 +192,7 @@ sealed class Lexicon {
             Wi-Fi
             """,false);
         Read(cfg.Words??"",true);
+        if(!string.IsNullOrWhiteSpace(cfg.AccountWords))Read(cfg.AccountWords,true);
         if(!string.IsNullOrWhiteSpace(cfg.ScopedWords))Read(cfg.ScopedWords,true);
         foreach(var pair in entries) {
             char index=char.ToUpperInvariant(pair.Key[0]);
@@ -202,7 +203,16 @@ sealed class Lexicon {
         foreach(var list in rules.Values)list.Sort((a,b)=>b.from.Length.CompareTo(a.from.Length));
     }
     public static Options ForApp(Options cfg,string process,bool search){
-        cfg=cfg with{ScopedWords=Profiles.Rule(cfg,process)?.Words??""};
+        var rule=Profiles.Rule(cfg,process);
+        cfg=cfg with{ScopedWords=rule?.Words??""};
+        // Explicit per-app choices take precedence over automatic classification.
+        switch(rule?.Style){
+          case "plain":return cfg;
+          case "chat":case "code":return cfg with {Profile=rule.Style=="code"?AppProfile.Development:AppProfile.Chat,
+             InnerCommas=true,Commas=true,Periods=false,Questions=false,Exclamations=false,Polish=false};
+          case "document":return cfg with{Profile=AppProfile.Document,Stable=true,InnerCommas=false,Commas=true,Periods=true,Questions=true,Exclamations=true};
+          case "search":return cfg with{Profile=AppProfile.Search,Commas=false,Periods=false,Questions=false,Exclamations=false};
+        }
         if(!cfg.SmartApps)return cfg;
         string p=(process??"").ToLowerInvariant();
         var profile=search?AppProfile.Search:p switch{

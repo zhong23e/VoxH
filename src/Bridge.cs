@@ -7,8 +7,9 @@ using System.Runtime.InteropServices;
 sealed class Bridge:IDisposable {
     const string Prefix=@"Local\ZhongVoice_2_";
     public const string Reload="Reload",Clear="Clear",Settings="Settings",Activate="Activate",Changed="Changed",Ready="Ready",Active="Active";
-    const string Counters=Prefix+"Counters42";
-    const int HealthOffset=50+6*5+3,CaptureOffset=HealthOffset+6*2,Count=CaptureOffset+1;
+    const string Counters=Prefix+"Counters50";
+    const int IssueOffset=49+7*5,HealthOffset=IssueOffset+4,CaptureOffset=HealthOffset+7*2,Count=CaptureOffset+3;
+    const int MapBytes=65536,MaxRows=(MapBytes/8-Count-2)/3;
     public static int Issue;
     public static string LastIssue=>Issue switch{1=>"E01 · 应用禁止听写",2=>"E02 · 未确认可编辑焦点",3=>"E03 · 目标未接受写入",4=>"E04 · 麦克风",5=>"E05 · 服务或网络",6=>"E06 · 已切换备用服务",7=>"E07 · 云端故障，切换本地",_=>"本次运行未记录异常"};
     readonly List<EventWaitHandle> events=new();
@@ -48,7 +49,7 @@ sealed class Bridge:IDisposable {
     }
     public void Publish(){
         try{
-            map??=MemoryMappedFile.CreateOrOpen(Counters,1024);
+            map??=MemoryMappedFile.CreateOrOpen(Counters,MapBytes);
             using var view=map.CreateViewAccessor();
             int stamp=++serial;
             var speed=Metrics.Speed;var total=Metrics.All;var s=Metrics.Last;
@@ -63,7 +64,10 @@ sealed class Bridge:IDisposable {
                 speed.Cold,speed.Reused,speed.ColdP90,speed.ReusedP90,s?.Sequence??0,s?.Blocked==true?1:0,s?.Corrections??0,s?.Streaming==true?1:0,(int)(s?.Provider??CloudVendor.Qwen),total.OtherCloud
             };
             nums=nums.Concat(Metrics.Comparison.SelectMany(r=>new[]{r.Count,r.Median,r.P90,r.Failed,r.Spread})).Append((long)Issue).Append((long)(s?.Reason??Handoff.None)).Append((long)(s?.Swaps??0)).Append(s?.Failed==true?1L:0L)
-                .Concat(Metrics.Comparison.SelectMany(r=>new long[]{r.LastSuccess,r.Streak})).Append((long)(s?.Capture??CapturePath.Unknown)).ToArray();
+                .Concat(Metrics.Comparison.SelectMany(r=>new long[]{r.LastSuccess,r.Streak})).Append((long)(s?.Capture??CapturePath.Unknown)).Append(s?.Server==true?1L:0L).Append((long)(s?.Parts??1)).ToArray();
+            if(nums.Length!=Count)throw new InvalidDataException("Counter layout");
+            var accounts=Metrics.Accounts.Take(MaxRows).ToArray();
+            nums=nums.Append((long)accounts.Length).Concat(accounts.SelectMany(a=>new[]{a.Count,a.Median,a.Failed})).ToArray();
             view.Write(0,-stamp);
             Thread.MemoryBarrier();view.WriteArray(8,nums,0,nums.Length);Thread.MemoryBarrier();
             view.Write(0,stamp);
@@ -73,22 +77,28 @@ sealed class Bridge:IDisposable {
     public static bool Fetch(){
         try {
             using var source=MemoryMappedFile.OpenExisting(Counters,MemoryMappedFileRights.Read);
-            using var view=source.CreateViewAccessor(0,1024,MemoryMappedFileAccess.Read);
+            using var view=source.CreateViewAccessor(0,MapBytes,MemoryMappedFileAccess.Read);
             long[] n=new long[Count];
             for(int i=0;i<3;i++){
                 int a=view.ReadInt32(0);Thread.MemoryBarrier();
-                view.ReadArray(8,n,0,n.Length);Thread.MemoryBarrier();
+                view.ReadArray(8,n,0,n.Length);
+                long count=view.ReadInt64(8*(Count+1));
+                if(count is <0 or >MaxRows)continue;
+                long[] data=new long[3*count];
+                if(data.Length>0)view.ReadArray(8*(Count+2),data,0,data.Length);
+                Thread.MemoryBarrier();
                 if(a<=0||view.ReadInt32(0)!=a)continue;
                 var total=new Totals(n[0],n[1],n[2],n[3],n[4],n[5],n[22],n[23],n[24],n[25],n[48]);
                 Sample sample=n[20]==0?null:new(n[6],n[7],n[8],n[9],n[10],n[11],n[12],n[13],
-                    (int)n[14],n[15]<0?null:new Usage(n[15],n[16]),n[17]==1,n[21]==1,n[26]==1,n[27]==1,n[28],n[29],(int)n[30],n[43],n[44]==1,(int)n[45],n[46]==1,(CloudVendor)n[47],n[82]==1,(Handoff)n[80],(int)n[81],(CapturePath)n[CaptureOffset]);
+                    (int)n[14],n[15]<0?null:new Usage(n[15],n[16]),n[17]==1,n[21]==1,n[26]==1,n[27]==1,n[28],n[29],(int)n[30],n[43],n[44]==1,(int)n[45],n[46]==1,(CloudVendor)n[47],n[IssueOffset+3]==1,(Handoff)n[IssueOffset+1],(int)n[IssueOffset+2],(CapturePath)n[CaptureOffset],n[CaptureOffset+1]==1,(int)n[CaptureOffset+2]);
                 var speed=new Latency(n[31],n[18],n[32],n[33],n[34],n[35],n[36],n[37],n[38],n[39],n[40],n[41],n[42]);
                 var rows=Enumerable.Range(0,Routes.Names.Length).Select(i=>{
                     int j=49+i*5,k=HealthOffset+i*2;
                     return new RouteRow(n[j],n[j+1],n[j+2],n[j+3],n[j+4],n[k],(int)n[k+1]);
                 }).ToArray();
-                Issue=(int)n[79];
-                Metrics.Receive(total,sample,speed,n[19]==1,rows);return true;
+                Issue=(int)n[IssueOffset];
+                var accounts=Enumerable.Range(0,(int)count).Select(i=>new AccountRow(data[3*i],data[3*i+1],data[3*i+2])).ToArray();
+                Metrics.Receive(total,sample,speed,n[19]==1,rows,accounts);return true;
             }
         }catch{}
         return false;

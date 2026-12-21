@@ -11,7 +11,7 @@ static class ControlMain {
             return Environment.ExitCode;
         }
         using var single = new Mutex(true, @"Local\ZhongVoice_Control_2", out bool first);
-        if (!first) { Bridge.Signal(Bridge.Activate); return 0; }
+        if (!first) { Bridge.Signal(args.Contains("/updates")?"OpenUpdates":Bridge.Activate); return 0; }
         if (!Bridge.Check(Bridge.Ready)) {
             try { Bridge.Launch(Bridge.EnginePath, "/quiet"); }
             catch { MessageBox.Show(Language.English?"Place VoxH.exe in the same folder as Settings.":"没有找到同目录下的 VoxH.exe，请将两个程序放在一起。", "VoxH"); return 3; }
@@ -24,6 +24,7 @@ static class ControlMain {
             if (uiForm.WindowState == FormWindowState.Minimized) uiForm.WindowState = FormWindowState.Normal;
             uiForm.Activate();
         });
+        bridge.Listen("OpenUpdates",uiForm,uiForm.ShowDownloads);
         bridge.Listen(Bridge.Changed, uiForm, () => Bridge.Fetch());
         Bridge.Fetch();
         Application.Run(uiForm);

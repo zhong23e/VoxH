@@ -1,6 +1,26 @@
-# VoxH 4.8.0
+# VoxH 5.0.0
 
 [简体中文 / English](https://github.com/zhong23e/VoxH) · [安装帮助 / Install](https://github.com/zhong23e/VoxH/blob/main/docs/INSTALL.md) · [服务配置 / Providers](https://github.com/zhong23e/VoxH/blob/main/docs/PROVIDERS.md)
+
+## 5.0 试用重点
+
+- **长段听写**　不再到 5 分钟就停止录音。云端优先在停顿处换段，连续说话到上限时可能截断一个词。等最后几个字出现再停。
+- **个人词典**　先关闭设置，选中错词按 **Ctrl + Alt + F8**，填入正确写法。确认后下次生效，原文保留。快捷键冲突时可在设置关闭「选词纠错」。
+- **按应用设置**　可为聊天、代码、文档和搜索框分别指定标点风格、词典与写入权限。「设备与用量 → 设备偏好」为每支麦克风保存增益、降噪、距离、语音处理和静音时限。
+- **识别与云端**　编辑命名账号，可单独指定语言、超时和词典。当前账号下方显示最近 30 次有效结果。确认「对比模型」会向两个已保存的账号各发一次 2.73 秒合成中文语音，可能计费。无需开麦。
+- **版本与下载**　在设备页手动查 GitHub，或启用启动提醒。下载后校验并保存，不自动执行。原安装更新源单独控制。试用前请保留旧程序和私人配置备份，见下方回退说明。
+
+## Try 5.0
+
+- **Long sessions** continue beyond five minutes. Cloud tasks rotate at pauses when possible. A forced boundary can split a word. Wait until the last words appear before stopping.
+- **Teach a word** by closing Settings, selecting a mistake and pressing **Ctrl + Alt + F8**. Confirm a new spelling for future sessions. The current document stays intact. Disable the shortcut if it conflicts with another app.
+- **App settings** control writing style, vocabulary and input permissions. In **Devices & usage → Device profile**, set gain, noise suppression, distance, speech processing and silence limits per microphone.
+- **Speech services** lets you edit language, timeout and vocabulary per named account. View outcomes for up to 30 recent attempts. Confirming **Compare models** sends one synthetic 2.73-second Mandarin clip to each of two saved accounts. Charges may apply. The microphone stays off.
+- **Releases & downloads** checks GitHub manually or at startup if enabled. Downloads are verified and saved without running. The installation feed has a separate switch. Keep your previous build and a private settings backup for rollback.
+
+回退时先退出设置和托盘，保留当前配置备份，从独立目录运行旧版完整包。不同版本共用同一 Windows 用户配置，旧版再保存可能移除新版字段。程序未签名，GitHub 下载链接在发布后才可用。
+
+For rollback, close Settings and quit the tray engine. Back up preferences and open the older full build from its own folder. Saving in the older version may remove new options. Unsigned trial builds use local packages until public release.
 
 ## 4.8.0 设置与快捷键 / Settings and shortcuts
 
@@ -40,7 +60,7 @@ Switch the display language in the welcome guide or **Hotkeys & input**. Choose 
 
 ## 4.4.0 输入与接续
 
-手动编辑封住旧内容，后续听写可在核对文字后纠错。标准输入框可并行准备麦克风。停顿时尾字最长暂缓 35 毫秒。自动接续优先保留没有匹配上的新词，识别差异大时可能出现重复。诊断页的检测不发出按键。服务统计按服务类型汇总，同类账号合并计算。
+手动编辑封住旧内容，后续听写可在核对文字后纠错。标准输入框可并行准备麦克风。停顿时尾字最长暂缓 35 毫秒。自动接续优先保留没有匹配上的新词，识别差异大时可能出现重复。诊断页的检测不发出按键。服务对比按服务类型汇总，5.0 另提供当前账号明细。
 
 ## 4.3.0 混合输入与术语
 
@@ -86,7 +106,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 - 在「设备与用量」点「服务对比」。每个服务保留最近 30 个可比较的结果，千问 Message 和 Streaming 分开统计。首字为开口到实际写入的耗时，P90 表示约九成成功样本在此时间内出字。失败包含服务异常与中途转本地，直接离线记在本地。无语音、未写入就主动停止和编辑阻塞不计成功速度。更换自定义地址、协议或模型时重置该行。开启「在本机保存累计数字」才会跨重启保留数字。
 - 关闭「退格结束听写」后，同一个词在听写期间用退格改为同一写法至少两次后，右键托盘可确认建议。最多同时保留 12 条，按重复次数排序。选「是」保存，选「否」本轮忽略，选「取消」留待下次处理。候选只在内存中，关闭学习或锁屏清空。已确认的规则会保留。「个人词典」支持 UTF-8 文本导入导出。原词重复时保留已有规则，导入后需保存。
 - 安装包和可更新便携包使用 [Velopack](https://docs.velopack.io/getting-started/csharp)。安装程序声明 .NET 8 桌面运行时和 WebView2 依赖。便携包完整解压后启动根目录 VoxH.exe，保留 current、Update.exe 和 .portable。不要在旧目录中混合解压，也不要同时运行两套程序。
-- 可在「设备与用量」关闭启动检查。启用时启动约 8 秒后检查一次，托盘可手动检查。听写开始会中断下载。下载成功后下次启动生效。当前版本默认只检查与 Update.exe 同级的 Updates 文件夹，需要同一版本的 releases.win.json 和完整 nupkg。只使用可信发布包。发布者可构建时指定 HTTPS 发布目录，选择仅本地时跳过联网更新。直接从源代码生成的开发目录不自动更新。
+- 可在「设备与用量」关闭安装更新源的启动检查。启用时启动约 8 秒后检查一次，托盘可手动检查。听写开始会中断安装更新源的下载。该通道下载成功后下次启动生效。当前版本默认只检查与 Update.exe 同级的 Updates 文件夹，需要同一版本的 releases.win.json 和完整 nupkg。只使用可信发布包。发布者可构建时指定 HTTPS 发布目录，选择仅本地时跳过联网更新。直接从源代码生成的开发目录不自动更新。
 
 ## 3.3 多家云端服务
 
@@ -110,7 +130,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 - 手打、移动光标或在框内点击后，本句只追加，下一句恢复校对。回改前在本机核对光标前对应的短片段，无法核对或发现变化时放弃退格。听写停止后丢弃尚未写入的结果。检测到组字且能定位光标时，胶囊临时避开预计的候选区域，不更改保存位置。
 - 首段积压音频最多每 5 帧一起发送，后续不等凑包。连接失效后缩短复用时间，稳定后逐步恢复。握手失败至多重试一次，发送过的语音不会重传给云端。自动模式下连续网络故障后短时优先离线，网络变化会重新检查。
 - 「云端服务」选择千问后可选 Message 或 Streaming，一次听写只选一个。Message 保留口语整理，Streaming 使用独立参数。切换并保存后下次听写生效。未更改个人密钥、热词上传选项和默认模型。
-- 「用量与速度」中的「速度详情」显示本次运行最近 30 次有效听写的开口到首字中位数、P90、最慢三次以及新连接和复用连接的耗时。未检测到开口、有声未上屏和首字受编辑阻塞的次数单独统计。统计不记录文字和声音。
+- 「设备与用量」中的「速度详情」显示本次运行最近 30 次有效听写的开口到首字中位数、P90、最慢三次以及新连接和复用连接的耗时。未检测到开口、有声未上屏和首字受编辑阻塞的次数单独统计。统计不记录文字和声音。
 - `/interaction-test` 含 1,000 轮模拟重开、手动编辑、超时和迟到回执测试。`/protocol-test` 在内存中核对两种模型的发送顺序。它们不会调用收费识别服务。
 
 借鉴了[雪耳的回改保护](https://github.com/hardware661/xueer-ear/blob/9d9e8a4f80f1479c0417abdae738b3b4dfc4d231/crates/winh-host/src/typing.rs)、[声落的音频排队](https://github.com/fruktoguo/ShengLuo/blob/0717348616555cdee47fdf51e042965251505945/src/ShengLuo.App/Services/StreamingAudioPreRollBuffer.cs)、[微 Win 的停止测试](https://github.com/Elnyxn/weiwin/blob/6c40d28a6fc08c644ac76b0584677c8e7098044d/crates/winh-bridge/src/state.rs)、[BBVoxi 的模型参数区分](https://github.com/HaiSeaman/BBVoxi/blob/9bd486e8ea91197c743cfcac814e971fd72856e7/src/asr/qwen.rs)和 [VoiceTSF 的编辑范围核验思路](https://github.com/ssine/VoiceTSF)。VoxH 在现有 C# 引擎内独立实现，不注册新的输入法或加载第三方输入服务。Streaming 参数依据[客户端事件](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-streaming-client-events)及[服务端事件](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-streaming-server-events)。
@@ -137,7 +157,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 
 ## 找回未写入的文字
 
-异常中断时，已经识别、还未写入且能与已写文字可靠分开的尾部会在内存暂存 60 秒。看到提醒后，选中要输入的位置，按 **Ctrl + Alt + Shift + V** 并松开。只有当前输入框可编辑、光标稳定且没有选区时才会插入。成功一次即清除，不能恢复尚未识别的声音。听写引擎退出后内容随即失效。此功能默认开启，可在「设备与系统」关闭。
+异常中断时，已经识别、还未写入且能与已写文字可靠分开的尾部会在内存暂存 60 秒。看到提醒后，选中要输入的位置，按 **Ctrl + Alt + Shift + V** 并松开。只有当前输入框可编辑、光标稳定且没有选区时才会插入。成功一次即清除，不能恢复尚未识别的声音。听写引擎退出后内容随即失效。此功能默认开启，可在「设备与用量」关闭。
 
 ## 说话和手打
 
@@ -146,7 +166,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 3. 再按 **Win + H** 即停。需要最后几个字时，请等它们显示后再停。按 **Enter** 会停止收音和写入，原按键交给当前软件发送或换行。**Esc**、点到框外或切换窗口也会停止，保留已写入的内容，丢弃未上屏的结果。
 4. **Ctrl + Alt + 退格** 可以在听写中或用 Win + H 停止后 15 秒内撤销最近一段连续语音。程序会核对原窗口、输入框、选区和光标前的文字。手动编辑、位置改变、无法确认或片段超过 160 个字符时会保留原文。
 
-第一次按键时会立即检查焦点。若应用刚切入、控件正在创建或首次查询失败，会在同一窗口内短暂重试，检查预算约为 1.45 秒。已经命中时没有固定等待。确认可编辑后才开始采集。听写过程中如果 Windows 短暂返回空焦点，会暂停写入，恢复后再次核对原输入框。切到别的窗口或输入控件会停止。
+第一次按键时会立即检查焦点。若应用刚切入、控件正在创建或首次查询失败，会在同一窗口内短暂重试，检查预算约为 1.45 秒。已经命中时没有固定等待。部分标准输入框会并行准备采集，最终确认同一输入框后才把音频交给识别服务。听写过程中如果 Windows 短暂返回空焦点，会暂停写入，恢复后再次核对原输入框。切到别的窗口或输入控件会停止。
 
 ## 运行、设置和恢复
 
@@ -169,14 +189,14 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 - 在「输入习惯」中默认关闭自动句号，保留逗号、问号、感叹号和小数点。可选单位转换、方言和语音标点。开启语音标点后，单独说「输入句号」可以主动插入句号。
 - 「按应用适配」会给编程和建模软件补充术语，聊天保留口语，搜索框减少标点，文档暂缓尚未稳定的尾字。可在「识别与云端」关闭。个人词典支持每行填写一个名称或「科德克斯=Codex」这样的替换规则。
 - 「悬浮与声音」默认使用 54 × 40 逻辑像素的小悬浮栏。可以选迷你、隐藏、跟随输入框或跟随光标。可选灵动、轻音或静音。
-- 「设备与系统」默认跟随系统麦克风，静默约 45 秒停止，可改为关闭、20 秒或 90 秒。单次最长 5 分钟。麦克风被静音或断开时会提醒。
-- 「用量与速度」显示从启动到各阶段的累计耗时。输入框检查耗时和首字上屏耗时分别统计。后者还包含开口时间、网络、识别和等待手动编辑的时间。
+- 「设备与用量」默认跟随系统麦克风，静默约 45 秒停止，可改为关闭、20 秒或 90 秒。5.0 起移除固定的五分钟停止时限。麦克风被静音或断开时会提醒。
+- 「设备与用量」显示从启动到各阶段的累计耗时。输入框检查耗时和首字上屏耗时分别统计。后者还包含开口时间、网络、识别和等待手动编辑的时间。
 
 ## 隐私和费用
 
 使用千问时，停止后已开始的云端任务可以在后台等候用量回执，期间不再写字。快速连接会在正常完成后优先复用连接，最多保留约 55 秒。开启持续预热时，没有可复用的连接且处于空闲状态才发送匿名 HTTPS HEAD。近期活跃时约每 44 至 50 秒一次。空闲 5 分钟后约 110 秒一次，30 分钟后约 4 分钟一次。连接失败会延长间隔。预热请求不带密钥、Cookie、音频或识别任务，服务端返回 401 是预期情况。关闭快速连接会同时停止预热。实际听写时千问按账户计费，软件只用收到的最终回执估算用量和费用，实际以千问账单为准。
 
-密钥通过当前 Windows 账户的 DPAPI 保护，按服务保存在 `%LOCALAPPDATA%\ZhongVoice` 下的 `qwen.bin`、`doubao.bin`、`deepgram.bin`、`custom.bin`。options.json 可能含个人词典。累计统计默认不保存，开启后 totals.json 只保存数值。不要向外分发这些个人文件。
+密钥通过当前 Windows 账户的 DPAPI 保护，按服务保存在 `%LOCALAPPDATA%\ZhongVoice` 下的 `qwen.bin`、`doubao.bin`、`deepgram.bin`、`custom.bin`。options.json 可能含个人词典。累计统计默认不保存，开启后 totals.json 保存数值和用于分组的本机账号摘要。不要向外分发这些个人文件。
 
 程序不把录音或听写正文写入磁盘，不使用剪贴板。通常只检查控件标识、可编辑状态、选区和位置。实时回改和主动撤销时会读取光标前的短片段核对。重复修正建议开启时只在听写期间退格改词时核对短片段，相同修改出现两次后由你确认是否保存。千问云端热词默认关闭，开启后符合条件的正确写法会随听写发送。
 

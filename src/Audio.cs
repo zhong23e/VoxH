@@ -21,13 +21,25 @@ static class Audio {
         CancellationToken stop=s.mic.Token;
         Exception failure=null;
         try {
-            bool speech=s.cfg.SpeechCapture;
+            var baseline=s.routing;
+            string Device()=>baseline.CaptureId.Length>0?baseline.CaptureId:
+                baseline.Devices is {Length:>0}?CaptureDevice.Read().Id:null;
+            var selected=Device();
+            var preset=MicPreset.Find(baseline,selected);
+            bool speech=preset?.Speech??baseline.SpeechCapture;
             for(int attempt=0;!stop.IsCancellationRequested;attempt++){
-                try{CaptureDefault(output,s,speech);return;}
+                try{CaptureDefault(output,s,speech,preset,selected);return;}
                 catch(Exception ex)when(speech&&SpeechCapture.CanFallBack(ex)){
                     if(stop.IsCancellationRequested)return;
-                    speech=false;s.changingMic=true;s.reopens++;
-                    attempt--; // Driver compatibility is independent of device retries.
+                    // A device change can surface as a driver error before the next poll.
+                    string next=Device();
+                    bool changed=next!=selected;
+                    if(changed){
+                        if(!baseline.RetryMic||attempt>=3)throw new MicFailure("默认录音设备改变，请重新开始听写。",false);
+                        selected=next;preset=MicPreset.Find(baseline,next);
+                    }
+                    speech=changed&&(preset?.Speech??baseline.SpeechCapture);s.changingMic=true;s.reopens++;
+                    if(!changed)attempt--; // Driver compatibility is independent of device retries.
                 }
                 catch(MissingMicrophone e){throw new MicFailure(e.Message,false);}
                 catch(Exception ex)when(s.cfg.CaptureId.Length>0&&SpeechCapture.CanFallBack(ex)){
@@ -36,23 +48,25 @@ static class Audio {
                 catch(MicFailure e)when(e.Retry&&s.cfg.RetryMic&&attempt<3&&!stop.IsCancellationRequested){
                     s.changingMic=true;s.reopens++;
                     if(stop.WaitHandle.WaitOne(140+attempt*200))return;
+                    selected=Device();preset=MicPreset.Find(baseline,selected);speech=preset?.Speech??baseline.SpeechCapture;
                 }
             }
         }catch(Exception ex){if(!stop.IsCancellationRequested){failure=ex;s.FailMic(ex);}}
         finally{s.changingMic=false;output.TryComplete(failure);}
     }
-    static void CaptureDefault(ChannelWriter<byte[]> output,Session s,bool speech) {
+    static void CaptureDefault(ChannelWriter<byte[]> output,Session s,bool speech,MicPreset preset,string selected) {
         var stop=s.mic.Token;
-        var noise=s.cfg.Denoise?new NoiseControl():null;
+        var noise=new FrameFilter(s.routing.Denoise,preset);
         Task<CaptureDevice> probe=null;
         string deviceId=null;
         long nextProbe=0;
         bool warned=false;
         long open=0;
         void Opened(string id){
-            s.capturePath=speech?CapturePath.Speech:s.cfg.SpeechCapture?CapturePath.Compatibility:CapturePath.Standard;
+            s.capturePath=speech?CapturePath.Speech:(preset?.Speech??s.routing.SpeechCapture)?CapturePath.Compatibility:CapturePath.Standard;
             probe=Task.Run(()=>CaptureDevice.Read(s.cfg.CaptureId));
-            deviceId=id;
+            if(selected!=null&&id!=null&&selected!=id)throw new MicFailure("默认录音设备改变，正在重新连接。");
+            deviceId=id??selected;
             s.changingMic=false;
             open=s.clock.ElapsedMilliseconds;
             s.OnCaptureStarted(open);
@@ -84,7 +98,7 @@ static class Audio {
             if((s.muted||silent)&&!warned){
                 warned=true;s.Notice(s.muted?"麦克风已静音，取消静音后可继续。":"麦克风没有声音，请检查静音键或耳机连接。");
             }else if(!silent&&!s.muted)warned=false;
-            if(s.IsQuiet(now)){s.Notice("长时间没有讲话，已结束听写。");s.mic.Cancel();}
+            if(s.IsQuiet(now,preset?.Quiet??s.routing.QuietSeconds)){s.Notice("长时间没有讲话，已结束听写。");s.mic.Cancel();}
         }
     }
     static void CaptureLegacy(CancellationToken stop,Action<string> opened,Action<byte[]> send){

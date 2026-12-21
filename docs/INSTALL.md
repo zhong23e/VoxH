@@ -24,6 +24,25 @@ The full edition works offline without a key. Lite requires a cloud service or a
 - In **Devices & usage**, use the system default or pin a microphone. Test a selection before saving. The local level test can be stopped at any time. Refresh after connecting a headset. If the pinned device disconnects, reconnect it or choose another device before resuming dictation.
 - In **Text & punctuation**, choose Inner commas to hold a comma until more words arrive and filter other common automatic marks. Changing a punctuation switch leaves this preset. Results depend on the recognizer and search fields may apply stricter rules.
 
+## 5.0 本机试用 · Local trial
+
+5.0.0 试用包未签名。公开之前请使用同一批本地文件，检查清单与程序来源。完整便携版示例在存放 ZIP、清单和脚本的文件夹运行，目标目录需为新目录。
+
+Until publication, use the unsigned local package with its matching manifest. From the folder containing the helper, ZIP and checksums, extract to a new destination.
+
+~~~powershell
+.\Install-VoxH.ps1 -Edition Portable -SourceDirectory . -Destination 'D:\Apps\VoxH-5-test'
+~~~
+
+- 升级时结束听写，保存草稿并退出设置、托盘及离线进程。备份旧程序和本机配置。一次更新整个版本，包括引擎与设置，避免统计通信不兼容。
+- 同一 Windows 用户继续使用原配置、词典和账号。4.x 服务统计可以沿用，分账号历史从 5.0 开始积累。旧版重新保存可能丢弃新版字段。不要用旧配置直接覆盖新设置。
+- 在「设备与用量 → 版本与下载」检查 GitHub，选择稳定版或包含预览版。检查默认关闭。下载包按长度和 SHA-256 核对，保留原文件名，目标不能已存在。更新失败时当前程序仍可用。
+- 回退可用已核验的旧版备份，或手动下载旧版完整便携包。解压到新目录，退出当前程序，启动旧版，检查登录启动指向。安装更新源独立于 GitHub 下载。
+
+Quit dictation and save drafts first. Back up the application and private settings. Replace the complete engine and Settings pair. Existing preferences and per-service counters remain usable. Per-account data starts with 5.0. Older builds can discard newer fields when saving.
+
+In **Devices & usage → Releases & downloads**, choose stable or include previews. Startup checks are opt-in. Keep the suggested filename in an unused location. VoxH verifies length and SHA-256 and leaves activation to you. To go back, quit both processes, start a verified older copy from a separate folder and check its startup shortcut. The installation feed runs independently.
+
 ## 下载并校验 · Download and verify
 
 在可信的源码副本根目录打开 PowerShell，以下命令任选其一。脚本默认下载与该副本匹配的标签版本。安装到新的用户目录，不更改执行策略。`-Launch` 才会启动应用或交互式安装程序。没有指定 `-Launch` 时会显示本地文件路径。
@@ -47,7 +66,7 @@ Run one command from a trusted project checkout. The script uses the release tag
 For manual verification, compare all 64 hex digits against the exact filename in the release manifest. A checksum from the same source checks integrity, not publisher identity.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-4.8.0-win-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-5.0.0-win-x64.zip
 ```
 
 ## 首次试用 · First run

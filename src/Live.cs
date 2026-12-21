@@ -121,7 +121,8 @@ partial class Live:Form{
   if(!Local.Current.Undo)DropUndo();
   if(!Local.Current.Rescue)ClearFragment();
   RouteLabel();SetupRestart(Local.Current.Recovery);
-  if(previous.SaveStats!=Local.Current.SaveStats)Metrics.Persist(Local.Current.SaveStats);
+  Metrics.RefreshAccounts();
+  if(Local.Current.SaveStats||previous.SaveStats)Metrics.Persist(Local.Current.SaveStats);
   bridge.Publish();
   if(Metrics.StorageError)Tip("统计文件写入失败，请检查本地权限。");
  }
@@ -139,7 +140,7 @@ partial class Live:Form{
   bridge.Listen("Language",this,Language.Reload);
   bridge.Listen("Practice",this,OpenPractice);
   WTSRegisterSessionNotification(handle,0);
-  menu.Items.Add("VoxH  4.8.0    ·    Win + H").Enabled=false;
+  menu.Items.Add("VoxH  5.0.0    ·    Win + H").Enabled=false;
   menu.Items.Add(timing);
   menu.Items.Add(new ToolStripSeparator());
   RouteLabel();
@@ -227,10 +228,14 @@ partial class Live:Form{
   if(review.Visible||candidates.Pending!=null)items.Add(new($"查看建议词条（{candidates.Size}）…",1,ReviewWord,Dot:true));
   if(Switchable().Count()>1)items.Add(new("切换语音账号…",3,SwitchAccount));
   items.Add(new("听写设置",2,Settings));
-  if(Updates.Managed)items.Add(new("检查更新",3,()=>CheckRelease(true)));
+  items.Add(new(Language.English?"Check GitHub releases":"检查 GitHub 版本",3,()=>{
+   if(session!=null)return;
+   if(!Bridge.Signal("OpenUpdates"))try{Bridge.Launch(Bridge.PanelPath,"/updates");}catch{Tip("没有找到 VoxH.Settings.exe，听写仍可使用。");}
+  }));
+  if(Updates.Managed)items.Add(new(Language.English?"Check installation channel":"检查安装更新源",3,()=>CheckRelease(true)));
   items.Add(new("重新连接 Win + H",3,()=>InstallShortcut(true)));
   items.Add(new("退出并恢复系统 Win + H",4,Close,SeparatorBefore:true));
-  trayPopup.Popup(anchor,"4.8.0",Language.T($"{modeText} · {detail}"),items.Select(e=>e with{Text=Language.T(e.Text)}).ToList());
+  trayPopup.Popup(anchor,"5.0.0",Language.T($"{modeText} · {detail}"),items.Select(e=>e with{Text=Language.T(e.Text)}).ToList());
  }
  void Tip(string text){if(!exiting)tray.ShowBalloonTip(2000,title,Language.T(text),ToolTipIcon.Info);}
  static bool MainClick(int message)=>message is 0x201 or 0x204;
@@ -274,6 +279,13 @@ partial class Live:Form{
   if(code==0&&!(injected&&(nuint)ReadIntPtr(l,16)==InjectionTag)) {
    int k=ReadInt32(l);bool up=(flags&128)!=0;
    bool modifier=k is 16 or 17 or 18 or 91 or 92 or >=160 and <=165;
+   if(k==119&&correctionHeld){if(up)correctionHeld=false;return 1;}
+   if(!injected&&!up&&k==119&&Local.Current.CorrectionKey&&Down(17)&&Down(18)&&!Down(16)&&!Down(91)&&!Down(92)){
+    correctionHeld=true;queuedStart=null;
+    var window=GetForegroundWindow();var focus=TargetFocus();
+    if(session is {} running)Cut(running);
+    SafeBeginInvoke(()=>TeachWord(window,focus));return 1;
+   }
    if(k==86&&restoreHeld){if(up)restoreHeld=false;return 1;}
    if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
    // Our own correction events carry InjectionTag and skip this block. Keys injected
@@ -379,13 +391,13 @@ partial class Live:Form{
   bool editing=Editing(x);
   Phase phase=x.muted||x.changingMic?Phase.Error:!x.startSound?Phase.Connecting:editing?Phase.Editing:
       x.switchedAt>0&&x.clock.ElapsedMilliseconds-x.switchedAt<260?Phase.Error:
-      x.offline?Phase.Offline:Volatile.Read(ref x.ready)==0?Phase.Connecting:Phase.Listening;
+      x.offline?Phase.Offline:Volatile.Read(ref x.ready)==0?Phase.Connecting:x.WaitingForText?Phase.Waiting:Phase.Listening;
   if(!editing&&x.AtPause&&x.revision.PendingTail(x.pending,x.shown,Environment.TickCount64)
       &&phase is Phase.Listening or Phase.Offline)phase=Phase.Finishing;
   status?.State(phase);
   if(displayed!=phase){
    displayed=phase;
-   tray.Text=title+" · "+Language.T(phase switch{Phase.Editing=>"等待编辑",Phase.Offline=>"本地离线",Phase.Connecting=>"连接中",
+   tray.Text=title+" · "+Language.T(phase switch{Phase.Editing=>"等待编辑",Phase.Offline=>x.cfg.UseServer()?"本机服务":"本地离线",Phase.Waiting=>Language.English?"Waiting for speech results":"等待识别结果",Phase.Connecting=>"连接中",
        Phase.Finishing=>"正在写入尾字",
        Phase.Error=>x.muted?"麦克风已静音":x.changingMic?"正在恢复麦克风":"正在切换本地识别",_=>x.cfg.Provider.Label()+"云端"});
   }
@@ -402,7 +414,9 @@ partial class Live:Form{
   int version=x.checkVersion;
   try{
    if(x.target?.Fallback==true){
-    var fbCurrent=await FocusAcquisition.GatedRead(()=>EditorTarget.TryFallback(x.window,x.focus),420);
+    var previous=x.target;
+    var fbCurrent=await FocusAcquisition.GatedRead(()=>previous.KuGouSearch?KuGouField(x.window,x.focus):
+        previous.Composer?ComposerField(x.window,x.focus):EditorTarget.TryFallback(x.window,x.focus),420);
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
     if(version!=x.checkVersion)return;
@@ -486,7 +500,7 @@ partial class Live:Form{
   if(undoing||!x.CanWrite(session)||x.verify||x.pending==null||x.pending==x.shown)return;
   if(!GuardFocus(x)||x.verify)return;
   if(Editing(x)){if(x.written==0)x.blocked=true;return;}
-  if(Environment.TickCount64-x.lastChecked>145) {
+  if((!confirmed&&x.target is {KuGouSearch:true} or {Composer:true})||Environment.TickCount64-x.lastChecked>145) {
    x.nextCheck=Environment.TickCount64;
    if(!x.checking)Verify(x);
    return;
@@ -521,7 +535,7 @@ partial class Live:Form{
   catch{Tip("胶囊已移动，但未能保存位置。请检查本地写入权限。");}
  }
  async void StartListening(nint pressed) {
-  if(exiting||sleeping||sessionLocked||session!=null)return;
+  if(exiting||sleeping||sessionLocked||session!=null||teaching)return;
   DropUndo();ClearFragment();
 
   nint front=GetForegroundWindow();
@@ -546,6 +560,9 @@ partial class Live:Form{
     nint current=GetForegroundWindow();
     return !hardBlocked&&session==x&&!x.stopped&&!sessionLocked&&!sleeping&&(current==0||current==x.window);
    }
+   var profile=x.cfg.Devices is {Length:>0}
+      ?Task.Run(()=>MicPreset.Find(x.routing,x.routing.CaptureId.Length>0?x.routing.CaptureId:CaptureDevice.Read().Id))
+      :null;
    var match=await LocateField(x.window,app,x.cfg.Place==Placement.Caret,StillHere,()=>hardBlocked=true,x.cancel.Token,
        (h,id)=>{
         SafeBeginInvoke(()=>{
@@ -559,6 +576,11 @@ partial class Live:Form{
    if(x.target==null){Bridge.Issue=2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":"未找到可编辑的输入框，请确认光标位置。");return;}
    if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
+   if(profile!=null){
+    try{if(await profile.WaitAsync(TimeSpan.FromMilliseconds(120)) is {} device)x.cfg=device.Apply(x.cfg);}
+    catch(TimeoutException){}
+    if(!StillHere()||!Same(x)){if(session==x)Cancel();return;}
+   }
    x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
    if(x.target.Fallback||Profiles.NoVoiceActions(app)||EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(x.focus))
     x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
@@ -596,6 +618,7 @@ partial class Live:Form{
     status?.State(Phase.Error);
     if(fragment.Peek(Environment.TickCount64)==null)Tip(ex switch {
     MicFailure or ProviderFailure or LocalFailure or FormatException=>ex.Message,
+    TimeoutException when x.noTextTimeout=>Language.English?"Speech detected but no transcript. Check the service.":"检测到讲话但服务未返回文字，请检查识别服务。",
     OperationCanceledException or TimeoutException=>"连接等待超时，已停止录音。",
     System.Security.Cryptography.CryptographicException=>"无法读取本机密钥，请在设置中重新填写。",
     _=>"连接中断，已保留写入的内容。请检查网络后重试。"
@@ -606,8 +629,9 @@ partial class Live:Form{
    if(x.started&&!exiting){
     if(x.offline&&x.providerFailed)Bridge.Issue=7;
     else if(x.rejected.Count>0&&!x.providerFailed&&x.ready>0)Bridge.Issue=6;
-    foreach(var (vendor,streaming) in x.rejected)Metrics.Reject(vendor,streaming);
-    Metrics.Record(x.Report());
+    foreach(var rejected in x.rejected)Metrics.Reject(rejected);
+    if(x.written>0&&x.target!=null)RememberEditor(app,x.target.Fallback);
+    Metrics.Record(x.Report(),x.cfg);
     Connection.EndCapture();
    }
    x.Dispose();

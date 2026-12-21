@@ -39,7 +39,7 @@ sealed class TrayMenu : Form {
     readonly System.Windows.Forms.Timer fade = new() { Interval = 14 };
     List<Entry> entries = new();
     RectangleF[] itemRects = Array.Empty<RectangleF>();
-    string version = "4.8.0", statusLine = "";
+    string version = "5.0.0", statusLine = "";
     bool dark;
     float scale = 1f;
     int hoverIndex = -1, pressedIndex = -1;
@@ -367,7 +367,7 @@ sealed class TrayMenu : Form {
             int sc = 2;
             using var bmp = new Bitmap(LogicalWidth * sc, lh * sc);
             using var g = Graphics.FromImage(bmp);
-            RenderMenu(g, sc, isDark, "4.8.0", "自动切换 · 连接 240 ms", sample, rects, 2, -1);
+            RenderMenu(g, sc, isDark, "5.0.0", "自动切换 · 连接 240 ms", sample, rects, 2, -1);
             using var border = new Pen(C(isDark ? DarkPalette.Border : LightPalette.Border), 1f);
             g.DrawRectangle(border, 0.5f, 0.5f, LogicalWidth - 1, lh - 1);
             bmp.Save(isDark ? "TrayMenu-Dark.png" : "TrayMenu-Light.png", ImageFormat.Png);

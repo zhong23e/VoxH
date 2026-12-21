@@ -27,6 +27,26 @@ static class Connection {
     // Only completed Qwen task-started acknowledgments on a reused socket.
     // One cache generation corresponds to one active service/account and network.
     static readonly Queue<int> acknowledgments=new();
+    // Only successful speech-to-first-result intervals. Reset on network/account change.
+    static readonly Dictionary<(CloudVendor,bool,string),Queue<int>> firstHistory=new();
+    internal static void SampleFirst(int epoch,Options o,long ms){
+        if(ms is <=0 or >12000)return;
+        lock(gate){
+            if(generation!=epoch)return;
+            var key=(o.Provider,o.Streaming,Profiles.Id(o));
+            if(!firstHistory.TryGetValue(key,out var q))firstHistory[key]=q=new();
+            if(q.Count==12)q.Dequeue();
+            q.Enqueue((int)ms);
+        }
+    }
+    internal static int FirstBudget(Options o){
+        lock(gate){
+            int cap=Math.Max(4000,o.FailoverMs+1200);
+            if(!firstHistory.TryGetValue((o.Provider,o.Streaming,Profiles.Id(o)),out var q)||q.Count<4)return cap;
+            int p90=q.Order().ElementAt((9*q.Count-1)/10);
+            return Math.Clamp(p90*2+650,Math.Max(2300,o.FailoverMs),cap);
+        }
+    }
     internal static void ObservedAck(int epoch,long elapsed){
         lock(gate)if(epoch==generation){
             if(acknowledgments.Count==8)acknowledgments.Dequeue();
@@ -157,7 +177,10 @@ static class Connection {
                     Volatile.Write(ref badUntil,result.ok?0:Environment.TickCount64+(failures>1?30000:8000));
                     bool repeat=Local.Current.Fast&&Local.Current.WarmIdle&&MayPrime(suspended,inFlight,idle!=null,false);
                     if(repeat) {
-                        int delay=AdaptiveDelay(failures,result.elapsed,Environment.TickCount64-lastUse);
+                        long elapsedIdle=Environment.TickCount64-lastUse;
+                        int delay=AdaptiveDelay(failures,result.elapsed,elapsedIdle);
+                        if(failures==0&&elapsedIdle<300000&&FirstBudget(Profiles.Primary(Local.Current))<=2800&&reuseWindow<ReuseMs)
+                            delay=Math.Min(delay,40000);
                         due=Environment.TickCount64+delay;
                         keepWarm.Change(delay,Timeout.Infinite);
                     }
@@ -189,7 +212,7 @@ static class Connection {
         lock(gate){
             Interlocked.Increment(ref generation);
             warmCancel?.Cancel();warmCancel?.Dispose();warmCancel=null;
-            acknowledgments.Clear();Unschedule();networkFailures=0;retryAfter=0;reuseWindow=ReuseMs;failures=0;badUntil=0;accountNotified=0;warming=Task.CompletedTask;Drop();
+            firstHistory.Clear();acknowledgments.Clear();Unschedule();networkFailures=0;retryAfter=0;reuseWindow=ReuseMs;failures=0;badUntil=0;accountNotified=0;warming=Task.CompletedTask;Drop();
         }
     }
     static void Drop(){
@@ -231,6 +254,9 @@ static class Connection {
     public static async Task<WebSocket> Connect(Options options,CancellationToken token) {
         token.ThrowIfCancellationRequested();
         if(!Profiles.Allows(Local.Current,options))throw new OperationCanceledException();
+        return await OpenAccount(options,token);
+    }
+    internal static async Task<WebSocket> OpenAccount(Options options,CancellationToken token){
         var socket=new ClientWebSocket();
         try {
             socket.Options.KeepAliveInterval=Timeout.InfiniteTimeSpan;

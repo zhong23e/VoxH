@@ -13,7 +13,7 @@ partial class Live {
   form.Shown+=(_,_)=>{form.Activate();box.Focus();};
   form.Show();
  }
- static bool KnownEditor(string app)=>app.ToLowerInvariant() is "antigravity" or "codex" or "cursor" or "code" or "clawchat" or "blender" or "wechat" or "weixin" or "qq";
+ static bool KnownEditor(string app)=>app.ToLowerInvariant() is "antigravity" or "cursor" or "code" or "clawchat" or "blender" or "wechat" or "weixin" or "qq";
  void ApplyVoiceAction(Session x,VoiceAction action,string prior) {
   if(!x.CanWrite(session)||!Same(x)||!x.cfg.VoiceCommands)return;
   if(action==VoiceAction.Stop){Cancel();return;}

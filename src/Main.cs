@@ -32,13 +32,15 @@ partial class Live {
    File.WriteAllText("mark-test.txt","12 icon render checks passed. Tray: "+(DarkTaskbar()?"#F5F5F5":"#252525"));
    return 0;
   }
+  if(args.Contains("/compare-sample"))return ModelTrial.Start().GetAwaiter().GetResult();
+  if(args.Contains("/v5-test")||args.Contains("/soak-test"))return FiveChecks.Run(args.Contains("/soak-test")).GetAwaiter().GetResult();
   if(args.Contains("/interaction-test"))return InteractionChecks().GetAwaiter().GetResult();
   if(args.Contains("/hybrid-test"))return HybridChecks.Run().GetAwaiter().GetResult();
   if(args.Contains("/motion-preview")){ApplicationConfiguration.Initialize();return Indicator.Preview();}
   if(args.Contains("/art"))return Sheet();
   if(args.Contains("/tray-preview"))return TrayMenu.RenderPreview();
   if(args.Contains("/network-test"))return Connection.Benchmark().GetAwaiter().GetResult();
-  if(args.Contains("/controls-test")){ApplicationConfiguration.Initialize();return EditorTarget.ControlsTest();}
+  if(args.Contains("/controls-test")){ApplicationConfiguration.Initialize();return CorrectionLayoutCheck()?EditorTarget.ControlsTest():30001;}
   if(args.Contains("/antigravity-test"))return EditorTarget.AntigravityTest();
   if(args.Contains("/providers-test"))return ProviderChecks.Run().GetAwaiter().GetResult();
   if(args.Contains("/route-bench"))return RouteBench.Run().GetAwaiter().GetResult();
@@ -82,7 +84,7 @@ partial class Live {
   g.Clear(C(0x18191b));
   using var logo=Logo(76,true);g.DrawImage(logo,42,30,42,42);
   Art.Text(g,"VoxH",27,new(90,28,88,43),Color.White,true,"Segoe UI");
-  Art.Text(g,"4.8.0",15,new(181,33,52,38),C(0xff9c70),true,"Segoe UI");
+  Art.Text(g,"5.0.0",15,new(181,33,52,38),C(0xff9c70),true,"Segoe UI");
   Art.Text(g,"悬浮栏  /  2 倍预览",17,new(828,27,225,47),C(0xb1b5bd),false,"Microsoft YaHei UI",StringAlignment.Far);
   string[] titles={"连接中","千问云端","本地离线","等你编辑","停止听写","设备异常"};
   Phase[] phases=[Phase.Connecting,Phase.Listening,Phase.Offline,Phase.Editing,Phase.Finishing,Phase.Error];

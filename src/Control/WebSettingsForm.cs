@@ -14,7 +14,8 @@ sealed partial class WebSettingsForm : Form {
     string embedded;
     void LoadPage(){
         loadingEmbeddedPage=true;
-        string page=Language.T(embedded);
+        using var code=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH.five.js"),Encoding.UTF8);
+        string page=Language.T(embedded).Replace("/*five*/",code.ReadToEnd());
         web.NavigateToString(Language.English?page.Replace("lang=\"zh-CN\"","lang=\"en\""):page);
     }
     [DllImport("dwmapi.dll")]
@@ -244,6 +245,17 @@ sealed partial class WebSettingsForm : Form {
         if (string.IsNullOrEmpty(type)) return;
 
         switch (type) {
+            case "compare":if(!renderMode)CompareModels(root);break;
+            case "stopCompare":comparison?.Cancel();break;
+            case "findReleases":if(!renderMode)FindReleases((bool?)root["preview"]==true);break;
+            case "downloadRelease":case "skipVersion":if(!renderMode)DownloadRelease(root);break;
+            case "stopDownload":download?.Cancel();break;
+            case "copyReport":
+                if(!renderMode&&lastReport!=null){
+                    try{Clipboard.SetText(lastReport);Post(new{type="reportCopy",ok=true});}
+                    catch{Post(new{type="reportCopy",ok=false});}
+                }
+                break;
             case "testLocal":
                 if(!renderMode)TestLocal(root);
                 break;
@@ -277,7 +289,7 @@ sealed partial class WebSettingsForm : Form {
                 try{
                     var cfg=ParseOptions(root["options"],false);
                     var word=(string)root["word"]??"";
-                    string expansion=new PhraseBook(cfg).Match(word,true);
+                    string expansion=new PhraseBook(Profiles.Primary(cfg)).Match(word,true);
                     Post(new{type="phraseResult",text=expansion??Language.T("未匹配，请单独输入完整口令。")});
                 }catch(FormatException ex){Post(new{type="phraseResult",text=Language.T(ex.Message)});}
                 break;
@@ -334,12 +346,13 @@ sealed partial class WebSettingsForm : Form {
     void SendInitialState() {
         string version = Assembly.GetExecutingAssembly().GetName().Version is { } v
             ? $"{v.Major}.{v.Minor}.{v.Build}"
-            : "4.8.0";
+            : "5.0.0";
         int initialTab = !Local.Configured && !renderMode && initial.Mode == RecognitionMode.Cloud ? 1 : 0;
         Post(new {
             type = "init",
             version,
             initialTab,
+            openUpdates=!renderMode&&Environment.GetCommandLineArgs().Contains("/updates"),
             preview = renderMode,
             firstUse = !renderMode && Local.FirstUse,
             commandDefaults=VoiceActions.Defaults,englishCommands=VoiceActions.EnglishDefaults,hasServerKey=!renderMode&&LocalEndpoint.HasKey,
@@ -347,9 +360,9 @@ sealed partial class WebSettingsForm : Form {
             managed = renderMode || File.Exists(Path.Combine(AppContext.BaseDirectory,"sq.version")) && File.Exists(Path.Combine(AppContext.BaseDirectory,"..","Update.exe")),
             uiTheme,
             systemDark = IsSystemAppsDark(),
-            startup = Startup.Enabled,
+            startup = renderMode || Startup.Enabled,
             configured = renderMode || Local.Configured,
-            keyStatus = renderMode ? new[]{true,false,false,false} : Enum.GetValues<CloudVendor>().Select(Local.HasKey).ToArray(),
+            keyStatus = renderMode ? new[]{true,true,false,false} : Enum.GetValues<CloudVendor>().Select(Local.HasKey).ToArray(),
             localAvailable = Local.Available(),
             license = Local.License(),
             options = ToOptionsDto(initial),
@@ -358,6 +371,7 @@ sealed partial class WebSettingsForm : Form {
     }
 
     static object ToOptionsDto(Options o) => new {
+        devices=o.Devices??[],previewUpdates=o.PreviewUpdates,gitHubUpdates=o.GitHubUpdates,correctionKey=o.CorrectionKey,
         accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
         appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
         speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,
@@ -419,6 +433,8 @@ sealed partial class WebSettingsForm : Form {
         return new Options(
             SpeechLanguage:I("speechLanguage",o.SpeechLanguage),LocalServer:B("localServer",o.LocalServer),
             ServerUrl:S("serverUrl",o.ServerUrl),ServerModel:S("serverModel",o.ServerModel),
+            Devices:node?["devices"]?.Deserialize<MicPreset[]>(JsonOpts)??o.Devices,
+            PreviewUpdates:B("previewUpdates",o.PreviewUpdates),GitHubUpdates:B("gitHubUpdates",o.GitHubUpdates),CorrectionKey:B("correctionKey",o.CorrectionKey),
             Accounts:node?["accounts"]?.Deserialize<VoiceAccount[]>(JsonOpts)??o.Accounts,AccountId:S("accountId",o.AccountId),
             CloudFallback:B("cloudFallback",o.CloudFallback),Backups:node?["backups"]?.Deserialize<string[]>(JsonOpts)??o.Backups,
             AppRules:node?["appRules"]?.Deserialize<AppRule[]>(JsonOpts)??o.AppRules,
@@ -475,11 +491,11 @@ sealed partial class WebSettingsForm : Form {
     }
 
     object BuildMetricsPayload() {
-        var totals = Metrics.All;
+        var totals = renderMode ? new Totals() : Metrics.All;
         var last = renderMode
             ? new Sample(31,84,290,427,640,661,173,3160,12,null,true,Swaps:1)
             : Metrics.Last;
-        var speed = Metrics.Speed;
+        var speed = renderMode ? new Latency() : Metrics.Speed;
 
         int durationSec = (int)Math.Min(totals.AudioMs / 1000, int.MaxValue);
         string durText = durationSec < 60 ? $"{durationSec} 秒" : $"{durationSec / 60} 分 {durationSec % 60} 秒";
@@ -511,16 +527,19 @@ sealed partial class WebSettingsForm : Form {
         string lastFoot = last==null ? "完成一次听写后，这里会显示各阶段耗时。" :
             $"{last.RouteNote} · 开口到首字 {Sample.Ms(last.FromSpeech)}";
         string totalsFoot = $"仅云端 {totals.Sessions - totals.Offline - totals.Switched} · 仅本地 {totals.Offline} · 断线接续 {totals.Switched} · 千问回执 {totals.Billed}/{totals.Sessions - totals.Offline - totals.OtherCloud} · 输入/输出 {totals.TokensIn:N0}/{totals.TokensOut:N0}";
-        string billingNote = Metrics.StorageError
+        string billingNote = !renderMode&&Metrics.StorageError
             ? "统计文件写入失败，请检查本地权限"
             : "只估算千问回执费用。其他服务用量请查看对应平台账单。";
 
         return new {
-            routes = Metrics.Comparison.Select((row,i)=>new {
+            accounts = AccountStats.Slots(initial).Select((o,i)=>new{
+                id=Profiles.Id(o),stats=renderMode?(i==0?new AccountRow(12,523,1):null):Metrics.Accounts.ElementAtOrDefault(i)
+            }).ToDictionary(x=>x.id,x=>x.stats),
+            routes = (renderMode?Routes.Summary(null):Metrics.Comparison).Select((row,i)=>new {
                 label=Routes.Names[i], count=row.Count, median=Sample.Ms(row.Median), p90=Sample.Ms(row.P90),
                 latest=Sample.Ms(row.LastSuccess),health=row.Count==0?"—":row.Streak>0?$"连续 {row.Streak} 次失败":"成功",
                 spread=row.Count-row.Failed>=2?$"{row.Spread:N0} ms":"—",
-                failure=row.Count>0?$"{row.Failed}/{row.Count} · {100.0*row.Failed/row.Count:0.#}%":"—"
+                failure=row.Count>0?$"{row.Count-row.Failed}/{row.Count} · {100.0*(row.Count-row.Failed)/row.Count:0.#}%":"—"
             }).ToArray(),
             sessions = $"{totals.Sessions:N0}",
             characters = $"{totals.Characters:N0}",
@@ -555,7 +574,7 @@ sealed partial class WebSettingsForm : Form {
 
     void HandleTryRule(JsonNode root) {
         try {
-            var cfg = ParseOptions(root["options"], false);
+            var cfg = Profiles.Primary(ParseOptions(root["options"], false));
             string app = (string)root["trialApp"] ?? "";
             bool search = app == "msedge:search";
             if(search)app="msedge";
@@ -657,10 +676,13 @@ sealed partial class WebSettingsForm : Form {
 
             _ = new Lexicon(next);
 
-            Profiles.CheckRules(next);
+            try{Profiles.CheckRules(next);}
+            catch(FormatException ex){Post(new{type="saveError",tab=4,message=ex.Message});return;}
             try{
-                if(next.VoiceCommands)_=new VoiceActions(next.CommandMap,next.English());
-                if(next.QuickPhrases)_=new PhraseBook(next);
+                foreach(var route in Profiles.Chain(next)){
+                    if(route.VoiceCommands)_=new VoiceActions(route.CommandMap,route.English());
+                    if(route.QuickPhrases)_=new PhraseBook(route);
+                }
             }catch(FormatException ex){
                 bool phrase=ex.Message.Contains("快捷短语");
                 Post(new {type="saveError",tab=phrase?4:2,field=phrase?"phrases-map":"commands-map",message=ex.Message});
@@ -739,7 +761,8 @@ sealed partial class WebSettingsForm : Form {
             uiTheme=theme;
             ApplyWindowChrome();
             Post(new { type = "renderStep", theme, tab, modal });
-            await renderStepDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            try{await renderStepDone.Task.WaitAsync(TimeSpan.FromSeconds(8));}
+            catch(TimeoutException){throw new TimeoutException("Settings page did not render "+file);}
             await Task.Delay(modal?.StartsWith("guide")==true?560:tab==0?425:220);
             if(modal?.StartsWith("guide")==true){
                 var expected = ResolvedDark ? Color.FromArgb(25,25,24) : Color.FromArgb(248,247,243);
@@ -751,9 +774,39 @@ sealed partial class WebSettingsForm : Form {
                     value!=ColorTranslator.ToWin32(expected))throw new InvalidDataException($"Caption mismatch {theme} {value}");
             }
             using var fs = File.Create(file);
-            await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs).WaitAsync(TimeSpan.FromSeconds(10));
+            try{await web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs).WaitAsync(TimeSpan.FromSeconds(15));}
+            catch(TimeoutException){throw new TimeoutException("WebView capture timed out for "+file);}
         }
 
+        // All helper requests remain blocked in render mode. Exercise the real
+        // modal handlers with fixture accounts and local response messages.
+        if(await Frame("""
+            (()=>{
+              const el=id=>document.getElementById(id);
+              if(el("account-stats").hidden||!el("account-stats").textContent.includes("523 ms"))return false;
+              el("compare").click();
+              el("compare-b").value=el("compare-a").value;
+              document.querySelector("#modal-foot .btn-primary").click();
+              if(!el("compare-warning").textContent||el("compare").disabled)return false;
+              el("compare-b").value="1";
+              document.querySelector("#modal-foot .btn-primary").click();
+              el("stop-compare").click();
+              return el("compare").disabled&&!el("stop-compare").hidden;
+            })()
+            """)!="true")throw new InvalidDataException("Comparison guard");
+        Post(new{type="modelResults",results=Array.Empty<object>(),cancelled=true});
+        Post(new{type="availableVersions",error=true});
+        Post(new{type="report",data=new{VoxH="5.0.0"}});
+        await Task.Delay(140);
+        if(await Frame("""
+            (()=>{
+              const el=id=>document.getElementById(id);
+              return el("stop-compare").hidden&&!el("compare").disabled&&el("compare-results").textContent.length>0&&
+                !el("check-gh").disabled&&!el("release-channel").disabled&&el("release-hint").textContent.length>0&&
+                !el("report-copy").disabled&&el("diag-results").textContent.includes("5.0.0");
+            })()
+            """)!="true")throw new InvalidDataException("Cancel or retry state");
+        await Frame("['release-hint','compare-results','diag-results'].forEach(id=>document.getElementById(id).replaceChildren());document.getElementById('report-copy').disabled=true;true");
         if(await Frame("matchMedia('(prefers-reduced-motion: reduce)').matches")=="false"){
             const string position="getComputedStyle(document.querySelector('.wing svg')).transform";
             await Task.Delay(240);
@@ -802,8 +855,13 @@ sealed partial class WebSettingsForm : Form {
             if(list.options.length!==3)return false;
             list.value="fixture-2";list.dispatchEvent(new Event("change"));
             if(!retry.hidden||list.value!=="fixture-2")return false;
+            el("preset").click();el("mic-gain").value="150";el("mic-filter").value="1";
+            document.querySelector('#modal-foot .btn-primary').click();
+            if(!el("profile-note").textContent.includes("150%"))return false;
+            el("correction-key").click();if(!el("teach-hint").hidden)return false;el("correction-key").click();
+            el("gh-check").click();if(el("gh-check").getAttribute("aria-checked")!=="true")return false;el("gh-check").click();
             list.value="";list.dispatchEvent(new Event("change"));
-            if(retry.hidden)return false;
+            if(retry.hidden||el("profile-note").textContent.includes("150%"))return false;
             const wrap=document.querySelector('[data-select="quietSeconds"]'),t=wrap.querySelector(".select-trigger");
             t.focus();t.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true}));
             if(!document.activeElement.matches(".select-opt.active"))return false;
@@ -812,6 +870,7 @@ sealed partial class WebSettingsForm : Form {
          })()
          """)!="true")throw new InvalidDataException("Microphone, punctuation or keyboard controls");
         await Frame("document.querySelector('[data-style=inner]').click();true");
+        await Capture("Mic-preset.png","light",5,"micPreset");
         await Capture("Inner-commas.png","light",2);
         await Frame("document.querySelector('[data-style=chat]').click();true");
         await Frame("document.querySelector('.keys').click();true");
@@ -875,7 +934,7 @@ sealed partial class WebSettingsForm : Form {
              if(input.value || el("custom-row").style.display==="none")return false;
              input.value="test-no-secret";input.dispatchEvent(new Event("input"));
              pick("customProtocol",1);
-             if(input.value||el("route-rows").rows.length!==6)return false;
+             if(input.value||el("route-rows").rows.length!==7)return false;
              pick("customProtocol",0); return true;
           })()
           """);
@@ -892,15 +951,21 @@ sealed partial class WebSettingsForm : Form {
           el("new-account").click();
           el("a-name").value="Example";
           el("a-vendor").value="0";el("a-vendor").dispatchEvent(new Event("input"));
+          el("a-limit").value="4500";el("a-lang").value="1";el("a-terms").value="testo=Test";
           el("a-key").value="sample-only";accept();
-          if(el("active-account").value.length!==32)return "new account";
+          el("edit-account").click();
+          if(el("a-limit").value!=="4500"||el("a-lang").value!=="1"||el("a-terms").value!=="testo=Test")return "model overrides";
+          accept();
+          if(el("active-account").value.length!==32||!el("account-stats").hidden||
+             !el("commands-map").value.includes("new line=line")||!el("row-failover").textContent.includes("4500 ms"))return "new account";
           el("backup-enable").click();
           const backup=el("backup-add");
           if(!backup)return "backup toggle";
           backup.value="0";backup.dispatchEvent(new Event("change"));
           if(!el("del0"))return "backup selection";
           el("new-scope").click();el("scope-name").value="Demo.exe";el("scope-mode").value="strict";
-          el("scope-words").value="example=Example";accept();
+          el("scope-style").value="code";el("scope-words").value="example=Example";accept();
+          el("scopeEdit0").click();if(el("scope-style").value!=="code")return "scope style";accept();
           if(!el("scope-list").textContent.includes("Demo"))return "scope";
           el("commands-enable").click(); return !el("commands-body").hidden;
         })()
@@ -987,7 +1052,7 @@ sealed partial class WebSettingsForm : Form {
         await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
         if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
             throw new InvalidDataException("Display language switch");
-        File.WriteAllText("ui-state.txt","PASS settings render, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        File.WriteAllText("ui-state.txt","PASS settings render, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }
 

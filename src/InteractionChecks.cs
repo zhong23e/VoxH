@@ -65,6 +65,17 @@ partial class Live {
         var opt=JsonSerializer.Deserialize<Options>("""{"Rescue":false,"Learn":false,"Spacing":false,"UniversalInput":false}""");
         Check("off switches preserved",!opt.Rescue&&!opt.Learn&&!opt.Spacing&&!opt.UniversalInput);
         var fb=new EditorTarget([-23,100,200],new(0,0,800,600),Fallback:true);
+        EditorTarget Search(int owner=7,bool focused=true,bool enabled=true,bool password=false,bool writable=true,int left=100)=>
+            EditorTarget.SearchIdentity(10,owner,7,new(left,40,450,48),focused,enabled,password,writable);
+        var kg=Search();
+        Check("KuGou search is append-only and stable",kg is {Search:true,KuGouSearch:true}&&kg.SameAs(Search())&&!kg.SameAs(Search(left:120)));
+        Check("KuGou rejects protected or stale focus",Search(password:true)==null&&Search(enabled:false)==null&&
+            Search(focused:false)==null&&Search(writable:false)==null&&Search(owner:9)==null);
+        Check("Codex desktop host aliases",FieldBudget("ChatGPT")==FieldBudget("Codex")&&FieldBudget("ChatGPT")>FieldBudget("notepad"));
+        var startup=System.Diagnostics.Stopwatch.StartNew();
+        var switched=await FocusAcquisition.Find(()=>true,()=>21,(_,_)=>startup.ElapsedMilliseconds<1550?null:fb,
+            CancellationToken.None,FieldBudget("ChatGPT"));
+        Check("Codex delayed editor after switch",switched.Editor==fb&&switched.Attempts>1);
         Check("fallback never reads UIA tail",fb.Fallback&&fb.Tail(200,4)==null&&SafeDestination(fb,fb));
         using(var fbs=new Session(new()){started=true,target=fb,ready=1}){
             fbs.Receive(fbs,"今天测式",1,false);

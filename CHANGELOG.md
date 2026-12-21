@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+## 5.0.0
+
+- 连续听写按停顿分段，保留已写入内容。按近期识别耗时调整自动模式的首字等待。Long sessions rotate cloud tasks. Automatic mode adapts its first-result timeout to recent latency.
+- 增加 Ctrl + Alt + F8 选词纠错、按应用写作风格和麦克风偏好。Teach a spelling, set per-app styles and tune individual microphones.
+- 账号可分别设定语言、超时、词条与千问热词。增加分账号历史和合成语音对比，确认后可能计费。View recent outcomes and override settings by account. The optional two-account test uses a fixed sample and may be billed.
+- 区分自建服务与内置离线统计。诊断预览可复制。Separate local-server metrics and a copyable diagnostic preview.
+- 新增可选 GitHub 提醒、预览通道、跳过版本和校验下载。构建支持可选签名和本机 WinGet 清单。Optional release checks, channels, skipping and verified downloads. Local packaging supports signing and WinGet manifest generation.
+
 ## 4.8.0
 
 - 六页设置改用分区列表，应用规则、诊断和使用引导移到侧栏。All six settings pages now use grouped lists. App rules, diagnostics and the guide are in the sidebar.

@@ -34,6 +34,10 @@ sealed class RecoveryAudio:IDisposable {
  public long ConfirmedMs {get;private set;}
  public string Confirmed {get;private set;}="";
  public string Latest {get;private set;}="";
+ string prefix="";
+ public void NextPart(string text){
+  Array.Clear(ring);end=ConfirmedMs=0;Latest=Confirmed=prefix=text;
+ }
  public void Push(ReadOnlySpan<byte> b){
   if(b.Length>Limit)throw new ArgumentException();
   int pos=(int)(end%Limit),first=Math.Min(b.Length,Limit-pos);
@@ -42,7 +46,7 @@ sealed class RecoveryAudio:IDisposable {
  }
  public void Note(JsonNode sentence,string text){
   if(text==null||sentence==null)return;
-  Latest=text;
+  Latest=text=Session.AppendPart(prefix,text);
   if(sentence["sentence_end"]?.GetValue<bool>()==true&&sentence["end_time"] is JsonValue t&&
      long.TryParse(t.ToString(),out long ms)&&ms>ConfirmedMs&&ms<=DurationMs){
    ConfirmedMs=ms;Confirmed=text;

@@ -1,6 +1,6 @@
 # PowerShell 7. Builds from the same clean archive that users will download.
 [CmdletBinding()]
-param([string]$ModelDir,[string]$VpkPath,[string]$Output,[switch]$SourceOnly)
+param([string]$ModelDir,[string]$VpkPath,[string]$Output,[switch]$SourceOnly,[ValidatePattern("^[0-9A-Fa-f]{40}$")][string]$CertificateThumbprint)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $version=([xml](Get-Content "$root/src/VoxH.csproj" -Raw)).Project.PropertyGroup[0].Version
@@ -54,8 +54,10 @@ try {
     Set-Location -LiteralPath "$work/$name"
     & ./tools/Check-Project.ps1
     if (!$SourceOnly) {
-        & ./build.ps1 -Lite -Package -Test
-        & ./build.ps1 -Package -Test -ModelDir $ModelDir -VpkPath $VpkPath
+        $sign=@{}
+        if($CertificateThumbprint){$sign.CertificateThumbprint=$CertificateThumbprint}
+        & ./build.ps1 -Lite -Package -Test @sign
+        & ./build.ps1 -Package -Test -ModelDir $ModelDir -VpkPath $VpkPath @sign
         $channel="./release/channel-$version"
         Copy-Item -LiteralPath "$channel/VoxH-win-Setup.exe" -Destination "$dist/$name-Setup.exe"
         Copy-Item -LiteralPath "$channel/VoxH-win-Portable.zip" -Destination "$dist/$name-win-x64.zip"

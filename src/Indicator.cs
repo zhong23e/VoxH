@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
-enum Phase { Connecting, Listening, Editing, Finishing, Offline, Error }
+enum Phase { Connecting, Listening, Editing, Finishing, Offline, Error, Waiting }
 
 partial class Indicator:Form {
     [StructLayout(LayoutKind.Sequential,Pack=1)]struct Blend {public byte op,flags,alpha,format;}
@@ -63,9 +63,18 @@ partial class Indicator:Form {
             float[] smooth=null,Meter mic=null,double dt=.025,Color ink=default){
         Art.Setup(g);g.ScaleTransform(s,s);
         using var fill=new SolidBrush(ink.IsEmpty?Ink(mode,theme):ink);
+        if(mode is Phase.Waiting or Phase.Offline or Phase.Error){
+            using var pen=new Pen(fill,1.45f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
+            float x=X+W-9,y=Y+H/2;
+            if(mode==Phase.Waiting)g.DrawArc(pen,x-3,y-3,6,6,(float)(t*240%360),240);
+            else if(mode==Phase.Offline){
+                g.DrawRectangle(pen,x-3.5f,y-3,7,5);
+                g.DrawLine(pen,x-2,y+4,x+2,y+4);
+            }else{g.DrawLine(pen,x,y-4,x,y);g.FillEllipse(fill,x-1,y+2,2,2);}
+        }
         for(int i=0;i<Vp.WAVE_N;i++){
             float h=mode switch{
-                Phase.Listening or Phase.Offline=>Wave(i,volume,t,mic),
+                Phase.Listening or Phase.Offline or Phase.Waiting=>Wave(i,volume,t,mic),
                 Phase.Error=>i is 0 or 3?10:4,
                 Phase.Editing=>i is 1 or 2?9:4,
                 Phase.Connecting=>4+3.4f*(float)Math.Pow(Math.Max(0,Math.Sin(t*7-i*.99)),3),

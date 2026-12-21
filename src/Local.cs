@@ -31,7 +31,9 @@ sealed record Options(
  string CustomUrl="",string CustomModel="",int CustomProtocol=0,bool AutoUpdate=true,
  VoiceAccount[] Accounts=null,string AccountId="",bool CloudFallback=false,string[] Backups=null,
  AppRule[] AppRules=null,bool VoiceCommands=false,string CommandMap="",bool Guided=false,bool QuickPhrases=false,string PhraseMap="", int SpeechLanguage=0,bool LocalServer=false,
- string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=true,bool InnerCommas=false){
+ string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=true,bool InnerCommas=false,
+ MicPreset[] Devices=null,bool PreviewUpdates=false,bool GitHubUpdates=false,bool CorrectionKey=true){
+ [System.Text.Json.Serialization.JsonIgnore]public string AccountWords{get;init;}="";
  public bool English()=>SpeechLanguage==1;
  public bool UseServer()=>Mode==RecognitionMode.Offline&&LocalServer;
  [System.Text.Json.Serialization.JsonIgnore]public string ScopedWords{get;init;}="" ;
@@ -87,28 +89,27 @@ static class Local {
    catch(FormatException){
     o=Profiles.DropInvalidRules(o);
     Profiles.CheckRules(o);
-    BackupPreferences();
-    LoadError="部分应用规则无效，已停用这些规则。原设置文件已备份。";
+    LoadError=BackupPreferences()?"部分应用规则无效，已停用这些规则。原设置文件已备份。":"部分应用规则无效，已停用这些规则。原设置文件备份失败。";
    }
    // Invalid external phrase edits should not disable the user's other settings.
    try{if(o.QuickPhrases)_=new PhraseBook(o);}catch(FormatException){o=o with{QuickPhrases=false};}
    return o;
   }catch{
-   BackupPreferences();
-   LoadError="设置文件无法读取，已暂时使用默认设置。原设置文件已备份。";
+   LoadError=BackupPreferences()?"设置文件无法读取，已暂时使用默认设置。原设置文件已备份。":"设置文件无法读取，已暂时使用默认设置。原设置文件备份失败。";
    return new(Mode:RecognitionMode.Offline);
   }
  }
  // Copy the unreadable file aside before any later Save replaces it. Never overwrite a
  // backup, and skip the copy when an identical backup already exists.
- static void BackupPreferences(){
+ static bool BackupPreferences(){
   try{
-   if(!File.Exists(FileName))return;
+   if(!File.Exists(FileName))return false;
    var data=File.ReadAllBytes(FileName);
    foreach(var old in Directory.EnumerateFiles(Home,"options.json.bad-*"))
-    if(new FileInfo(old).Length==data.Length&&File.ReadAllBytes(old).AsSpan().SequenceEqual(data))return;
-   File.Copy(FileName,FileName+$".bad-{DateTime.UtcNow:yyyyMMddHHmmss}",false);
-  }catch{}
+    if(new FileInfo(old).Length==data.Length&&File.ReadAllBytes(old).AsSpan().SequenceEqual(data))return true;
+   File.Copy(FileName,FileName+$".bad-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}",false);
+   return true;
+  }catch{return false;}
  }
  public static string OfflineDir=>Path.Combine(AppContext.BaseDirectory,"Offline");
  public static string Worker=>Path.Combine(OfflineDir,"VoxH.Offline.exe");

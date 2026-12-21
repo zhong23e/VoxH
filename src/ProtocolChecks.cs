@@ -7,7 +7,7 @@ using System.Threading.Channels;
 class ScriptSocket:WebSocket {
     readonly Channel<byte[]> inbound=Channel.CreateUnbounded<byte[]>();
     WebSocketState state=WebSocketState.Open;
-    public bool Stale,FailAudio,Denied;
+    public bool Stale,FailAudio,Denied,MissingReceipt;
     public int DropAfter=-1;
     public string Partial="测试意下";
     public int Frames,Finishes,Starts;
@@ -49,7 +49,7 @@ class ScriptSocket:WebSocket {
                 if(id!=Id)throw new InvalidOperationException();
                 Finishes++;
                 Event("result-generated",new {output=new{sentence=new{sentence_id=1,text="测试一下。",sentence_end=true}}});
-                Event("task-finished",new {usage=new{input_tokens=80,output_tokens=16,duration=6}});
+                Event("task-finished",MissingReceipt?null:new {usage=new{input_tokens=80,output_tokens=16,duration=6}});
             }
         }
         return Task.CompletedTask;

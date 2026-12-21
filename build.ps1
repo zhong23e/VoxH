@@ -1,11 +1,24 @@
 [CmdletBinding()]
-param([switch]$Lite, [string]$ModelDir, [switch]$Test, [string]$TlbImpPath, [string]$UpdateFeed, [switch]$Package, [string]$VpkPath)
+param([switch]$Lite, [string]$ModelDir, [switch]$Test, [string]$TlbImpPath, [string]$UpdateFeed, [switch]$Package, [string]$VpkPath, [ValidatePattern("^[0-9A-Fa-f]{40}$")][string]$CertificateThumbprint)
 $ErrorActionPreference = 'Stop'
 if ($Lite -and ($ModelDir -or $UpdateFeed)) { throw 'Lite is a portable cloud-only build, without a model or update feed.' }
 $dest = Join-Path $PSScriptRoot $(if($Lite){'build-lite'}else{'build'})
 if($Lite -and (Test-Path -LiteralPath "$dest\Offline")){throw 'Unexpected offline files in build-lite'}
 $worker = Join-Path $dest 'Offline'
 if ($UpdateFeed -and ($UpdateFeed -notmatch '^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9_./~-]*)?$' -or ![uri]::IsWellFormedUriString($UpdateFeed, [UriKind]::Absolute))) { throw "Use a trusted HTTPS release directory without credentials or query." }
+$signing=@()
+if ($CertificateThumbprint) {
+    $certificate=Get-Item -LiteralPath "Cert:\CurrentUser\My\$CertificateThumbprint"
+    if (!$certificate.HasPrivateKey -or $certificate.NotAfter -lt (Get-Date)) { throw 'A valid code signing certificate is required' }
+    $signing=@('--signParams',"/sha1 $CertificateThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256")
+}
+function Set-VoxHSignature([string]$File) {
+    if (!$CertificateThumbprint) { return }
+    & signtool.exe sign /sha1 $CertificateThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $File
+    if ($LASTEXITCODE) { throw "Signature failed for $File" }
+    $signed=Get-AuthenticodeSignature -LiteralPath $File
+    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Thumbprint -ne $CertificateThumbprint) { throw 'Unverified signer' }
+}
 $env:DOTNET_NOLOGO='1'
 function Publish-VoxHProject([string]$Project,[string]$OutDir) {
     $opts = @("-p:UpdateFeed=$UpdateFeed")
@@ -33,9 +46,14 @@ if ($ModelDir) {
         Copy-Item -LiteralPath (Join-Path $ModelDir $file) -Destination "$worker\Balanced" -Force
     }
 }
+if ($CertificateThumbprint) {
+    Set-VoxHSignature "$dest\VoxH.exe"
+    Set-VoxHSignature "$dest\VoxH.Settings.exe"
+    if (!$Lite) {Set-VoxHSignature "$worker\VoxH.Offline.exe"}
+}
 if ($Test) {
     $work = New-Item -ItemType Directory -Path $(if($Lite){"$PSScriptRoot\test-results-lite"}else{"$PSScriptRoot\test-results"}) -Force
-    $cases = @('/test','/protocol-test','/providers-test','/interaction-test')
+    $cases = @('/test','/protocol-test','/providers-test','/interaction-test','/v5-test')
     if ($ModelDir) {
         Copy-Item -LiteralPath "$PSScriptRoot\validation\fixture.pcm" -Destination $work.FullName -Force
         $cases += '/hybrid-test'
@@ -82,6 +100,10 @@ if ($Package) {
         if($f.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Link in build: $($f.Name)"}
         if(!$f.PSIsContainer -and $f.FullName.Substring($dest.Length+1) -notin $allowed){throw "Unexpected file in build: $($f.Name)"}
     }
-    & $VpkPath pack --packId VoxH --packTitle VoxH --packAuthors Zhong --packVersion $version --packDir $dest --mainExe VoxH.exe --runtime win-x64 --icon "$PSScriptRoot\src\VoxH-Inverse.ico" --framework "net8-x64-desktop,webview2" --outputDir "$PSScriptRoot\release\channel-$version"
+    & $VpkPath pack --packId VoxH --packTitle VoxH --packAuthors Zhong --packVersion $version --packDir $dest --mainExe VoxH.exe --runtime win-x64 --icon "$PSScriptRoot\src\VoxH-Inverse.ico" --framework "net8-x64-desktop,webview2" --outputDir "$PSScriptRoot\release\channel-$version" @signing
     if ($LASTEXITCODE) {throw 'Installer build failed'}
+    if ($CertificateThumbprint) {
+        $setup=Get-AuthenticodeSignature -LiteralPath "$PSScriptRoot\release\channel-$version\VoxH-win-Setup.exe"
+        if ($setup.Status -ne 'Valid' -or $setup.SignerCertificate.Thumbprint -ne $CertificateThumbprint) {throw 'Installer signature mismatch'}
+    }
 }

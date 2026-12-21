@@ -13,12 +13,13 @@ static class MicSample {
     [DllImport("winmm")]static extern int waveInClose(nint h);
 
     // User-triggered level meter only. One bounded buffer, never passed to a recognizer.
-    public static bool Measure(Action<float> report,CancellationToken stop,string preferred,bool speech){
+    public static bool Measure(Action<float> report,CancellationToken stop,string preferred,bool speech,FrameFilter filter=null){
         if(speech||preferred.Length>0){
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(stop);
             limit.CancelAfter(4200);
             var sample=new Meter();
             void Run(bool enhance)=>SpeechCapture.Run(limit.Token,_=>{},b=>{
+                    filter?.Process(b);
                     sample.Observe(b,sample.Bytes/32+20);
                     if(sample.Bytes%(3*SpeechCapture.FrameBytes)==0)report(sample.Level);
                 },preferred,enhance);
@@ -47,7 +48,7 @@ static class MicSample {
                 var h=PtrToStructure<Header>(mem);
                 if((h.flags&1)==0)continue;
                 int n=Math.Min((int)h.used,bytes.Length);
-                if(n>0){Copy(h.data,bytes,0,n);meter.Observe(bytes.AsSpan(0,n),watch.ElapsedMilliseconds);report(meter.Level);}
+                if(n>0){Copy(h.data,bytes,0,n);filter?.Process(bytes.AsSpan(0,n));meter.Observe(bytes.AsSpan(0,n),watch.ElapsedMilliseconds);report(meter.Level);}
                 Check(waveInAddBuffer(handle,mem,size));
             }
             return meter.Speech>0;

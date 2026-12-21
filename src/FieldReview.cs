@@ -2,23 +2,53 @@ using System.Diagnostics;
 using System.Text;
 
 partial class Live {
+ // Timing hint only. Never reuse an element, focus handle, text or permission.
+ static readonly Dictionary<string,bool> preferred=new(StringComparer.OrdinalIgnoreCase);
+ static void RememberEditor(string app,bool fallback){
+  if(string.IsNullOrEmpty(app)||Profiles.SensitiveHost(app))return;
+  if(preferred.Count>=64)preferred.Clear();
+  preferred[app]=fallback;
+ }
+ static bool CodexHost(string app)=>app.Equals("codex",StringComparison.OrdinalIgnoreCase)||
+                                    app.Equals("chatgpt",StringComparison.OrdinalIgnoreCase);
+ static int FieldBudget(string app)=>CodexHost(app)?2400:FocusAcquisition.Budget;
+ static EditorTarget ComposerField(nint window,nint focus){
+  if(TargetFocus()!=focus||GetForegroundWindow()!=window)return null;
+  Gui g=new(){size=System.Runtime.InteropServices.Marshal.SizeOf<Gui>()};
+  bool caret=GetGUIThreadInfo(0,ref g)&&g.active==window&&g.focus==focus&&g.caret!=0&&g.rect.Height>g.rect.Y;
+  return EditorTarget.TryFallback(window,focus,composer:true,caret:caret);
+ }
+ static EditorTarget KuGouField(nint window,nint focus){
+  if(window!=focus)return null;
+  Gui g=new(){size=System.Runtime.InteropServices.Marshal.SizeOf<Gui>()};
+  if(!GetGUIThreadInfo(0,ref g)||g.active!=window||g.focus!=focus||g.caret!=focus||g.rect.Height<=g.rect.Y)return null;
+  GetWindowThreadProcessId(window,out uint pid);
+  return EditorTarget.ReadKuGou(focus,(int)pid);
+ }
  static Task<FocusMatch> LocateField(nint window,string app,bool caret,Func<bool> valid,Action denied,
                                     CancellationToken token,Action<nint,int[]> prepare=null){
   var timer=Stopwatch.StartNew();
   bool compat=Profiles.Rule(Local.Current,app)?.Mode=="compat";
   bool sensitive=Profiles.SensitiveHost(app);
+  bool codex=CodexHost(app),kugou=app.Equals("KuGou",StringComparison.OrdinalIgnoreCase);
+  bool previousCompat=prepare!=null&&!sensitive&&preferred.GetValueOrDefault(app);
   bool universal=Profiles.Compatible(Local.Current,app)&&(!sensitive||compat);
   return FocusAcquisition.Find(valid,
     ()=>GetForegroundWindow()==window?(universal?TargetFocusOrWindow(window):TargetFocus()):0,
     (h,n)=>{
+     if(kugou&&universal&&window==h&&EditorTarget.IsKuGouWindow(h))return KuGouField(window,h);
      Action<int[]> hint=prepare!=null&&n==1&&!sensitive&&!compat?id=>prepare(h,id):null;
      var exact=EditorTarget.Read(caret,h,n,writableHint:hint);
      if(exact!=null||!universal)return exact;
+     if(kugou)return null;
+     // A newly activated Chromium window can still report the old document
+     // or a toolbar button. Retry without starting capture on that element.
+     if(codex)return n>=3&&timer.ElapsedMilliseconds>=320?ComposerField(window,h):null;
      if(EditorTarget.IsHardBlocked(window,h)){denied();return null;}
-     if(EditorTarget.IsFastFallback(window,h)||n>=3&&timer.ElapsedMilliseconds>=60&&(compat||KnownEditor(app)))
+     if(EditorTarget.IsFastFallback(window,h)||n>=(previousCompat?2:3)&&timer.ElapsedMilliseconds>=(previousCompat?12:60)&&(compat||KnownEditor(app)))
       return EditorTarget.TryFallback(window,h);
      return null;
-    },token);
+    },token,FieldBudget(app));
  }
  // One shot. No recognition session, hooks, test keystrokes or saved report.
  static async Task<string> InspectField(){
@@ -38,7 +68,7 @@ partial class Live {
   var t=next.Editor;
   if(!Valid()||t==null||next.Handle!=first.Handle||!first.Editor.SameAs(t))
    return app+" · 焦点发生变化，请停在同一输入框重试";
-  return app+(t.Fallback?" · 兼容模式，仅追加":t.Search?" · 搜索框":" · 标准输入框")+
+  return app+(t.KuGouSearch?" · 搜索框，仅追加":t.Fallback?" · 兼容模式，仅追加":t.Search?" · 搜索框":" · 标准输入框")+
       (t.Selected?" · 选中文本":t.Composing?" · 输入法组词中":" · 焦点稳定")+" · 未试写";
  }
  static async Task<int> ReportField(){
