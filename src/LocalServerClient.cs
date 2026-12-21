@@ -5,7 +5,11 @@ using System.Threading.Channels;
 static class LocalServerClient {
     // Short overlapping previews of the same utterance, one request at a time.
     // No file on disk, no proxy or redirection, no retry on a cloud route.
-    public static async Task Run(Session s,ChannelReader<byte[]> input,Action<string> emit,HttpMessageHandler test=null){
+    public static Task Run(Session s,ChannelReader<byte[]> input,Action<string> emit,HttpMessageHandler test=null){
+        Action<string,int,bool> sink=emit==null?null:(text,_,_)=>emit(text);
+        return Run(s,input,sink,test);
+    }
+    public static async Task Run(Session s,ChannelReader<byte[]> input,Action<string,int,bool> emit,HttpMessageHandler test=null){
         var cfg=s.cfg;
         LocalEndpoint.Validate(cfg);
         string key=test==null?LocalEndpoint.Read(cfg):null;
@@ -30,7 +34,7 @@ static class LocalServerClient {
                 var result=stream.Update(new JsonObject{["sentence_id"]=id,["text"]=text,["sentence_end"]=final});
                 if(!string.IsNullOrEmpty(result)&&s.CanWrite(s)){
                     if(s.heard==0)s.heard=Math.Max(1,s.clock.ElapsedMilliseconds);
-                    s.stamp=(id,final);emit(result);
+                    emit(result,id,final);
                 }
             }
             next=used+32000;

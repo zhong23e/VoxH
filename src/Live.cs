@@ -161,18 +161,22 @@ partial class Live:Form{
   SetupRestart(Local.Current.Recovery);
   Connection.Prepare();
  }
+ void SafeBeginInvoke(Action action){
+  if(exiting||IsDisposed||!IsHandleCreated)return;
+  try{BeginInvoke(action);}catch(Exception e)when(e is InvalidOperationException or ObjectDisposedException){}
+ }
  protected override void WndProc(ref Message m){
   if(!exiting&&readyFlag!=null&&m.Msg!=0) {
    // Settings, theme, high contrast, DPI, or a new taskbar. No polling.
    if(m.Msg is 0x1A or 0x31A or 0x15 or 0x2E0||m.Msg==explorerStarted)
-    BeginInvoke(()=>{if(!exiting)UpdateTrayMark();});
+    SafeBeginInvoke(()=>{if(!exiting)UpdateTrayMark();});
    bool changed=false;
    if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
    if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
    if(changed&&(sessionLocked||sleeping)) {queuedStart=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();Connection.Suspend();}
    else if(changed||m.Msg==explorerStarted) {
     if(changed)Connection.Resume();
-    BeginInvoke(()=>{if(!exiting)InstallShortcut();});
+    SafeBeginInvoke(()=>{if(!exiting)InstallShortcut();});
    }
   }
   base.WndProc(ref m);
@@ -231,7 +235,7 @@ partial class Live:Form{
  void Cut(Session x,bool settle=false,bool allowUndo=false) {
   if(x.stopped)return;
   x.CloseOutput(allowUndo);
-  BeginInvoke(()=>{if(session==x)Cancel(settle);});
+  SafeBeginInvoke(()=>{if(session==x)Cancel(settle);});
  }
  static void Recheck(Session x,int delay){
   x.verify=true;x.nextCheck=Environment.TickCount64+delay;
@@ -278,14 +282,14 @@ partial class Live:Form{
    if(!up&&k==86&&session==null&&Down(16)&&Down(17)&&Down(18)&&!Down(91)&&!Down(92)&&
       Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null){
      restoreHeld=true;int epoch=physicalAction;nint window=GetForegroundWindow();
-     BeginInvoke(()=>RestoreFragment(window,epoch));return 1;
+     SafeBeginInvoke(()=>RestoreFragment(window,epoch));return 1;
    }
    if(!up&&k==8&&Down(17)&&Down(18)&&!Down(16)&&!Down(91)&&!Down(92)&&Local.Current.Undo) {
     var activeSession=session;
     var owned=activeSession==null?undo:Owned(activeSession);
     if(owned!=null&&SamePlace(owned)&&owned.Expires>Environment.TickCount64){
      undoHeld=true;int captured=physicalAction;
-     BeginInvoke(()=>UndoVoice(owned,activeSession,captured));return 1;
+     SafeBeginInvoke(()=>UndoVoice(owned,activeSession,captured));return 1;
     }
    }
    if(!up&&!modifier&&undo!=null)DropUndo();
@@ -308,7 +312,7 @@ partial class Live:Form{
      if(queuedStart!=null){queuedStart=null;return 1;}
      nint pressed=GetForegroundWindow();
      var ticket=queuedStart=new object();
-     BeginInvoke(()=>{
+     SafeBeginInvoke(()=>{
       if(queuedStart!=ticket)return;
       queuedStart=null;
       StartListening(pressed);
@@ -535,11 +539,11 @@ partial class Live:Form{
    }
    var match=await LocateField(x.window,app,x.cfg.Place==Placement.Caret,StillHere,()=>hardBlocked=true,x.cancel.Token,
        (h,id)=>{
-        try{BeginInvoke(()=>{
+        SafeBeginInvoke(()=>{
          if(session!=x||x.started||x.stopped||x.target!=null||sessionLocked||sleeping||exiting||
             GetForegroundWindow()!=x.window||TargetFocus()!=h)return;
          x.BeginInput(h,id);
-        });}catch(InvalidOperationException){}
+        });
        });
    if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
    x.focus=match.Handle;x.target=match.Editor;
@@ -550,21 +554,20 @@ partial class Live:Form{
    if(x.target.Fallback||Profiles.SensitiveHost(app))x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
    x.Command=(action,previous)=>{
     if(exiting||x.stopped||IsDisposed)return;
-    try{BeginInvoke(()=>ApplyVoiceAction(x,action,previous));}catch(InvalidOperationException){}
+    SafeBeginInvoke(()=>ApplyVoiceAction(x,action,previous));
    };
    x.focusMs=x.clock.ElapsedMilliseconds;x.expectedOffset=x.target.Offset;
    updating?.Cancel();x.started=true;recordingFlag.Set();Connection.BeginCapture();
    x.CaptureReady=()=>{
-    try{BeginInvoke(()=>{
+    SafeBeginInvoke(()=>{
      if(session!=x||!x.CanCue||x.startSound||!Same(x))return;
      x.startSound=true;Cue.Play(true,x.cfg);
-    });}catch(InvalidOperationException){}
+    });
    };
    if(x.CanCue)x.CaptureReady(); // The device may have opened before the final focus check.
-   var run=x.Run(text=>{
+   var run=x.Run((text,id,done)=>{
     if(exiting||IsDisposed)return;
-    var info=x.stamp;
-    try{BeginInvoke(()=>{if(x.Receive(session,text,info.id,info.done))Flush(x);});}catch(InvalidOperationException){}
+    SafeBeginInvoke(()=>{if(x.Receive(session,text,id,done))Flush(x);});
    });
    tray.Text=title+Language.T(" · 录音中 · Esc 停止");
    if(x.cfg.Theme!=GlassTheme.Hidden){

@@ -50,7 +50,6 @@ sealed class Session:IDisposable {
     public readonly long sequence=Interlocked.Increment(ref nextSequence);
     static long nextSequence;
     public bool blocked,matching;
-    public (int id,bool done) stamp;
     public void Protect(int pause=0){
         edit.Freeze(pause);
         revision.Protect(shown);
@@ -174,7 +173,7 @@ sealed class Session:IDisposable {
         while(pipe.Reader.TryRead(out var block))Array.Clear(block);
         capture=null;pipe=null;
     }
-    public async Task Run(Action<string> emit) {
+    public async Task Run(Action<string,int,bool> emit) {
         BeginInput();
         if(micError!=null)throw micError;
         if(capture==null||!CanWrite(this))return;
@@ -187,7 +186,11 @@ sealed class Session:IDisposable {
             await EndInput().ConfigureAwait(false);
         }
     }
-    internal async Task Dictate(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
+    internal Task Dictate(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
+        Action<string,int,bool> sink=emit==null?null:(text,_,_)=>emit(text);
+        return Dictate(input,sink,connect,hasKey,unavailable);
+    }
+    internal async Task Dictate(ChannelReader<byte[]> input,Action<string,int,bool> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
         if(cfg.UseServer()){
             offline=true;
             try{await LocalServerClient.Run(this,input,emit);}
@@ -233,7 +236,11 @@ sealed class Session:IDisposable {
     internal static int Budget(int primary)=>primary+Math.Min(primary,1800);
     internal static int Slice(int remaining,int routes,int primary)=>
         remaining<=0?0:Math.Min(Math.Min(primary,remaining),Math.Max(500,remaining/Math.Max(1,routes)));
-    internal async Task RunChain(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,RecoveryAudio replay,Func<Options,bool> exists=null){
+    internal Task RunChain(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,RecoveryAudio replay,Func<Options,bool> exists=null){
+        Action<string,int,bool> sink=emit==null?null:(text,_,_)=>emit(text);
+        return RunChain(input,sink,connect,replay,exists);
+    }
+    internal async Task RunChain(ChannelReader<byte[]> input,Action<string,int,bool> emit,Func<CancellationToken,Task<WebSocket>> connect,RecoveryAudio replay,Func<Options,bool> exists=null){
         var next=Profiles.Chain(routing).Skip(1).Where(exists??Profiles.Has).ToArray();
         var deadline=next.Length==0?0:clock.ElapsedMilliseconds+Budget(routing.FailoverMs);
         for(int i=0;;i++){
@@ -298,7 +305,11 @@ sealed class Session:IDisposable {
         return new {task_group="audio",task="asr",function="recognition",
             model=options.Streaming?"qwen-audio-3.1-asr-flash-streaming":"qwen-audio-3.1-asr-flash-message",parameters,input=new{}};
     }
-    internal async Task Transport(ChannelReader<byte[]> audio,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool allowRetry=true,RecoveryAudio replay=null,int backupMs=0) {
+    internal Task Transport(ChannelReader<byte[]> audio,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool allowRetry=true,RecoveryAudio replay=null,int backupMs=0) {
+        Action<string,int,bool> sink=emit==null?null:(text,_,_)=>emit(text);
+        return Transport(audio,sink,connect,allowRetry,replay,backupMs);
+    }
+    internal async Task Transport(ChannelReader<byte[]> audio,Action<string,int,bool> emit,Func<CancellationToken,Task<WebSocket>> connect,bool allowRetry=true,RecoveryAudio replay=null,int backupMs=0) {
         using var attemptCts=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
         var ct=attemptCts.Token;
         ct.ThrowIfCancellationRequested();
@@ -335,7 +346,7 @@ sealed class Session:IDisposable {
             }
         }finally{watch.Cancel();await monitor;ws?.Dispose();}
     }
-    async Task Protocol(WebSocket socket,ChannelReader<byte[]> audio,Action<string> emit,Lexicon lex,CancellationTokenSource attemptCts,RecoveryAudio replay) {
+    async Task Protocol(WebSocket socket,ChannelReader<byte[]> audio,Action<string,int,bool> emit,Lexicon lex,CancellationTokenSource attemptCts,RecoveryAudio replay) {
         var ct=attemptCts.Token;
         string id=Guid.NewGuid().ToString();
         var adapter=CloudStream.Create(cfg.Provider,socket,cfg.CustomProtocol);
@@ -415,11 +426,11 @@ sealed class Session:IDisposable {
                 if(result==null)return;
                 bool final=(bool?)sentence["sentence_end"]==true;
                 if(result==last&&!final)return;
-                stamp=((int?)sentence["sentence_id"]??0,final);
+                int sentenceId=(int?)sentence["sentence_id"]??0;
                 Volatile.Write(ref progress,clock.ElapsedMilliseconds);
                 last=result;
                 if(heard==0&&result.Length>0)heard=Math.Max(1,clock.ElapsedMilliseconds);
-                if(!discard&&!mic.IsCancellationRequested)emit(result);
+                if(!discard&&!mic.IsCancellationRequested)emit(result,sentenceId,final);
             }
             if(adapter!=null){
                 try{

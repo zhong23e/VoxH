@@ -89,7 +89,7 @@ sealed class RecoveryAudio:IDisposable {
 }
 
 static class LocalRecognition {
- public static async Task Run(Session session,ChannelReader<byte[]> input,RecoveryAudio replay,Action<string> emit){
+ public static async Task Run(Session session,ChannelReader<byte[]> input,RecoveryAudio replay,Action<string,int,bool> emit){
   var ct=session.cancel.Token;
   ct.ThrowIfCancellationRequested();
   if(!Local.Available())throw new LocalFailure("离线模型缺失，请检查程序目录下的 Offline 文件夹。");
@@ -145,8 +145,7 @@ static class LocalRecognition {
     string result=replay==null?local:replay.Merge(local,final||local.Length>=replay.Latest.Length-replay.Confirmed.Length+2);
     if(!string.IsNullOrEmpty(result)&&!token.IsCancellationRequested&&!session.mic.IsCancellationRequested){
      if(session.heard==0)session.heard=Math.Max(1,session.clock.ElapsedMilliseconds);
-     session.stamp=(1_000_000+((int?)sentence["sentence_id"]??0),final);
-     emit(result);
+     emit(result,1_000_000+((int?)sentence["sentence_id"]??0),final);
     }
    }
    if(!done)throw new IOException();

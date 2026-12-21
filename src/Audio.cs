@@ -68,13 +68,16 @@ static class Audio {
         else CaptureLegacy(stop,Opened,Send);
         void CheckState(){
             long now=s.clock.ElapsedMilliseconds;
-            if(probe?.IsCompletedSuccessfully==true){
-                var info=probe.Result;probe=null;
-                if(s.cfg.CaptureId.Length>0&&info.Id==null)throw new MissingMicrophone();
-                if(s.cfg.RetryMic&&deviceId!=null&&info.Id!=null&&deviceId!=info.Id)
-                    throw new MicFailure("默认录音设备改变，正在重新连接。");
-                deviceId??=info.Id;
-                s.muted=info.Muted;nextProbe=now+850;
+            if(probe?.IsCompleted==true){
+                var completed=probe;probe=null;nextProbe=now+850;
+                if(completed.IsCompletedSuccessfully){
+                    var info=completed.Result;
+                    if(s.cfg.CaptureId.Length>0&&info.Id==null)throw new MissingMicrophone();
+                    if(s.cfg.RetryMic&&deviceId!=null&&info.Id!=null&&deviceId!=info.Id)
+                        throw new MicFailure("默认录音设备改变，正在重新连接。");
+                    deviceId??=info.Id;
+                    s.muted=info.Muted;
+                }
             }
             if(probe==null&&now>=nextProbe)probe=Task.Run(()=>CaptureDevice.Read(s.cfg.CaptureId));
             bool silent=now-Math.Max(open,s.meter.LastNonzero)>2600;
