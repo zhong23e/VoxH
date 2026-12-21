@@ -21,6 +21,16 @@ static class FocusAcquisition {
     public const int Budget=1450;
     static readonly int[] Backoff=[12,22,34,48,60];
     static readonly SemaphoreSlim concurrentReads=new(2);
+    // Every other UIA read goes through the same gate. Timing out only stops the wait,
+    // not the COM call, so a stalled provider must not collect blocked pool threads.
+    // A full gate fails like a timeout, which every caller already handles.
+    public static Task<T> GatedRead<T>(Func<T> read,int ms){
+        if(!concurrentReads.Wait(0))return Task.FromException<T>(new TimeoutException());
+        return Task.Run(()=>{
+            try{return read();}
+            finally{concurrentReads.Release();}
+        }).WaitAsync(TimeSpan.FromMilliseconds(ms));
+    }
     public static async Task<FocusMatch> Find(Func<bool> valid,Func<nint> current,
             Func<nint,int,EditorTarget> probe,CancellationToken token,int budget=Budget){
         var clock=Stopwatch.StartNew();

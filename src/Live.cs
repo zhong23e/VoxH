@@ -397,7 +397,7 @@ partial class Live:Form{
   int version=x.checkVersion;
   try{
    if(x.target?.Fallback==true){
-    var fbCurrent=await Task.Run(()=>EditorTarget.TryFallback(x.window,x.focus)).WaitAsync(TimeSpan.FromMilliseconds(420));
+    var fbCurrent=await FocusAcquisition.GatedRead(()=>EditorTarget.TryFallback(x.window,x.focus),420);
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
     if(version!=x.checkVersion)return;
@@ -413,7 +413,7 @@ partial class Live:Form{
    }
    bool composing=Composing(x.focus)||x.WaitForIme(x.target);
    bool needCaret=x.cfg.Place==Placement.Caret||composing||Environment.TickCount64-x.lastTyped<1250;
-   var current=await Task.Run(()=>EditorTarget.Read(needCaret,x.focus,x.selectionMiss==0?0:x.selectionMiss+1,x.target)).WaitAsync(TimeSpan.FromMilliseconds(680));
+   var current=await FocusAcquisition.GatedRead(()=>EditorTarget.Read(needCaret,x.focus,x.selectionMiss==0?0:x.selectionMiss+1,x.target),680);
    if(session!=x||x.stopped)return;
    if(!GuardFocus(x))return;
    if(version!=x.checkVersion)return;
@@ -467,7 +467,7 @@ partial class Live:Form{
   string before=x.shown;
   string actual=null;
   try{
-   actual=await Task.Run(()=>target.Tail(x.focus,tail.Length)).WaitAsync(TimeSpan.FromMilliseconds(220));
+   actual=await FocusAcquisition.GatedRead(()=>target.Tail(x.focus,tail.Length),220);
   }catch{}finally{x.matching=false;}
   if(!x.CanWrite(session)||x.checkVersion!=version||x.shown!=before||!target.SameAs(x.target)||!Same(x))return;
   if(actual!=tail){x.Protect();Recheck(x,0);return;}
