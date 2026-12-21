@@ -171,6 +171,7 @@ partial class Live:Form{
   expireUndo.Tick+=(_,_)=>DropUndo();
   repair.Tick+=(_,_)=>RefreshKeys();repair.Start();
   EditorTarget.Prime();
+  _=Task.Run(Session.PrimeText);
   Connection.ObserveNetwork();
   SetupRestart(Local.Current.Recovery);
   Connection.Prepare();

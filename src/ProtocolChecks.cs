@@ -56,6 +56,54 @@ class ScriptSocket:WebSocket {
     }
 }
 static class ProtocolChecks {
+    static async Task<int> RapidRestart(){
+        Connection.Invalidate();
+        int epoch=Connection.Generation;
+        // Keep the new handshake unresolved until a receipt releases the
+        // previous socket. Even a late, non-cancellable open must be closed.
+        var slow=new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var previous=new ScriptSocket();
+        var late=new ScriptSocket();
+        CancellationToken opening=default;
+        using(var s=new Session(new(Fast:true))){
+            var task=s.Transport(AudioFixture(),_=>{},token=>{opening=token;return slow.Task;});
+            if(!Connection.Return(previous,epoch))return 101;
+            await task.WaitAsync(TimeSpan.FromSeconds(2));
+            slow.SetResult(late);
+            for(int i=0;i<50&&late.State==WebSocketState.Open;i++)await Task.Delay(10);
+            if(!s.reused||!opening.IsCancellationRequested||previous.Starts!=1||previous.Frames!=1||
+               late.State!=WebSocketState.Closed||late.Starts!=0||late.Frames!=0)return 102;
+            if(Connection.Take(epoch)!=previous)return 103;
+            previous.Dispose();
+        }
+        // A different account, or a receipt after network invalidation,
+        // must never supply the socket to the old request.
+        foreach(bool reset in new[]{false,true}){
+            var pending=new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var wait=Connection.Acquire(epoch,"primary",_=>pending.Task,CancellationToken.None);
+            if(reset)Connection.Invalidate();
+            var other=new ScriptSocket();
+            string account=reset?"primary":"secondary";
+            if(!Connection.Return(other,Connection.Generation,account:account))return 104;
+            if(Connection.Take(epoch,"primary")!=null)return 108;
+            using var own=new ScriptSocket();
+            pending.SetResult(own);
+            var got=await wait;
+            if(got.reused||got.socket!=own||Connection.Take(Connection.Generation,account)!=other)return 105;
+            other.Dispose();
+        }
+        // Stopping during the handshake cannot start a task or consume audio.
+        using(var stopped=new Session(new(Fast:true))){
+            var pending=new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var socket=new ScriptSocket();
+            var task=stopped.Transport(AudioFixture(),_=>{},_=>pending.Task);
+            stopped.Stop(false);
+            pending.SetResult(socket);
+            try{await task;return 106;}catch(OperationCanceledException){}
+            if(socket.Starts!=0||socket.Frames!=0||socket.State!=WebSocketState.Closed)return 107;
+        }
+        return 0;
+    }
     static ChannelReader<byte[]> AudioFixture() {
         var ch=Channel.CreateUnbounded<byte[]>();ch.Writer.TryWrite(new byte[Audio.FrameBytes]);ch.Writer.Complete();return ch.Reader;
     }
@@ -147,7 +195,7 @@ static class ProtocolChecks {
             opts=opts with {SendWords=true};
             var param=JsonNode.Parse(JsonSerializer.Serialize(Session.Payload(opts,new Lexicon(opts))))["parameters"];
             if((int)param["vocabulary"]["Codex"]!=4||param["vocabulary"]["科德克斯"]!=null)return 67;
-            return 0;
+            return await RapidRestart();
         }finally{Connection.Invalidate();}
     }
 }

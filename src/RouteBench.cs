@@ -12,9 +12,50 @@ static class RouteBench {
  static ChannelReader<byte[]> Input(){
    var pipe=Channel.CreateUnbounded<byte[]>();pipe.Writer.TryWrite(new byte[640]);pipe.Writer.Complete();return pipe.Reader;
  }
+ // Replay identical PCM with controlled timing. This measures the connection
+ // path to the first simulated partial, not a provider's inference speed.
+ static async Task ReplayStart(List<string> report,int receiptMs){
+   Connection.Invalidate();
+   using var pcm=typeof(RouteBench).Assembly.GetManifestResourceStream("VoxH.sample");
+   using var bytes=new MemoryStream();
+   pcm.CopyTo(bytes);
+   var sample=bytes.ToArray();
+   var pipe=Channel.CreateUnbounded<byte[]>();
+   foreach(var block in sample.Chunk(Audio.FrameBytes))pipe.Writer.TryWrite(block);
+   pipe.Writer.Complete();
+   var previous=new ScriptSocket();var fresh=new ScriptSocket();
+   using var s=new Session(new(Fast:true,Mode:RecognitionMode.Cloud));
+   var epoch=Connection.Generation;
+   async Task ReturnPrevious(){
+     if(receiptMs<0)return;
+     await Task.Delay(receiptMs);
+     if(!Connection.Return(previous,epoch))throw new InvalidOperationException();
+   }
+   async Task<WebSocket> Open(CancellationToken token){
+     await Task.Delay(550,token);
+     return fresh;
+   }
+   var watch=Stopwatch.StartNew();
+   var returning=ReturnPrevious();
+   long first=-1;
+   await s.Transport(pipe.Reader,_=>{if(first<0)first=watch.ElapsedMilliseconds;},Open);
+   await returning;
+   var winner=s.reused?previous:fresh;
+   var other=s.reused?fresh:previous;
+   if(first<0||winner.Starts!=1||other.Starts!=0||other.Received.Count!=0||
+      !sample.SequenceEqual(winner.Received))throw new InvalidDataException();
+   report.Add($"synthetic receipt={receiptMs}ms connect=550ms first={first}ms reuse={s.reused} bytes={winner.Received.Count} other={other.Received.Count}");
+   Connection.Invalidate();
+ }
  public static async Task<int> Run(){
    var report=new List<string>();
    try{
+     var prime=Stopwatch.StartNew();
+     await Task.Run(Session.PrimeText);
+     report.Add($"local text preparation before first dictation={prime.ElapsedMilliseconds}ms");
+     await ReplayStart(report,-1);
+     for(int i=0;i<5;i++)await ReplayStart(report,120);
+     await ReplayStart(report,720);
      var cfg=new Options(Fast:true,FailoverMs:2800);
      for(int round=0;round<3;round++){
      Connection.Invalidate();

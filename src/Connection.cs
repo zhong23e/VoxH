@@ -16,6 +16,8 @@ static class Connection {
     static readonly object gate=new();
     static Task warming=Task.CompletedTask;
     static WebSocket idle;
+    static string idleAccount;
+    static TaskCompletionSource returned=new(TaskCreationOptions.RunContinuationsAsynchronously);
     static long deadline;
     static bool primeAfterReuse;
     static int generation;
@@ -217,7 +219,7 @@ static class Connection {
     }
     static void Drop(){
         expiry.Change(Timeout.Infinite,Timeout.Infinite);
-        idle?.Dispose();idle=null;primeAfterReuse=false;
+        idle?.Dispose();idle=null;idleAccount=null;primeAfterReuse=false;
     }
     static void Expire() {
         lock(gate) {
@@ -232,22 +234,49 @@ static class Connection {
         }
     }
     // Only task-finished sockets may enter this single-slot cache. No WebSocket pings or new recognition tasks when idle.
-    internal static bool Return(WebSocket socket,int version,int ttl=ReuseMs) {
+    internal static bool Return(WebSocket socket,int version,int ttl=ReuseMs,string account="") {
         lock(gate){
             if(suspended||version!=generation||socket.State!=WebSocketState.Open)return false;
             ttl=Math.Min(ttl,reuseWindow);
-            Unschedule();Drop();idle=socket;deadline=Environment.TickCount64+ttl;
+            Unschedule();Drop();idle=socket;idleAccount=account;deadline=Environment.TickCount64+ttl;
             expiry.Change(ttl,Timeout.Infinite);
+            returned.TrySetResult();
+            returned=new(TaskCreationOptions.RunContinuationsAsynchronously);
             return true;
         }
     }
-    internal static WebSocket Take(int version) {
+    internal static WebSocket Take(int version,string account="") {
         lock(gate) {
             if(version!=generation)return null;
             if(idle?.State!=WebSocketState.Open||Environment.TickCount64>=deadline) {Drop();return null;}
-            var ws=idle;idle=null;primeAfterReuse=false;expiry.Change(Timeout.Infinite,Timeout.Infinite);
+            if(idleAccount!=account)return null;
+            var ws=idle;idle=null;idleAccount=null;primeAfterReuse=false;expiry.Change(Timeout.Infinite,Timeout.Infinite);
             return ws;
         }
+    }
+    // A rapid restart can beat the previous task's final receipt. Only race
+    // the handshake. Neither socket gets a task or audio until one wins.
+    internal static async Task<(WebSocket socket,bool reused)> Acquire(int version,string account,
+        Func<CancellationToken,Task<WebSocket>> connect,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        Task receipt;
+        lock(gate){
+            if(Take(version,account) is {} ready)return (ready,true);
+            receipt=returned.Task;
+        }
+        using var opening=CancellationTokenSource.CreateLinkedTokenSource(token);
+        var fresh=connect(opening.Token);
+        if(await Task.WhenAny(fresh,receipt)==receipt&&!fresh.IsCompleted&&!token.IsCancellationRequested&&
+           Take(version,account) is {} late){
+            opening.Cancel();
+            _=DisposeUnused(fresh);
+            return (late,true);
+        }
+        return (await fresh,false);
+    }
+    static async Task DisposeUnused(Task<WebSocket> opening){
+        // A handshake may complete concurrently with cancellation.
+        try{(await opening.ConfigureAwait(false))?.Dispose();}catch{}
     }
     internal static Uri Endpoint(Options o)=>ServiceSpec.Endpoint(o);
     internal static Dictionary<string,string> Headers(CloudVendor vendor,string key,Options config=null)=>ServiceSpec.Headers(vendor,key,config);

@@ -347,6 +347,17 @@ sealed partial class Session:IDisposable {
            Profiles.List(routing).Any(a=>a.Id==cfg.AccountId&&a.TimeoutMs>0))return cfg.FailoverMs;
         return 13000;
     }
+    static byte[] EncodeRequest(string action,string id,object payload)=>
+        JsonSerializer.SerializeToUtf8Bytes(new {header=new{action,task_id=id,streaming="duplex"},payload});
+    // Prime serializer metadata, built-in rules and the first partial on a
+    // worker at launch. No account, microphone, personal dictionary or socket.
+    internal static void PrimeText(){
+        var defaults=new Options();
+        var lex=new Lexicon(defaults);
+        _=EncodeRequest("run-task",Guid.Empty.ToString(),Payload(defaults,lex));
+        var sample=JsonNode.Parse("""{"sentence_id":0,"text":"测试 VoxH","sentence_end":false}""");
+        _=new StreamText(defaults,lex).Update(sample);
+    }
     internal static object Payload(Options options,Lexicon lex) {
         var parameters=new Dictionary<string,object>{
             ["format"]="pcm",["sample_rate"]=16000,["keep_dialect"]=!options.English()&&options.Dialect,
@@ -375,12 +386,14 @@ sealed partial class Session:IDisposable {
         using var watch=CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task monitor=MonitorCloud(attemptCts,watch.Token,replay!=null,audio);
         bool reusable=cfg.Fast&&cfg.Provider==CloudVendor.Qwen;
-        WebSocket ws=reusable?Connection.Take(version):null;
-        reused=ws!=null;
+        WebSocket ws=null;
+        reused=false;
         try {
             for(int attempt=0;;attempt++) {
                 try {
-                    ws??=await connect(ct);
+                    if(reusable&&attempt==0)(ws,reused)=await Connection.Acquire(version,cfg.AccountId,connect,ct);
+                    else ws=await connect(ct);
+                    ct.ThrowIfCancellationRequested();
                     connected=Math.Max(1,clock.ElapsedMilliseconds);
                     // A successful TLS upgrade just before the deadline is progress.
                     // Let Qwen acknowledge the task without restarting the full budget.
@@ -392,7 +405,7 @@ sealed partial class Session:IDisposable {
                         throw new SpeechResponseFailure(ex);
                     }
                     Connection.Accepted(version,reused);
-                    if(reusable&&!ct.IsCancellationRequested&&Connection.Return(ws,version))ws=null;
+                    if(reusable&&!ct.IsCancellationRequested&&Connection.Return(ws,version,account:cfg.AccountId))ws=null;
                     return;
                 }catch(Exception e) when((allowRetry||reused)&&attempt==0&&ready==0&&!ct.IsCancellationRequested&&!discard&&
                           e is WebSocketException or HttpRequestException or IOException or TimeoutException) {
@@ -416,7 +429,7 @@ sealed partial class Session:IDisposable {
         var adapter=CloudStream.Create(cfg.Provider,socket,cfg.CustomProtocol);
         var buf=adapter==null?new byte[65536]:null;
         async Task Send(string action,object payload,CancellationToken token) {
-            var b=JsonSerializer.SerializeToUtf8Bytes(new {header=new{action,task_id=id,streaming="duplex"},payload});
+            var b=EncodeRequest(action,id,payload);
             await socket.SendAsync(b.AsMemory(),WebSocketMessageType.Text,true,token);
         }
         async Task<JsonNode> Read(CancellationToken token) {
