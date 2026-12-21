@@ -15,7 +15,8 @@ static class FocusAcquisition {
         }
         if(active!=focus)return FocusDecision.Stop;
         if(gap==0)return FocusDecision.Ready;
-        if(now-gap>=140)return FocusDecision.Stop;
+        // Focus is back on the original handle. A UI stall can make the gap
+        // look long, so let Recheck match the editor instead of stopping.
         gap=0;
         return FocusDecision.Recheck;
     }

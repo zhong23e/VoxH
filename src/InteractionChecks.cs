@@ -81,6 +81,9 @@ partial class Live {
             SafeDestination(msgBox,Chat())&&!SafeDestination(msgBox,Chat(at:click with{Time=125}))&&
             SafeDestination(kg,Search())&&!SafeDestination(kg,Search(left:120)));
         int startReads=0;
+        long stalled=1000;
+        Check("focus back after a stalled tick rechecks instead of stopping",
+            FocusAcquisition.Check(11,21,11,21,1300,ref stalled)==FocusDecision.Recheck&&stalled==0);
         var resumed=await FocusAcquisition.Reconfirm(11,21,msgBox,0,()=>true,()=>11,
             ()=>++startReads<=2?0:21,()=>Chat());
         Check("reconfirm briefly missing handle before starting",msgBox.SameAs(resumed)&&startReads==4);
