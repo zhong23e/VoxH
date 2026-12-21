@@ -1641,7 +1641,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         </svg>
         <div class="brand-text">
           <span class="brand-name">VoxH</span>
-          <span class="brand-ver" id="brand-ver">5.0.0</span>
+          <span class="brand-ver" id="brand-ver">5.0.1</span>
         </div>
       </div>
 
@@ -2459,7 +2459,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
   const post = (msg) => { if (host) host.postMessage(msg); };
 
   const state = {
-    version: "5.0.0",
+    version: "5.0.1",
     preview: false,
     uiTheme: "system",
     systemDark: false,
@@ -2941,7 +2941,6 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
           else if(!state.localAvailable&&state.options.mode===1)state.options.mode=0;
         }else if(name==="mode"){
           state.options.mode=raw;
-          if(raw!==1)state.options.localServer=false;
         }else if(name==="speechLanguage"){
           state.options.speechLanguage=raw;
           resetLocalProbe();
@@ -3207,6 +3206,8 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         if (typeof msg.tab === "number") switchTab(msg.tab);
         if (msg.modal?.startsWith("guide"))guide(Number(msg.modal.slice(-1)));
         if (msg.modal === "micPreset") $v("preset").click();
+        if (msg.modal === "appRoute") $v("scopeEdit0").click();
+        if (msg.modal === "moreKeys") $v("dictation-keys").scrollIntoView({block:"center"});
         if (msg.modal === "about") openAboutModal();
         if (msg.modal === "speed") openSpeedModal();
         if (msg.modal === "routes") scrollRoutes();

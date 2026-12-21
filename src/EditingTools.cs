@@ -53,9 +53,27 @@ partial class Live {
  Segment undo;
  bool undoHeld,undoing;
  int physicalAction;
+ [System.Runtime.InteropServices.DllImport("kernel32",CharSet=System.Runtime.InteropServices.CharSet.Unicode,ExactSpelling=true)]
+ static extern int GetPackageFamilyName(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,ref uint length,System.Text.StringBuilder name);
+ [System.Runtime.InteropServices.DllImport("kernel32")]
+ static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint rights,bool inherit,uint pid);
+ internal static string AppIdentity(string process,string family)=>process.Equals("ChatGPT",StringComparison.OrdinalIgnoreCase)&&
+    string.Equals(family,"OpenAI.Codex_2p2nqsd0c76g0",StringComparison.OrdinalIgnoreCase)?"Codex":process;
  static string AppName(nint h) {
   GetWindowThreadProcessId(h,out uint pid);
-  try{using var p=Process.GetProcessById((int)pid);return p.ProcessName;}catch{return "";}
+  try{
+   using var p=Process.GetProcessById((int)pid);
+   string name=p.ProcessName;
+   if(!name.Equals("ChatGPT",StringComparison.OrdinalIgnoreCase))return name;
+   uint size=128;
+   var family=new System.Text.StringBuilder((int)size);
+   using var handle=OpenProcess(0x1000,false,pid); // PROCESS_QUERY_LIMITED_INFORMATION
+   if(handle.IsInvalid)return "";
+   return GetPackageFamilyName(handle,ref size,family) switch{
+    0=>AppIdentity(name,family.ToString()),15700=>name, // APPMODEL_ERROR_NO_PACKAGE
+    _=>""
+   };
+  }catch{return "";}
  }
  static bool SimpleTail(string s)=>s.Length is >0 and <=160&&s.All(c=>!char.IsControl(c)&&!char.IsSurrogate(c)&&
      char.GetUnicodeCategory(c) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.Format or UnicodeCategory.EnclosingMark));

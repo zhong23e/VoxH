@@ -79,7 +79,9 @@ partial class Live:Form{
  }
  Session session;
  nint hook,mousehook;
- bool holding,escapeHeld,installing,exiting,sessionLocked,sleeping;
+ bool escapeHeld,installing,exiting,sessionLocked,sleeping;
+ DictationKey shortcut=DictationKey.Parse(Local.Current.Shortcut);
+ int heldKey;
  int win;
  [DllImport("user32")]static extern bool ClientToScreen(nint hwnd,ref Point pt);
  [DllImport("user32")]static extern int RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)]string msg);
@@ -107,6 +109,8 @@ partial class Live:Form{
  void ApplySettings(bool force=false){
   var previous=Local.Current;
   Local.Reload();Language.Reload();
+  shortcut=DictationKey.Parse(Local.Current.Shortcut);
+  if(!Local.Current.KeepHistory)ClearHistory();
   if(!Local.Current.AutoUpdate||Local.Current.Mode==RecognitionMode.Offline)updating?.Cancel();
   bool edited=previous.Binding()!=Local.Current.Binding();
   bool routeChanged=previous.AccountId!=Local.Current.AccountId||previous.Provider!=Local.Current.Provider||previous.Provider==CloudVendor.Custom&&edited;
@@ -140,7 +144,7 @@ partial class Live:Form{
   bridge.Listen("Language",this,Language.Reload);
   bridge.Listen("Practice",this,OpenPractice);
   WTSRegisterSessionNotification(handle,0);
-  menu.Items.Add("VoxH  5.0.0    ·    Win + H").Enabled=false;
+  menu.Items.Add("VoxH  5.0.1    ·    Win + H").Enabled=false;
   menu.Items.Add(timing);
   menu.Items.Add(new ToolStripSeparator());
   RouteLabel();
@@ -177,7 +181,7 @@ partial class Live:Form{
    bool changed=false;
    if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
    if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
-   if(changed&&(sessionLocked||sleeping)) {queuedStart=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();Connection.Suspend();}
+   if(changed&&(sessionLocked||sleeping)) {queuedStart=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
    else if(changed||m.Msg==explorerStarted) {
     if(changed)Connection.Resume();
     SafeBeginInvoke(()=>{if(!exiting)InstallShortcut();});
@@ -196,7 +200,7 @@ partial class Live:Form{
     if(next==0)continue;
     var previous=hook;hook=next;
     if(previous!=0)UnhookWindowsHookEx(previous);
-    holding=false;escapeHeld=false;win=0;
+    heldKey=0;escapeHeld=false;win=0;
     tray.Text=title+" · Win + H";
     readyFlag.Set();
     if(manual)Tip("Win + H 已重新连接。");
@@ -208,7 +212,7 @@ partial class Live:Form{
  }
  protected override void SetVisibleCore(bool value)=>base.SetVisibleCore(false);
  protected override void OnFormClosed(FormClosedEventArgs e) {
-  exiting=true;updating?.Cancel();Cancel();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
+  exiting=true;updating?.Cancel();Cancel();ClearHistory();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
   SetupRestart(false);Interlocked.Exchange(ref restarting,1);Connection.Invalidate();WTSUnRegisterSessionNotification(Handle);
   if(hook!=0)UnhookWindowsHookEx(hook);
   Metrics.FlushPending();
@@ -227,6 +231,7 @@ partial class Live:Form{
   if(Local.Available()||Local.Current.LocalServer)items.Add(new("仅本地识别",0,()=>SetRoute(offlineOnly?RecognitionMode.Auto:RecognitionMode.Offline),Toggle:true,Checked:offlineOnly));
   if(review.Visible||candidates.Pending!=null)items.Add(new($"查看建议词条（{candidates.Size}）…",1,ReviewWord,Dot:true));
   if(Switchable().Count()>1)items.Add(new("切换语音账号…",3,SwitchAccount));
+  if(Local.Current.KeepHistory&&history.Count>0)items.Add(new(Language.English?"Recent dictations…":"最近听写…",1,ShowHistory));
   items.Add(new("听写设置",2,Settings));
   items.Add(new(Language.English?"Check GitHub releases":"检查 GitHub 版本",3,()=>{
    if(session!=null)return;
@@ -235,7 +240,7 @@ partial class Live:Form{
   if(Updates.Managed)items.Add(new(Language.English?"Check installation channel":"检查安装更新源",3,()=>CheckRelease(true)));
   items.Add(new("重新连接 Win + H",3,()=>InstallShortcut(true)));
   items.Add(new("退出并恢复系统 Win + H",4,Close,SeparatorBefore:true));
-  trayPopup.Popup(anchor,"5.0.0",Language.T($"{modeText} · {detail}"),items.Select(e=>e with{Text=Language.T(e.Text)}).ToList());
+  trayPopup.Popup(anchor,"5.0.1",Language.T($"{modeText} · {detail}"),items.Select(e=>e with{Text=Language.T(e.Text)}).ToList());
  }
  void Tip(string text){if(!exiting)tray.ShowBalloonTip(2000,title,Language.T(text),ToolTipIcon.Info);}
  static bool MainClick(int message)=>message is 0x201 or 0x204;
@@ -243,7 +248,7 @@ partial class Live:Form{
  object queuedStart;
  void Cut(Session x,bool settle=false,bool allowUndo=false) {
   if(x.stopped)return;
-  x.CloseOutput(allowUndo);
+  x.CloseOutput(allowUndo,settle);
   SafeBeginInvoke(()=>{if(session==x)Cancel(settle);});
  }
  static void Recheck(Session x,int delay){
@@ -258,7 +263,7 @@ partial class Live:Form{
    if(MainClick(message)){
     physicalAction++;x.movedAt=Environment.TickCount64;ForgetCorrection(x);x.deleted.Clear();
     var pt=new Point(ReadInt32(l),ReadInt32(l,4));
-    if(x.target==null||x.target.Fallback||x.target.Outside(pt))Cut(x,true);
+    if(x.Finishing||x.target==null||x.target.Fallback||x.target.Outside(pt))Cut(x);
     else{if(x.WaitForIme(x.target))x.HintCommit(Environment.TickCount64);x.Protect(120);Recheck(x,48);}
    }else if(message is 0x207 or 0x20b) {x.Protect(110);Recheck(x,45);}
    else if(message is 0x20a or 0x20e)x.nextCheck=Environment.TickCount64+45;
@@ -279,6 +284,13 @@ partial class Live:Form{
   if(code==0&&!(injected&&(nuint)ReadIntPtr(l,16)==InjectionTag)) {
    int k=ReadInt32(l);bool up=(flags&128)!=0;
    bool modifier=k is 16 or 17 or 18 or 91 or 92 or >=160 and <=165;
+   if(!injected&&heldKey!=0&&k==heldKey){if(up)heldKey=0;return 1;}
+   if(!up&&k==120&&session is {started:true,stopped:false} finishing&&finishing.cfg.FinishKey&&
+      new DictationKey(120,true).Match(k,Down(17),Down(16),Down(18),Down(91)||Down(92),Down(165),injected)){
+    heldKey=k;
+    if(!finishing.Finishing&&finishing.Finish())Recheck(finishing,0);
+    return 1;
+   }
    if(k==119&&correctionHeld){if(up)correctionHeld=false;return 1;}
    if(!injected&&!up&&k==119&&Local.Current.CorrectionKey&&Down(17)&&Down(18)&&!Down(16)&&!Down(91)&&!Down(92)){
     correctionHeld=true;queuedStart=null;
@@ -320,12 +332,12 @@ partial class Live:Form{
     if(escapeHeld){if(up)escapeHeld=false;return 1;}
     if(!up&&session is {} x){escapeHeld=true;Cut(x);return 1;}
    }
-   if(k==72){
-    if(holding){if(up)holding=false;return 1;}
-    if(injected)return CallNextHookEx(0,code,w,l);
-    if(!up&&!Other()&&(Down(91)^Down(92))) {
+   if(!injected&&!up&&(k==72||k==shortcut.Key)){
+    bool system=k==72&&!Other()&&(Down(91)^Down(92));
+    if(system||shortcut.Match(k,Down(17),Down(16),Down(18),Down(91)||Down(92),Down(165),injected)) {
      if(session==null&&Local.Current.GameMode&&InGame())return CallNextHookEx(0,code,w,l);
-     holding=true;win=Down(91)?91:92;
+     heldKey=k;
+     if(system)win=Down(91)?91:92;
      if(session is {stopped:false} currentRun){
       Cut(currentRun,settle:true,allowUndo:true);return 1;
      }
@@ -345,7 +357,7 @@ partial class Live:Form{
     if(SendInput(3,keys,40)==3)return 1;
    }
    if(!modifier&&session is {} current&&!current.stopped) {
-    if((current.target==null||current.target.Fallback)&&k==9&&!up){Cut(current);return CallNextHookEx(0,code,w,l);}
+    if(!up&&(current.Finishing||(current.target==null||current.target.Fallback)&&k==9)){Cut(current);return CallNextHookEx(0,code,w,l);}
     // Manual edits, shortcuts and navigation seal the voice suffix. Never take over Ctrl+Z.
     bool navigate=k is 9 or 18 or >=33 and <=40 or 45 or 46 ||Down(17);
     if(!up&&navigate)current.movedAt=Environment.TickCount64;
@@ -394,6 +406,7 @@ partial class Live:Form{
       x.offline?Phase.Offline:Volatile.Read(ref x.ready)==0?Phase.Connecting:x.WaitingForText?Phase.Waiting:Phase.Listening;
   if(!editing&&x.AtPause&&x.revision.PendingTail(x.pending,x.shown,Environment.TickCount64)
       &&phase is Phase.Listening or Phase.Offline)phase=Phase.Finishing;
+  if(x.Finishing)phase=Phase.Finishing;
   status?.State(phase);
   if(displayed!=phase){
    displayed=phase;
@@ -473,6 +486,10 @@ partial class Live:Form{
   if(session is not {} x)return;
   session=null;tick.Stop();recordingFlag.Reset();
   x.Stop(settle);
+  if(!exiting&&!sessionLocked&&!sleeping&&Local.Current.KeepHistory&&x.historyText!=null){
+   historyView?.Close();
+   history.Add(x.historyText);
+  }
   Remember(x);displayed=null;
   if(mousehook!=0){UnhookWindowsHookEx(mousehook);mousehook=0;}
   status?.Dismiss();
@@ -500,7 +517,7 @@ partial class Live:Form{
   if(undoing||!x.CanWrite(session)||x.verify||x.pending==null||x.pending==x.shown)return;
   if(!GuardFocus(x)||x.verify)return;
   if(Editing(x)){if(x.written==0)x.blocked=true;return;}
-  if((!confirmed&&x.target is {KuGouSearch:true} or {Composer:true})||Environment.TickCount64-x.lastChecked>145) {
+  if((!confirmed&&x.target is {Fallback:true})||Environment.TickCount64-x.lastChecked>145) {
    x.nextCheck=Environment.TickCount64;
    if(!x.checking)Verify(x);
    return;
@@ -546,11 +563,14 @@ partial class Live:Form{
   }
   if(x.window==0){Tip("请先点击输入框，再按 Win + H。");x.Dispose();return;}
   string app=AppName(x.window);
+  if(app.Length==0){Bridge.Issue=2;bridge.Publish();Tip(Language.English?"Cannot verify the app.":"无法确认目标应用，请检查权限。");x.Dispose();return;}
   if(Profiles.Blocked(Local.Current,app)){Bridge.Issue=1;bridge.Publish();Tip("已在此应用中停用听写。");x.Dispose();return;}
-  if(Local.Current.Mode==RecognitionMode.Offline&&!Local.Current.UseServer()&&!Local.Available()){
+  x.routing=Profiles.RouteFor(Local.Current,app);
+  x.cfg=Profiles.Primary(x.routing);
+  if(x.cfg.Mode==RecognitionMode.Offline&&!x.cfg.UseServer()&&!Local.Available()){
    x.Dispose();Tip("当前为仅本地模式，请使用完整版，或在设置中手动选择云端。");Settings();return;
   }
-  if(!Local.Current.UseServer()&&!Local.Configured&&(Local.Current.Mode==RecognitionMode.Cloud||!Local.Available())){x.Dispose();Settings();return;}
+  if(!x.cfg.UseServer()&&!Profiles.Has(x.cfg)&&(x.cfg.Mode==RecognitionMode.Cloud||!Local.Available())){Bridge.Issue=8;bridge.Publish();x.Dispose();Settings();return;}
   session=x;mousehook=SetWindowsHookExW(14,mouse,GetModuleHandleW(0),0);
   if(mousehook==0){Cancel();x.Dispose();Tip("无法检查鼠标焦点，已停止听写。");return;}
   tick.Start();
@@ -573,15 +593,20 @@ partial class Live:Form{
        });
    if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
    x.focus=match.Handle;x.target=match.Editor;
-   if(x.target==null){Bridge.Issue=2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":"未找到可编辑的输入框，请确认光标位置。");return;}
+   if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":"未找到可编辑的输入框，请确认光标位置。");return;}
    if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){Cancel();return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    if(profile!=null){
-    try{if(await profile.WaitAsync(TimeSpan.FromMilliseconds(120)) is {} device)x.cfg=device.Apply(x.cfg);}
+    try{if(await profile.WaitAsync(TimeSpan.FromMilliseconds(120)) is {} device){
+      x.cfg=device.Apply(x.cfg);
+      if(x.earlyHandle==0)x.activeDistance=x.cfg.MicMode;
+    }}
     catch(TimeoutException){}
     if(!StillHere()||!Same(x)){if(session==x)Cancel();return;}
    }
    x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
+   x.collectHistory=x.cfg.KeepHistory&&!Profiles.NoVoiceActions(app)&&!x.target.Fallback&&!x.target.Search&&x.cfg.Profile!=AppProfile.Search&&
+       !EditorTarget.IsConsoleWindow(x.window)&&!EditorTarget.IsConsoleWindow(x.focus)&&practice?.Handle!=x.window;
    if(x.target.Fallback||Profiles.NoVoiceActions(app)||EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(x.focus))
     x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
    x.Command=(action,previous)=>{
@@ -607,17 +632,32 @@ partial class Live:Form{
     status.Start(x.window,x.cfg,x.meter,x.target.Bounds,Caret(x));
    }
    await run;
+   if(x.Finishing&&x.CanWrite(session)){
+    // Give already dispatched final results a bounded UI pass with a fresh
+    // focus check. Esc, typing, click or a different field wins immediately.
+    Recheck(x,0);
+    await Task.Yield();
+    long until=Environment.TickCount64+650;
+    while(x.CanWrite(session)&&x.pending!=null&&x.shown!=x.pending&&Environment.TickCount64<until){
+     if(!Same(x))break;
+     Flush(x);
+     await Task.Delay(24);
+    }
+   }
    // Device shutdown (silence or duration limit) is also a hard boundary.
    // Never wait for an IME, a selection or a delayed final transcript here.
    if(session==x&&!x.stopped&&Interlocked.Exchange(ref x.notice,null) is {} note)Tip(note);
   }catch(Exception ex){
    if(session==x&&!x.stopped){
     if(ex is LocalFailure||x.attemptedCloud&&!x.offline&&ex is not MicFailure)x.providerFailed=true;
-    Bridge.Issue=ex is MicFailure?4:5;
+    Bridge.Issue=x.FailureCode(ex);
+    bridge.Publish();
     Interrupted(x);
     status?.State(Phase.Error);
     if(fragment.Peek(Environment.TickCount64)==null)Tip(ex switch {
     MicFailure or ProviderFailure or LocalFailure or FormatException=>ex.Message,
+    SpeechResponseFailure=>Bridge.LastIssue+" · "+Bridge.Diagnosis(9,Language.English).advice,
+    TimeoutException when x.stalledSend=>Bridge.LastIssue+" · "+Bridge.Diagnosis(10,Language.English).advice,
     TimeoutException when x.noTextTimeout=>Language.English?"Speech detected but no transcript. Check the service.":"检测到讲话但服务未返回文字，请检查识别服务。",
     OperationCanceledException or TimeoutException=>"连接等待超时，已停止录音。",
     System.Security.Cryptography.CryptographicException=>"无法读取本机密钥，请在设置中重新填写。",
@@ -627,7 +667,7 @@ partial class Live:Form{
    if(session==x)Cancel();
    await x.EndInput();
    if(x.started&&!exiting){
-    if(x.offline&&x.providerFailed)Bridge.Issue=7;
+    if(x.offline&&x.providerFailed&&x.cloudIssue>0&&x.localReady>0)Bridge.Issue=x.cloudIssue;
     else if(x.rejected.Count>0&&!x.providerFailed&&x.ready>0)Bridge.Issue=6;
     foreach(var rejected in x.rejected)Metrics.Reject(rejected);
     if(x.written>0&&x.target!=null)RememberEditor(app,x.target.Fallback);

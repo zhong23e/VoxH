@@ -53,6 +53,7 @@ foreach ($case in '/render','/render-en') {
 ~~~
 
 - `v5.txt` 覆盖停顿换段、强制换段、回执缺失、排队时停止、账号隔离、词典、设备偏好与下载校验。`soak.txt` 以每帧 20 ms 发送 15,250 帧，约 305 秒，检查顺序、次数和两段回执。
+- 5.0.1 新增受损输入权限、按应用选择模型、快捷键冲突、耳机重连、双语诊断与短句结束帧模拟。完整版 `hybrid-results.json` 的 `invalidJson` 和 `stuckSend` 场景使用内存 WebSocket 和真实本地模型，验证损坏响应与音频发送停滞后的结果。
 - `hybrid-results.json` 使用固定的 2.73 秒样本和相同的 Balanced 权重。`first` 是模拟会话到首个回调的毫秒数。`timings.txt` 记录失效连接和四账号无响应。分别在 4.8 和 5.0 的独立目录执行后两项，保留原始输出供对照。
 - The 305-second run checks frame order and task boundaries. Use the same fixture, weights and host for both builds. The hybrid suite measures first callback from session start. It does not measure physical microphone latency or real cloud accuracy.
 

@@ -34,7 +34,7 @@ partial class Live {
         if(teaching||exiting||sessionLocked||sleeping||window==0||window!=GetForegroundWindow()||OwnPanel(window))return;
         bool en=Language.English;
         var app=AppName(window);
-        if(Profiles.SensitiveHost(app)||Profiles.Blocked(Local.Current,app))return;
+        if(app.Length==0||Profiles.SensitiveHost(app)||Profiles.Blocked(Local.Current,app))return;
         if(Bridge.Check(Bridge.Settings)){Tip(en?"Close Settings before adding a correction.":"请先关闭设置窗口再添加纠错词条。");return;}
         teaching=true;
         try{

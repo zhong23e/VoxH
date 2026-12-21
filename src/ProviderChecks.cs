@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 
 static class ProviderChecks {
-    sealed class Mock(CloudVendor vendor,bool reject=false):ScriptSocket {
+    internal sealed class Mock(CloudVendor vendor,bool reject=false):ScriptSocket {
         readonly Channel<(byte[] bytes,bool end)> replies=Channel.CreateUnbounded<(byte[],bool)>();
         int seq;
         void Reply(object obj,bool last=false){

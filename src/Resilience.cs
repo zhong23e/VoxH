@@ -39,7 +39,7 @@ partial class Live {
  // Windows can drop a slow low-level hook without notice. Reinstall it every 30 s while idle.
  readonly System.Windows.Forms.Timer repair=new(){Interval=30000};
  void RefreshKeys(){
-  if(session!=null||exiting||sessionLocked||sleeping||Mod()||Down(72)||Down(27))return;
+  if(session!=null||exiting||sessionLocked||sleeping||Mod()||Down(72)||Down(27)||heldKey!=0&&Down(heldKey))return;
   InstallShortcut();
  }
  void SetRoute(RecognitionMode mode){

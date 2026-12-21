@@ -3,6 +3,29 @@ const tx=(zh,en)=>englishUI?en:zh;
 const choices=(id,list,value)=>extraSelect(id,list.map(([v,t])=>opt(v,t,String(v)===String(value))).join(""));
 const labelField=(label,control)=>'<label>'+label+control+'</label>';
 const inherit=tx("跟随全局","Use global setting");
+function appRoutes(){
+ return [["",inherit],["local",tx("仅本地","Offline only")],
+   ["message",tx("千问 · 消息模式","Qwen · Message")],["stream",tx("千问 · 流式模式","Qwen · Streaming")],
+   ...names().filter(([id])=>id!=="0").map(([id,name,ok])=>[id,name+(ok?"":tx(" · 未配置"," · Not set up"))])];
+}
+const extraHotkeys=[["",tx("关闭","Off")]];
+for(const mods of ["Ctrl+Shift","Ctrl+Alt"]){
+ for(const key of [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ",...Array.from({length:11},(_,i)=>"F"+(i+1))]){
+  if(mods==="Ctrl+Alt"&&["F8","F9"].includes(key))continue;
+  const combo=mods+"+"+key;
+  extraHotkeys.push([combo,combo.replaceAll("+"," + ")]);
+ }
+}
+const extraRow=(label,note,control)=>'<div class="row"><div class="row-info"><div class="row-title">'+label+'</div><div class="row-note">'+note+'</div></div><div class="row-control">'+control+'</div></div>';
+const optionalSwitch=(id,label,note)=>extraRow(label,note,'<button type="button" class="switch" role="switch" aria-label="'+label+'" id="'+id+'"></button>');
+insert(0,box("dictation-keys",tx("更多听写选项","More dictation options"),
+ extraRow(tx("额外快捷键","Additional shortcut"),tx("保留 Win + H。请选择不与其他应用冲突的组合。","Win + H stays active. Avoid shortcuts used by other apps."),choices("dictation-key",extraHotkeys,""))+
+ optionalSwitch("finish-key",tx("单次自然收尾","Finish the last phrase"),tx("按 Ctrl + Alt + F9 停止收音，最多等 3 秒。按 Esc 立即停止。","Ctrl + Alt + F9 stops capture and waits up to 3 seconds. Esc stops immediately."))+
+ optionalSwitch("keep-history",tx("最近听写","Recent dictations"),tx("托盘中查看最近 10 条，每条保留末尾 4096 个字符。仅在内存中，锁屏、关闭此选项或退出时清空。跳过搜索、兼容和敏感窗口。","View up to 10 entries in the tray, 4096 characters each. Memory only. Cleared on lock, disable or exit. Skips search, compatibility and sensitive windows."))));
+$v("dictation-key").style.width="178px";
+$v("dictation-key").onchange=e=>{opts().shortcut=e.target.value;updateDirty();};
+$v("finish-key").onclick=()=>{opts().finishKey=!opts().finishKey;syncAllUI();};
+$v("keep-history").onclick=()=>{opts().keepHistory=!opts().keepHistory;syncAllUI();};
 const appStyles=[
  ["inherit",tx("自动适配","Automatic")],["plain",tx("保留全局标点","Keep global punctuation")],
  ["chat",tx("聊天 · 只留句中逗号","Chat · inner commas")],["code",tx("编程 · 技术词和句中逗号","Code · terms and inner commas")],
@@ -93,6 +116,8 @@ $v("compare").onclick=()=>{
  }}]);
 };
 function refreshFive(){
+ $v("dictation-key").value=opts().shortcut||"";
+ setFlag("finish-key",opts().finishKey);setFlag("keep-history",opts().keepHistory);
  setFlag("correction-key",opts().correctionKey);$v("teach-hint").hidden=!opts().correctionKey;
  syncPreset();syncUpdates();refreshAccountStats();
 }

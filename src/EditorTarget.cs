@@ -89,7 +89,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         cls.StartsWith("GLFW",StringComparison.OrdinalIgnoreCase);
     public static bool IsFastFallback(nint window,nint focus)=>
         IsSelfDrawnClass(WindowClass(focus))||IsSelfDrawnClass(WindowClass(window));
-    public static bool IsHardBlocked(nint window,nint focus,bool composer=false,bool caret=false) {
+    static bool NativeBlocked(nint window,nint focus) {
         if(window==0||!IsWindowEnabled(window)||IsShellClass(WindowClass(window)))return true;
         if(focus!=0) {
             string cls=WindowClass(focus);
@@ -99,19 +99,16 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
                 if(SendMessageTimeoutW(focus,0xd2,0,0,2,70,out var masking)==0||masking!=0)return true;
             }
         }
-        try {
-            var el=Client.GetFocusedElementBuildCache(Cache);
-            if(composer&&(el==null||el.CachedHasKeyboardFocus==0||
-               (!caret&&el.CachedControlType!=UIA_EditControlTypeId&&el.CachedAriaRole is not ("textbox" or "searchbox"))))return true;
-            if(el!=null) {
-                if(el.CachedIsPassword!=0||el.CachedIsEnabled==0||el.CachedControlType is 50000 or 50002 or 50005 or 50007 or 50011 or 50013 or 50019 or 50024)return true;
-                if(Available(el,UIA_IsValuePatternAvailablePropertyId)){
-                    var readOnly=el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1);
-                    if(readOnly is true||composer&&readOnly is not false)return true;
-                }
-            }
-        }catch{return composer||!IsFastFallback(window,focus);}
         return false;
+    }
+    static bool UnsafeElement(IUIAutomationElement el)=>el==null||el.CachedHasKeyboardFocus==0||
+        el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is not false||el.CachedIsEnabled==0||
+        el.CachedControlType is 50000 or 50002 or 50005 or 50007 or 50011 or 50013 or 50019 or 50024||
+        Available(el,UIA_IsValuePatternAvailablePropertyId)&&el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is not false||
+        Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId)&&(LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId)&0x20400041)!=0;
+    public static bool IsHardBlocked(nint window,nint focus) {
+        try{return NativeBlocked(window,focus)||UnsafeElement(Client.GetFocusedElementBuildCache(Cache));}
+        catch{return true;}
     }
     // KuGou exposes a focused Edit with a writable Value pattern, but no HWND or
     // runtime ID of its own. Never treat the entire player as a text editor.
@@ -133,13 +130,32 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
             el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is false);
     }
     public bool Composer=>Fallback&&Id is [-25, ..];
+    // Use the same snapshot for permission and identity. A window class alone is
+    // never evidence of writability. A missing runtime ID still requires bounds.
+    internal static EditorTarget FallbackIdentity(nint window,nint focus,int provider,int[] id,Rectangle box,
+        bool composer,bool safe,bool writable){
+        if(!safe||!writable||window==0||focus==0||provider<=0||box.Width<=0||box.Height<=0)return null;
+        return new([composer?-25:-23,(int)window,(int)focus,provider,box.X,box.Y,box.Width,box.Height,..id??[]],box,Fallback:true);
+    }
     public static EditorTarget TryFallback(nint window,nint focus,bool composer=false,bool caret=false) {
-        if(IsHardBlocked(window,focus,composer,caret))return null;
-        nint target=focus!=0?focus:window;
-        if(!GetWindowRect(target,out var rect)||rect.right<=rect.left||rect.bottom<=rect.top) {
-            if(!GetWindowRect(window,out rect))rect=default;
-        }
-        return new(new[]{composer?-25:-23,unchecked((int)window),unchecked((int)target)},Rect(rect),Fallback:true);
+        try{
+            if(NativeBlocked(window,focus))return null;
+            var el=Client.GetFocusedElementBuildCache(Cache);
+            if(UnsafeElement(el))return null;
+            bool edit=el.CachedControlType==UIA_EditControlTypeId||el.CachedAriaRole is "textbox" or "searchbox";
+            bool writable=Available(el,UIA_IsValuePatternAvailablePropertyId)&&(!composer||caret||edit)||
+                CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId))||
+                (edit||composer&&caret)&&Available(el,UIA_IsTextEditPatternAvailablePropertyId);
+            if(Available(el,UIA_IsTextPatternAvailablePropertyId)){
+                var range=(el.GetCurrentPattern(UIA_TextPatternId) as IUIAutomationTextPattern)?.GetSelection();
+                if(range?.Length!=1||NonEmpty(range.GetElement(0)))return null;
+                var readOnly=range.GetElement(0).GetAttributeValue(UIA_IsReadOnlyAttributeId);
+                if(readOnly is true)return null;
+                writable|=readOnly is false&&(edit||composer&&caret);
+            }
+            return FallbackIdentity(window,focus,el.CurrentProcessId,el.GetCachedPropertyValue(UIA_RuntimeIdPropertyId) as int[],
+                Rect(el.CachedBoundingRectangle),composer,true,writable);
+        }catch{return null;}
     }
     static Rectangle Rect(tagRECT rect)=>rect.right>rect.left&&rect.bottom>rect.top?
         Rectangle.FromLTRB(rect.left,rect.top,rect.right,rect.bottom):Rectangle.Empty;
@@ -271,7 +287,9 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
                     var sel=tp.GetSelection();
                     if(sel!=null&&sel.Length>0) {
                         var range=sel.GetElement(0);
-                        if(!writable)writable=range.GetAttributeValue(UIA_IsReadOnlyAttributeId) is false;
+                        var readOnly=range.GetAttributeValue(UIA_IsReadOnlyAttributeId);
+                        if(readOnly is true)return null;
+                        if(!writable)writable=readOnly is false;
                         selected=sel.Length>1||NonEmpty(range);
                         if(caret&&!selected)cursor=RangeBounds(range);
                     }

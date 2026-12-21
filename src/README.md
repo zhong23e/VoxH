@@ -1,8 +1,12 @@
-# VoxH 5.0.0
+# VoxH 5.0.1
 
 [简体中文 / English](https://github.com/zhong23e/VoxH) · [安装帮助 / Install](https://github.com/zhong23e/VoxH/blob/main/docs/INSTALL.md) · [服务配置 / Providers](https://github.com/zhong23e/VoxH/blob/main/docs/PROVIDERS.md)
 
 ## 5.0 试用重点
+
+- **听写与快捷键 → 更多听写选项**　Win + H 始终可用。可另选 Ctrl + Shift 或 Ctrl + Alt 配合字母或 F1 至 F11。Ctrl + Alt + F8 和 F9 保留。开启「单次自然收尾」后，按 **Ctrl + Alt + F9** 停止收音，最多等 3 秒。Esc、切换窗口或继续打字会中止收尾。
+- **最近听写**　默认关闭。开启后在托盘查看或清空最近 10 条识别文本，每条最多保留末尾 4096 个字符。仅放在内存中，锁屏、休眠、关闭选项或退出即清空。跳过已识别的搜索框、兼容输入和敏感窗口。
+- **应用规则**　可指定本地模型、千问消息或流式模式、其他服务或命名账号。全局仅本地优先，指定云端账号时不切换到其他云端。Codex 桌面版填 `Codex`。为保护旧配置，`ChatGPT` 的禁止和严格权限仍约束 Codex，词典、风格和模型分别设置。
 
 - **长段听写**　不再到 5 分钟就停止录音。云端优先在停顿处换段，连续说话到上限时可能截断一个词。等最后几个字出现再停。
 - **个人词典**　先关闭设置，选中错词按 **Ctrl + Alt + F8**，填入正确写法。确认后下次生效，原文保留。快捷键冲突时可在设置关闭「选词纠错」。
@@ -11,6 +15,10 @@
 - **版本与下载**　在设备页手动查 GitHub，或启用启动提醒。下载后校验并保存，不自动执行。原安装更新源单独控制。试用前请保留旧程序和私人配置备份，见下方回退说明。
 
 ## Try 5.0
+
+- **More dictation options** keeps Win + H active. Add Ctrl + Shift or Ctrl + Alt with a letter or F1 through F11. Ctrl + Alt + F8 and F9 are reserved. Enable **Finish the last phrase**, then press **Ctrl + Alt + F9** to stop capture and wait up to three seconds. Press Esc, type or switch windows to cancel.
+- **Recent dictations** is off by default. The tray can show the last ten transcripts, up to 4096 characters each. They stay in memory until lock, sleep, disable or exit. Recognized search fields, compatibility targets and sensitive hosts are excluded.
+- **App rules** can choose a local engine, Qwen model, service or named account. Global offline mode takes precedence. Explicit cloud routes skip cloud backups. Use `Codex` for the packaged desktop app. Existing ChatGPT blocks and strict permissions also protect Codex. Vocabulary, styles and models stay separate.
 
 - **Long sessions** continue beyond five minutes. Cloud tasks rotate at pauses when possible. A forced boundary can split a word. Wait until the last words appear before stopping.
 - **Teach a word** by closing Settings, selecting a mistake and pressing **Ctrl + Alt + F8**. Confirm a new spelling for future sessions. The current document stays intact. Disable the shortcut if it conflicts with another app.
@@ -42,9 +50,9 @@ Backspace stops dictation and discards pending results. The editor handles delet
 
 ## 4.6.0 日常听写 / Everyday dictation
 
-可在「设备与用量」指定麦克风并在本机测试。固定设备断开时停止听写。在「输入与标点」选择标点习惯。引导末页可选登录启动。
+可在「设备与用量」指定麦克风并在本机测试。开启重连时，指定设备断开后最多重试三次，始终使用原设备。在「输入与标点」选择标点习惯。引导末页可选登录启动。
 
-Choose and test a microphone under Devices & usage. Dictation stops if a pinned microphone disconnects. Choose a preset under Text & punctuation. The last setup step offers optional launch at sign-in.
+Choose and test a microphone under Devices & usage. With reconnect enabled, a pinned device gets up to three retries on that same device. Choose a preset under Text & punctuation. The last setup step offers optional launch at sign-in.
 
 ## 4.5.1 外放听写 / Dictation during playback
 

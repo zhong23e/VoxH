@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Portable','Lite','Setup')][string]$Edition = 'Portable',
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '5.0.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '5.0.1',
     [string]$Destination,
     [string]$SourceDirectory,
     [switch]$DesktopShortcut,

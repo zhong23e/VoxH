@@ -277,7 +277,9 @@ function accountForm(a){
    if(activeId()===id){syncAllUI(true);scheduleTryRule(true);}
    else selectAccount(id);
  }}];
- if(a)controls.unshift({label:"删除",ghost:true,close:false,onClick:()=>openModal("删除账号","保存设置后删除「"+safe(a.name)+"」和对应的本地密钥。",[{label:"取消"},{label:"删除",primary:true,onClick:()=>{
+ if(a)controls.unshift({label:"删除",ghost:true,close:false,onClick:()=>o.appRules.some(r=>r.route===id)?
+   showAlert(tx("请先在应用规则里移除此账号的引用。","Remove this account from app rules first.")):
+   openModal("删除账号","保存设置后删除「"+safe(a.name)+"」和对应的本地密钥。",[{label:"取消"},{label:"删除",primary:true,onClick:()=>{
    delete accountKeys[id];o.accounts=o.accounts.filter(x=>x.id!==id);o.backups=o.backups.filter(b=>b!==id);selectAccount(String(o.provider));}}])});
  openModal(a?"编辑语音账号":"添加语音账号",html,controls);
  const show=()=>{$v("a-heat-row").hidden=$v("a-vendor").value!=="0";$v("a-stream-wrap").hidden=$v("a-vendor").value!=="0";$v("a-custom").hidden=$v("a-vendor").value!=="3";};
@@ -308,21 +310,30 @@ function drawScopes(){
  };
  $v("scope-list").innerHTML=rules.map((r,i)=>`<div class="row"><div class="row-info"><div class="row-title">${safe(r.process)}</div><div class="row-note">${r.enabled?scopeLabels[r.mode]:"已暂停"} · ${countLabel(r.words)} · ${safe(appStyles.find(a=>a[0]===(r.style||"inherit"))?.[1]||"")}</div></div><div class="fx-tools">${button("scopeToggle"+i,r.enabled?"暂停":"启用")}${button("scopeEdit"+i,"编辑")}</div></div>`).join("");
  rules.forEach((r,i)=>{$v("scopeToggle"+i).onclick=()=>{r.enabled=!r.enabled;drawScopes();updateDirty();};$v("scopeEdit"+i).onclick=()=>scopeForm(i);});
+ const labels=new Map(appRoutes());
+ rules.forEach((r,i)=>{
+   const row=$v("scopeEdit"+i).closest(".row").querySelector(".row-note");
+   if(r.route)row.textContent+=" · "+(labels.get(r.route)||tx("请检查账号","Check account"));
+   if(r.process.toLowerCase()==="codex"&&rules.some(x=>x.enabled&&x.process.toLowerCase()==="chatgpt"&&["block","strict"].includes(x.mode)))
+    row.textContent+=tx(" · 同时遵守 ChatGPT 的限制"," · ChatGPT restrictions also apply");
+ });
 }
 function scopeForm(i){
  const all=opts().appRules, r=all[i]||{process:"",mode:"auto",words:"",enabled:true};
  const actions=[{label:"取消",ghost:true},{label:"完成",primary:true,close:false,onClick:()=>{
     const p=$v("scope-name").value.trim().replace(/\.exe$/i,"");
     if(!p||/[\\\/:*?"<>|]/.test(p)||all.some((x,j)=>i!==j&&x.process.toLowerCase()===p.toLowerCase())){$v("scope-message").textContent="请使用不重复的进程名，不带路径。";return;}
-    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,words:$v("scope-words").value,enabled:r.enabled};
+    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,route:$v("scope-route").value,words:$v("scope-words").value,enabled:r.enabled};
     if(i<0)all.push(next);else all[i]=next;
     closeModal();drawScopes();updateDirty();
  }}];
  if(i>=0)actions.unshift({label:"删除",ghost:true,onClick:()=>{all.splice(i,1);drawScopes();updateDirty();}});
  openModal("应用规则",`<div class="fx-form"><label>程序名<input id="scope-name" class="input" placeholder="例如 Code.exe、WeChat.exe" maxlength="100" value="${safe(r.process)}"></label>
  <label>输入权限${extraSelect("scope-mode",Object.entries(scopeLabels).map(([k,v])=>opt(k,v,r.mode===k)).join(""))}</label>
- <div id="scope-message" class="row-note">严格模式只允许确认可编辑的输入框。兼容模式用于可信的自绘窗口，部分特殊窗口无法判断密码状态。</div>
+ <div id="scope-message" class="row-note">${tx("严格模式只用标准输入框。兼容模式需验证可写，只追加文字。","Strict uses standard fields. Compatibility requires a writable field and only appends.")}</div>
  ${labelField(tx("写作习惯","Writing style"),choices("scope-style",appStyles,r.style||"inherit"))}
+ ${labelField(tx("识别模型或账号","Model or account"),choices("scope-route",appRoutes(),r.route||""))}
+ <div class="row-note">${tx("全局「仅本地」优先。指定云端账号后不会转发到备用云端。Codex 桌面版请填 Codex。","Offline mode takes priority. Explicit accounts skip cloud backups. Use Codex for the desktop app.")}</div>
  <label>此应用的词典<textarea id="scope-words" class="dict-area" placeholder="原词=正确写法，每行一条" maxlength="39000">${safe(r.words)}</textarea></label>
  <div class="row-note">开启千问云端热词时，合规词条可能随识别发送。</div></div>`,actions);
 }
@@ -436,11 +447,11 @@ function refreshEveryday(){
  refreshStyle();
  drawChoices($v("device-id"),opts().captureId||"");
  const pinned=!!opts().captureId;
- $v("device-policy").textContent=pinned?"固定使用所选麦克风。断开时停止听写，不切换到其他设备。":"使用系统默认的录音设备。";
+ $v("device-policy").textContent=pinned?tx("固定使用所选麦克风。断开后不会切换到其他设备。","Pinned to this microphone. No other input will be used."):"使用系统默认的录音设备。";
  if(!micBusy&&!$v("device-note").textContent)$v("device-note").textContent=deviceHint;
  const row=document.querySelector('[data-toggle-row="retryMic"]');
- row.hidden=pinned;
- row.style.display=pinned?"none":"";
+ row.querySelector(".row-title").textContent=pinned?tx("重连指定麦克风","Reconnect pinned microphone"):tx("跟随默认麦克风","Follow default microphone");
+ row.querySelector(".row-note").textContent=pinned?tx("断开后短暂重试三次，只使用原设备。","Retry the same device up to three times."):tx("更换耳机后自动切换设备，并应用该设备的收音偏好。","Switch devices and apply their capture profiles when the default changes.");
 }
 function endMicCheck(note=deviceHint){
  if(micBusy)post({type:"stopMic"});
@@ -557,12 +568,12 @@ function guide(step){
      const key=$v("guide-key").value.trim();
      if((!state.keyStatus[guideVendor]||key)&&!/^[!-~]{8,512}$/.test(key)){$v("guide-note").textContent="请填写此服务的 API Key。";$v("guide-key").focus();return;}
      if(key)drafts[guideVendor]=key;
-     opts().localServer=false;opts().mode=0;selectAccount(String(guideVendor));
+     opts().mode=0;selectAccount(String(guideVendor));
    }else {opts().mode=1;opts().localServer=false;}
    applySpeech();dismissGuide();syncAllUI(true);practiceAfterSave=true;$v("btn-save").click();
  };
 }
 $v("welcome-again").onclick=()=>{
  if(state.dirty){showAlert("请先保存设置，再打开引导。");return;}
- if(micBusy)endMicCheck();firstTime=false;chosen=opts().localServer?"advanced":opts().mode===1?"local":opts().accountId||opts().provider>1?"advanced":"cloud";guideVendor=Math.min(1,opts().provider);guide(1);
+ if(micBusy)endMicCheck();firstTime=false;chosen=opts().mode===1?(opts().localServer?"advanced":"local"):opts().accountId||opts().provider>1?"advanced":"cloud";guideVendor=Math.min(1,opts().provider);guide(1);
 };

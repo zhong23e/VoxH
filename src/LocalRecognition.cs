@@ -26,7 +26,7 @@ sealed class ModelJob:IDisposable {
 
 // The cloud reader alone owns this 10 s ring. Retain consumed bytes even if send
 // failed halfway. The channel still holds the frames not yet consumed by the sender.
-sealed class RecoveryAudio:IDisposable {
+sealed class RecoveryAudio(Options options=null):IDisposable {
  internal const int Limit=320000;
  readonly byte[] ring=new byte[Limit];
  long end;
@@ -46,7 +46,7 @@ sealed class RecoveryAudio:IDisposable {
  }
  public void Note(JsonNode sentence,string text){
   if(text==null||sentence==null)return;
-  Latest=text=Session.AppendPart(prefix,text);
+  Latest=text=Session.AppendPart(prefix,text,options);
   if(sentence["sentence_end"]?.GetValue<bool>()==true&&sentence["end_time"] is JsonValue t&&
      long.TryParse(t.ToString(),out long ms)&&ms>ConfirmedMs&&ms<=DurationMs){
    ConfirmedMs=ms;Confirmed=text;
@@ -60,7 +60,7 @@ sealed class RecoveryAudio:IDisposable {
   return result;
  }
  static string Fold(string s)=>new(s.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
- static string Join(string a,string b)=>a.Length>0&&b.Length>0&&char.IsAsciiLetterOrDigit(a[^1])&&char.IsAsciiLetterOrDigit(b[0])?a+" "+b:a+b;
+ string Join(string a,string b)=>Session.AppendPart(a,b,options);
  // Replayed text is append-only across the handover. Wait for a recognizable
  // overlap before exposing it, so an early partial never erases the existing tail.
  public string Merge(string text,bool caughtUp){

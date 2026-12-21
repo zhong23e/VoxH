@@ -15,11 +15,11 @@ sealed partial class Session {
             return !offline&&!finishingPart&&!discard&&since>=Volatile.Read(ref progress)&&CloudWait.ShowWait(clock.ElapsedMilliseconds,since);
         }
     }
-    internal static string AppendPart(string prefix,string tail){
+    internal static string AppendPart(string prefix,string tail,Options options=null){
         if(prefix.Length==0||tail.Length==0)return prefix+tail;
         // No overlap is sent. Never collapse an intentionally repeated word.
         if(prefix[^1]==tail[0]&&"，。？！,.?!".Contains(tail[0]))tail=tail[1..];
-        return tail.Length>0&&char.IsAsciiLetterOrDigit(prefix[^1])&&char.IsAsciiLetterOrDigit(tail[0])
+        return tail.Length>0&&StreamText.NeedsSpace(prefix[^1],tail[0],options?.English()??true,options?.Spacing??true)
             ?prefix+" "+tail:prefix+tail;
     }
     // Capture continues into the bounded queue while the previous socket drains.
@@ -33,7 +33,7 @@ sealed partial class Session {
         void Deliver(string part,int id,bool final){
             if(discard||mic.IsCancellationRequested)return;
             int sentenceId=unchecked(id+partNumber*10000);
-            last=AppendPart(prefix,part);
+            last=AppendPart(prefix,part,cfg);
             emit(last,sentenceId,final);
         }
         try{

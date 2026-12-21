@@ -16,6 +16,25 @@ enum AppProfile { General, Development, Graphics, Chat, Search, Document }
 enum GlassTheme { Liquid, Frost, Night, Hidden }
 enum Placement { Bottom, Above, Caret, Custom }
 enum CaptureMode { Near, Far }
+// The saved spelling is also the settings label. Parse only on settings changes,
+// never do string processing or allocation in the low-level keyboard hook.
+readonly record struct DictationKey(int Key,bool Alt){
+ public static bool Valid(string text)=>text==""||Parse(text).Key!=0;
+ public static DictationKey Parse(string text){
+  if(string.IsNullOrEmpty(text))return default;
+  var parts=text.Split('+');
+  if(parts is not ["Ctrl","Shift" or "Alt",var name])return default;
+  bool alt=parts[1]=="Alt";
+  int key=name switch{
+   [>= 'A' and <= 'Z']=>name[0],
+   ['F',>= '1' and <= '9']=>111+name[1]-'0',
+   "F10"=>121,"F11"=>122,_=>0
+  };
+  return alt&&key is 119 or 120?default:new(key,alt);
+ }
+ public bool Match(int k,bool ctrl,bool shift,bool alt,bool win,bool altGr,bool injected)=>
+  Key!=0&&k==Key&&!injected&&!win&&!altGr&&ctrl&&alt==Alt&&shift!=Alt;
+}
 sealed record Options(
  bool Chime=true, bool Periods=false, bool Polish=true,
  GlassTheme Theme=GlassTheme.Liquid, Placement Place=Placement.Bottom,
@@ -32,7 +51,9 @@ sealed record Options(
  VoiceAccount[] Accounts=null,string AccountId="",bool CloudFallback=false,string[] Backups=null,
  AppRule[] AppRules=null,bool VoiceCommands=false,string CommandMap="",bool Guided=false,bool QuickPhrases=false,string PhraseMap="", int SpeechLanguage=0,bool LocalServer=false,
  string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=true,bool InnerCommas=false,
- MicPreset[] Devices=null,bool PreviewUpdates=false,bool GitHubUpdates=false,bool CorrectionKey=true){
+ MicPreset[] Devices=null,bool PreviewUpdates=false,bool GitHubUpdates=false,bool CorrectionKey=true,
+ string Shortcut="",bool FinishKey=false,bool KeepHistory=false){
+ [System.Text.Json.Serialization.JsonIgnore]public string RouteApp{get;init;}="";
  [System.Text.Json.Serialization.JsonIgnore]public string AccountWords{get;init;}="";
  public bool English()=>SpeechLanguage==1;
  public bool UseServer()=>Mode==RecognitionMode.Offline&&LocalServer;
@@ -59,7 +80,7 @@ sealed record Options(
   MicMode=Enum.IsDefined(MicMode)?MicMode:CaptureMode.Near,
   Silence=Silence is 320 or 500 or 800?Silence:500,
   Volume=Math.Clamp(Volume,0,100), OffsetX=Math.Clamp(OffsetX,0,100),OffsetY=Math.Clamp(OffsetY,0,100),
-  LocalServer=LocalServer&&Mode==RecognitionMode.Offline,
+  Shortcut=DictationKey.Valid(Shortcut)?Shortcut:"",
   SpeechLanguage=SpeechLanguage==1?1:0,Words=Words??""
  };
 }
@@ -79,24 +100,44 @@ static class Local {
  }
  // Set when options.json could not be used as written. The original file is kept as options.json.bad-<UTC time>.
  public static string LoadError {get;private set;}
+ internal static Options RecoverRules(string json){
+  // If an unrelated option has a bad JSON type, recover restrictions without
+  // importing a damaged account, custom endpoint or compatibility permission.
+  var closed=new Options(Mode:RecognitionMode.Offline,UniversalInput:false);
+  try{
+   using var source=JsonDocument.Parse(json);
+   if(!source.RootElement.TryGetProperty("AppRules",out var rules)||rules.ValueKind!=JsonValueKind.Array)return closed;
+   var safe=new List<AppRule>();
+   foreach(var item in rules.EnumerateArray()){
+    if(item.ValueKind!=JsonValueKind.Object||!item.TryGetProperty("Process",out var name)||name.ValueKind!=JsonValueKind.String||
+        item.TryGetProperty("Enabled",out var enabled)&&enabled.ValueKind==JsonValueKind.False)continue;
+    string mode=item.TryGetProperty("Mode",out var permission)&&permission.ValueKind==JsonValueKind.String?permission.GetString():null;
+    if(mode is "auto" or "compat")continue;
+    safe.Add(new(name.GetString(),mode=="strict"?"strict":"block"));
+   }
+   return Profiles.DropInvalidRules(closed with{AppRules=safe.ToArray()});
+  }catch(JsonException){return closed;}catch(InvalidOperationException){return closed;}
+ }
  static Options LoadPreferences(){
   LoadError=null;
+  string json="";
   try {
    if(!File.Exists(FileName))return new();
-   var o=(JsonSerializer.Deserialize<Options>(File.ReadAllText(FileName))??throw new InvalidDataException()).Normalize();
+   json=File.ReadAllText(FileName);
+   var o=(JsonSerializer.Deserialize<Options>(json)??throw new InvalidDataException()).Normalize();
    if(!Profiles.Valid(o))throw new InvalidDataException();
    try{Profiles.CheckRules(o);}
    catch(FormatException){
     o=Profiles.DropInvalidRules(o);
     Profiles.CheckRules(o);
-    LoadError=BackupPreferences()?"部分应用规则无效，已停用这些规则。原设置文件已备份。":"部分应用规则无效，已停用这些规则。原设置文件备份失败。";
+    LoadError=BackupPreferences()?"已修复受损的应用规则，保留更严格的输入权限。请核对设置。原文件已备份。":"已修复受损的应用规则，请核对输入权限。原文件备份失败。";
    }
    // Invalid external phrase edits should not disable the user's other settings.
    try{if(o.QuickPhrases)_=new PhraseBook(o);}catch(FormatException){o=o with{QuickPhrases=false};}
    return o;
   }catch{
    LoadError=BackupPreferences()?"设置文件无法读取，已暂时使用默认设置。原设置文件已备份。":"设置文件无法读取，已暂时使用默认设置。原设置文件备份失败。";
-   return new(Mode:RecognitionMode.Offline);
+   return RecoverRules(json);
   }
  }
  // Copy the unreadable file aside before any later Save replaces it. Never overwrite a

@@ -150,6 +150,20 @@ sealed class Lexicon {
             JSONL
             npm
             Web View 2=WebView2
+            Power Shell=PowerShell
+            Git Hub Copilot=GitHub Copilot
+            Next JS=Next.js
+            React JS=React.js
+            TS Config 点 JSON=tsconfig.json
+            Package 点 JSON=package.json
+            Read Me 点 MD=README.md
+            C S S=CSS
+            H T M L=HTML
+            A P I=API
+            G P T=GPT
+            J S O N=JSON
+            M C P=MCP
+            S D K=SDK
             千问
             """,false);
         if(cfg.BuiltIn&&cfg.Profile==AppProfile.Graphics)Read("""
@@ -306,6 +320,11 @@ sealed class StreamText {
     // Skip tokens that are parts of paths, source identifiers or web addresses.
     static readonly Regex chunks=new(@"[A-Za-z][A-Za-z0-9]*(?:[+#]{1,2})?");
     static bool Han(char c)=>c is >= '\u4e00' and <= '\u9fff';
+    internal static bool NeedsSpace(char left,char right,bool english,bool spacing)=>
+        char.IsAsciiLetterOrDigit(left)&&char.IsAsciiLetterOrDigit(right)||
+        spacing&&".?!".Contains(left)&&char.IsAsciiLetter(right)||
+        english&&(".,?!:;)”".Contains(left)&&char.IsAsciiLetterOrDigit(right)||right=='('&&char.IsAsciiLetterOrDigit(left))||
+        spacing&&(Han(left)&&char.IsAsciiLetter(right)||char.IsAsciiLetter(left)&&Han(right));
     static bool Code(char c)=>c is '.' or '/' or '\\' or ':' or '@' or '_' or '=' or '-' or '#' or '+' or '%' or '$' or '?' or '&' or '\u0060' or '[' or ']' or '(' or ')';
     internal static string Spaced(string t){
         if(t.Length<2||!t.Any(Han))return t;
@@ -450,8 +469,7 @@ sealed class StreamText {
                 if(deferred==','&&!cfg.English()&&char.IsAsciiLetter(t[0]))sb.Append(' ');
             }
             deferred=part.comma;
-            if(sb.Length>0&&(cfg.English()&&(".,?!:;)”".Contains(sb[^1])&&char.IsAsciiLetterOrDigit(t[0])||t[0]=='('&&char.IsAsciiLetterOrDigit(sb[^1]))||char.IsAsciiLetterOrDigit(sb[^1])&&char.IsAsciiLetterOrDigit(t[0])||
-                cfg.Spacing&&(Han(sb[^1])&&char.IsAsciiLetter(t[0])||char.IsAsciiLetter(sb[^1])&&Han(t[0]))))sb.Append(' ');
+            if(sb.Length>0&&NeedsSpace(sb[^1],t[0],cfg.English(),cfg.Spacing))sb.Append(' ');
             sb.Append(t);
         }
         return last=sb.ToString();

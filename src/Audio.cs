@@ -17,18 +17,25 @@ static class Audio {
     static void Check(int code) {
         if(code!=0)throw new MicFailure("麦克风不可用，请检查默认录音设备和麦克风权限。");
     }
-    public static void Capture(ChannelWriter<byte[]> output, Session s) {
-        CancellationToken stop=s.mic.Token;
+    public static void Capture(ChannelWriter<byte[]> output,Session s)=>
+        CaptureWith(output,s,()=>CaptureDevice.Read().Id,CaptureDefault);
+    internal static void CaptureWith(ChannelWriter<byte[]> output,Session s,Func<string> current,
+        Action<ChannelWriter<byte[]>,Session,bool,MicPreset,string,CancellationToken> open) {
+        using var capture=CancellationTokenSource.CreateLinkedTokenSource(s.mic.Token,s.finishCapture.Token);
+        CancellationToken stop=capture.Token;
         Exception failure=null;
         try {
             var baseline=s.routing;
-            string Device()=>baseline.CaptureId.Length>0?baseline.CaptureId:
-                baseline.Devices is {Length:>0}?CaptureDevice.Read().Id:null;
+            string Device()=>baseline.CaptureId.Length>0?baseline.CaptureId:current();
             var selected=Device();
             var preset=MicPreset.Find(baseline,selected);
             bool speech=preset?.Speech??baseline.SpeechCapture;
             for(int attempt=0;!stop.IsCancellationRequested;attempt++){
-                try{CaptureDefault(output,s,speech,preset,selected);return;}
+                try{
+                    s.activeDistance=preset==null?baseline.MicMode:(CaptureMode)preset.Distance;
+                    open(output,s,speech,preset,selected,stop);
+                    return;
+                }
                 catch(Exception ex)when(speech&&SpeechCapture.CanFallBack(ex)){
                     if(stop.IsCancellationRequested)return;
                     // A device change can surface as a driver error before the next poll.
@@ -41,11 +48,19 @@ static class Audio {
                     speech=changed&&(preset?.Speech??baseline.SpeechCapture);s.changingMic=true;s.reopens++;
                     if(!changed)attempt--; // Driver compatibility is independent of device retries.
                 }
+                catch(Exception e)when((e is MissingMicrophone||baseline.CaptureId.Length>0&&SpeechCapture.CanFallBack(e))&&
+                    CanReopen(baseline,attempt,stop)){
+                    // A pinned USB/Bluetooth device may temporarily disappear. Retry
+                    // that exact ID only. Never switch to the default microphone.
+                    s.changingMic=true;s.reopens++;
+                    if(stop.WaitHandle.WaitOne(350+attempt*350))return;
+                    speech=preset?.Speech??baseline.SpeechCapture;
+                }
                 catch(MissingMicrophone e){throw new MicFailure(e.Message,false);}
                 catch(Exception ex)when(s.cfg.CaptureId.Length>0&&SpeechCapture.CanFallBack(ex)){
                     throw new MicFailure("所选麦克风不可用。请重新连接，或在设备与用量中更换麦克风。",false);
                 }
-                catch(MicFailure e)when(e.Retry&&s.cfg.RetryMic&&attempt<3&&!stop.IsCancellationRequested){
+                catch(MicFailure e)when(e.Retry&&CanReopen(baseline,attempt,stop)){
                     s.changingMic=true;s.reopens++;
                     if(stop.WaitHandle.WaitOne(140+attempt*200))return;
                     selected=Device();preset=MicPreset.Find(baseline,selected);speech=preset?.Speech??baseline.SpeechCapture;
@@ -54,8 +69,8 @@ static class Audio {
         }catch(Exception ex){if(!stop.IsCancellationRequested){failure=ex;s.FailMic(ex);}}
         finally{s.changingMic=false;output.TryComplete(failure);}
     }
-    static void CaptureDefault(ChannelWriter<byte[]> output,Session s,bool speech,MicPreset preset,string selected) {
-        var stop=s.mic.Token;
+    internal static bool CanReopen(Options o,int attempt,CancellationToken stop)=>o.RetryMic&&attempt<3&&!stop.IsCancellationRequested;
+    static void CaptureDefault(ChannelWriter<byte[]> output,Session s,bool speech,MicPreset preset,string selected,CancellationToken stop) {
         var noise=new FrameFilter(s.routing.Denoise,preset);
         Task<CaptureDevice> probe=null;
         string deviceId=null;
@@ -87,8 +102,8 @@ static class Audio {
                 if(completed.IsCompletedSuccessfully){
                     var info=completed.Result;
                     if(s.cfg.CaptureId.Length>0&&info.Id==null)throw new MissingMicrophone();
-                    if(s.cfg.RetryMic&&deviceId!=null&&info.Id!=null&&deviceId!=info.Id)
-                        throw new MicFailure("默认录音设备改变，正在重新连接。");
+                    if(deviceId!=null&&deviceId!=info.Id)
+                        throw new MicFailure(s.routing.RetryMic?"默认录音设备改变，正在重新连接。":"默认录音设备改变，请重新开始听写。");
                     deviceId??=info.Id;
                     s.muted=info.Muted;
                 }

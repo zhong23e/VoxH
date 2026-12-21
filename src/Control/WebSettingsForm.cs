@@ -346,7 +346,7 @@ sealed partial class WebSettingsForm : Form {
     void SendInitialState() {
         string version = Assembly.GetExecutingAssembly().GetName().Version is { } v
             ? $"{v.Major}.{v.Minor}.{v.Build}"
-            : "5.0.0";
+            : "5.0.1";
         int initialTab = !Local.Configured && !renderMode && initial.Mode == RecognitionMode.Cloud ? 1 : 0;
         Post(new {
             type = "init",
@@ -372,6 +372,7 @@ sealed partial class WebSettingsForm : Form {
 
     static object ToOptionsDto(Options o) => new {
         devices=o.Devices??[],previewUpdates=o.PreviewUpdates,gitHubUpdates=o.GitHubUpdates,correctionKey=o.CorrectionKey,
+        shortcut=o.Shortcut,finishKey=o.FinishKey,keepHistory=o.KeepHistory,
         accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
         appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
         speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,
@@ -435,6 +436,7 @@ sealed partial class WebSettingsForm : Form {
             ServerUrl:S("serverUrl",o.ServerUrl),ServerModel:S("serverModel",o.ServerModel),
             Devices:node?["devices"]?.Deserialize<MicPreset[]>(JsonOpts)??o.Devices,
             PreviewUpdates:B("previewUpdates",o.PreviewUpdates),GitHubUpdates:B("gitHubUpdates",o.GitHubUpdates),CorrectionKey:B("correctionKey",o.CorrectionKey),
+            Shortcut:S("shortcut",o.Shortcut),FinishKey:B("finishKey",o.FinishKey),KeepHistory:B("keepHistory",o.KeepHistory),
             Accounts:node?["accounts"]?.Deserialize<VoiceAccount[]>(JsonOpts)??o.Accounts,AccountId:S("accountId",o.AccountId),
             CloudFallback:B("cloudFallback",o.CloudFallback),Backups:node?["backups"]?.Deserialize<string[]>(JsonOpts)??o.Backups,
             AppRules:node?["appRules"]?.Deserialize<AppRule[]>(JsonOpts)??o.AppRules,
@@ -574,16 +576,19 @@ sealed partial class WebSettingsForm : Form {
 
     void HandleTryRule(JsonNode root) {
         try {
-            var cfg = Profiles.Primary(ParseOptions(root["options"], false));
+            var raw = ParseOptions(root["options"], false);
             string app = (string)root["trialApp"] ?? "";
             bool search = app == "msedge:search";
             if(search)app="msedge";
+            var cfg=Profiles.Primary(Profiles.RouteFor(raw,app));
             if(app.Length>0)cfg=Lexicon.ForApp(cfg,app,search);
             var lex = new Lexicon(cfg);
             string trial = (string)root["trialText"] ?? "";
             string summary = $"自定义 {lex.PersonalCount} 条" + (cfg.SendWords && cfg.Provider == CloudVendor.Qwen && cfg.Mode != RecognitionMode.Offline ? $" · 云端热词 {lex.Vocabulary.Count} 条" : " · 仅本机处理");
             string text = Profiles.Blocked(cfg,app) ? Language.T("此应用已禁止听写") : trial.Length == 0 ? Language.T(summary) : new StreamText(cfg, lex).Format(trial, true);
             Post(new { type = "tryRuleResult", text, summary, isError = false });
+        } catch (InvalidDataException) {
+            Post(new { type = "tryRuleResult", text = Language.English?"Check the account in app rules.":"请检查应用规则中的账号。", isError = true });
         } catch (FormatException ex) {
             Post(new { type = "tryRuleResult", text = ex.Message, isError = true });
         }
@@ -679,7 +684,9 @@ sealed partial class WebSettingsForm : Form {
             try{Profiles.CheckRules(next);}
             catch(FormatException ex){Post(new{type="saveError",tab=4,message=ex.Message});return;}
             try{
-                foreach(var route in Profiles.Chain(next)){
+                var customRoutes=(next.AppRules??[]).Where(r=>r.Enabled&&r.Route!=""&&r.Mode!="block")
+                    .Select(r=>Profiles.Primary(Profiles.RouteFor(next,r.Process)));
+                foreach(var route in Profiles.Chain(next).Concat(customRoutes)){
                     if(route.VoiceCommands)_=new VoiceActions(route.CommandMap,route.English());
                     if(route.QuickPhrases)_=new PhraseBook(route);
                 }
@@ -717,6 +724,14 @@ sealed partial class WebSettingsForm : Form {
             }
             bool Available(Options o)=>!string.IsNullOrEmpty(o.AccountId)||(edits.TryGetValue(o.Provider,out var draft)?draft!=null:Local.HasKey(o.Provider));
             bool enabled=Available(Profiles.Primary(next));
+            foreach(var rule in next.AppRules??[]){
+                if(!rule.Enabled||rule.Mode=="block"||rule.Route=="")continue;
+                var preferred=Profiles.Primary(Profiles.RouteFor(next with{Mode=RecognitionMode.Auto},rule.Process));
+                if(preferred.Mode==RecognitionMode.Offline?(!preferred.UseServer()&&!Local.Available()):
+                   !Available(preferred)||preferred.Provider==custom&&!preferred.ValidEndpoint()){
+                    Post(new{type="saveError",tab=4,message=Language.English?"Check the model or account selected in App rules.":"请检查应用规则中指定的模型或账号是否可用。"});return;
+                }
+            }
             if(next.CloudFallback&&next.Mode==RecognitionMode.Auto){
                 var order=Profiles.Chain(next).ToArray();
                 if(order.Length<2||order.Any(x=>!Available(x)))throw new ArgumentException("请为主账号和至少一个不同的备用账号配置密钥，或关闭备用云端。");
@@ -796,14 +811,14 @@ sealed partial class WebSettingsForm : Form {
             """)!="true")throw new InvalidDataException("Comparison guard");
         Post(new{type="modelResults",results=Array.Empty<object>(),cancelled=true});
         Post(new{type="availableVersions",error=true});
-        Post(new{type="report",data=new{VoxH="5.0.0"}});
+        Post(new{type="report",data=new{VoxH="5.0.1"}});
         await Task.Delay(140);
         if(await Frame("""
             (()=>{
               const el=id=>document.getElementById(id);
               return el("stop-compare").hidden&&!el("compare").disabled&&el("compare-results").textContent.length>0&&
                 !el("check-gh").disabled&&!el("release-channel").disabled&&el("release-hint").textContent.length>0&&
-                !el("report-copy").disabled&&el("diag-results").textContent.includes("5.0.0");
+                !el("report-copy").disabled&&el("diag-results").textContent.includes("5.0.1");
             })()
             """)!="true")throw new InvalidDataException("Cancel or retry state");
         await Frame("['release-hint','compare-results','diag-results'].forEach(id=>document.getElementById(id).replaceChildren());document.getElementById('report-copy').disabled=true;true");
@@ -854,7 +869,16 @@ sealed partial class WebSettingsForm : Form {
             const list=el("device-id"),retry=document.querySelector('[data-toggle-row="retryMic"]');
             if(list.options.length!==3)return false;
             list.value="fixture-2";list.dispatchEvent(new Event("change"));
-            if(!retry.hidden||list.value!=="fixture-2")return false;
+            if(retry.hidden||list.value!=="fixture-2")return false;
+            const extra=el("dictation-key");
+            if(!extra||extra.value||[...extra.options].some(o=>["Ctrl+Alt+F8","Ctrl+Alt+F9"].includes(o.value)))return false;
+            extra.value="Ctrl+Shift+J";extra.dispatchEvent(new Event("change"));
+            for(const id of ["finish-key","keep-history"]){
+              if(el(id).getAttribute("aria-checked")!=="false")return false;
+              el(id).click();if(el(id).getAttribute("aria-checked")!=="true")return false;el(id).click();
+            }
+            if(extra.value!=="Ctrl+Shift+J")return false;
+            extra.value="";extra.dispatchEvent(new Event("change"));
             el("preset").click();el("mic-gain").value="150";el("mic-filter").value="1";
             document.querySelector('#modal-foot .btn-primary').click();
             if(!el("profile-note").textContent.includes("150%"))return false;
@@ -876,6 +900,7 @@ sealed partial class WebSettingsForm : Form {
         await Frame("document.querySelector('.keys').click();true");
         await Capture("Shortcut-help.png","light",0);
         await Frame("document.querySelector('.keys').click();true");
+        await Capture("More-keys.png","light",0,"moreKeys");
         var normalSize=ClientSize;
         var factor=DeviceDpi/96f;
         ClientSize=new Size((int)Math.Round(780*factor),(int)Math.Round(540*factor));
@@ -964,13 +989,14 @@ sealed partial class WebSettingsForm : Form {
           backup.value="0";backup.dispatchEvent(new Event("change"));
           if(!el("del0"))return "backup selection";
           el("new-scope").click();el("scope-name").value="Demo.exe";el("scope-mode").value="strict";
-          el("scope-style").value="code";el("scope-words").value="example=Example";accept();
-          el("scopeEdit0").click();if(el("scope-style").value!=="code")return "scope style";accept();
+          el("scope-style").value="code";el("scope-route").value="stream";el("scope-words").value="example=Example";accept();
+          el("scopeEdit0").click();if(el("scope-style").value!=="code"||el("scope-route").value!=="stream")return "scope style or route";accept();
           if(!el("scope-list").textContent.includes("Demo"))return "scope";
           el("commands-enable").click(); return !el("commands-body").hidden;
         })()
         """);
         if(extras!="true")throw new InvalidDataException("Profile form: "+extras);
+        await Capture("App-route.png","light",4,"appRoute");
         await Capture("Settings-Trial.png","dark",4,"trial");
         if(await Frame(Language.T("document.getElementById('trial-output').textContent==='TypeScript 和 WebSocket'"))!="true")
             throw new InvalidDataException("Development dictionary preview");
@@ -1040,6 +1066,9 @@ sealed partial class WebSettingsForm : Form {
               speech.click();
               if(speech.getAttribute("aria-checked")!==before)return false;
               pick("speechLanguage",1);pick("localServer",1);
+              pick("mode",0);
+              if(!document.querySelector('[data-seg="localServer"] [data-val="1"]').classList.contains("active"))return false;
+              pick("mode",1);
               return document.getElementById("commands-map").value.includes("new line=line") &&
                   !document.getElementById("server-fields").hidden &&
                   document.querySelector('[data-seg="mode"] [data-val="1"]').classList.contains("active");

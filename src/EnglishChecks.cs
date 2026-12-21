@@ -34,7 +34,8 @@ static class EnglishChecks {
             catch(ArgumentException){check("guard local URL",true);}
         }
         check("localhost pinned",LocalEndpoint.Validate(server with{ServerUrl="http://localhost:5000/inference"}).Host=="127.0.0.1");
-        check("leave local server unambiguously",!(server with{Mode=RecognitionMode.Auto}).Normalize().LocalServer);
+        var auto=(server with{Mode=RecognitionMode.Auto}).Normalize();
+        check("retain local preference without contacting server in Auto",auto.LocalServer&&!auto.UseServer()&&(auto with{Mode=RecognitionMode.Offline}).Normalize().UseServer());
         check("model not found message",LocalEndpoint.Failure(new HttpRequestException(null,null,System.Net.HttpStatusCode.NotFound)).Contains("模型"));
         using(var fail=new Session(server with{ServerUrl="https://example.org/remote"})){
             try{await fail.Dictate(Channel.CreateUnbounded<byte[]>().Reader,_=>{},_=>throw new Exception("cloud called"),true,false);

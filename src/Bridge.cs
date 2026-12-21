@@ -11,7 +11,36 @@ sealed class Bridge:IDisposable {
     const int IssueOffset=49+7*5,HealthOffset=IssueOffset+4,CaptureOffset=HealthOffset+7*2,Count=CaptureOffset+3;
     const int MapBytes=65536,MaxRows=(MapBytes/8-Count-2)/3;
     public static int Issue;
-    public static string LastIssue=>Issue switch{1=>"E01 · 应用禁止听写",2=>"E02 · 未确认可编辑焦点",3=>"E03 · 目标未接受写入",4=>"E04 · 麦克风",5=>"E05 · 服务或网络",6=>"E06 · 已切换备用服务",7=>"E07 · 云端故障，切换本地",_=>"本次运行未记录异常"};
+    internal static (string title,string advice) Diagnosis(int code,bool en)=>(code,en) switch{
+        (1,true)=>("E01 · App blocked","Review app rules and inherited restrictions."),
+        (1,false)=>("E01 · 应用禁止听写","查看应用规则及继承的输入权限。"),
+        (2,true)=>("E02 · Focus unconfirmed","Run the input field check. Keep the caret in an editable field."),
+        (2,false)=>("E02 · 未确认可编辑焦点","点击检测输入框，在目标输入框内停留，确认光标可见。"),
+        (3,true)=>("E03 · Write rejected","Check that both apps run with matching privileges."),
+        (3,false)=>("E03 · 目标未接受写入","检查目标应用与 VoxH 的权限级别是否一致。"),
+        (4,true)=>("E04 · Microphone","Check input permissions, selected device and mute state."),
+        (4,false)=>("E04 · 麦克风","检查录音权限、当前设备和静音状态，然后测试收音。"),
+        (5,true)=>("E05 · Connection lost","Check network and test the selected account connection."),
+        (5,false)=>("E05 · 网络连接中断","确认网络可用，再测试当前账号的连接。"),
+        (6,true)=>("E06 · Backup account used","Test the primary account and check its timeout."),
+        (6,false)=>("E06 · 已切换备用服务","检查主账号的连接和等待时间。"),
+        (7,true)=>("E07 · Switched to offline","Check cloud connectivity."),
+        (7,false)=>("E07 · 云端故障，切换本地","检查云端连接。"),
+        (8,true)=>("E08 · Account or service","Check the selected model, key, quota and service permissions."),
+        (8,false)=>("E08 · 账号或服务商","检查所选模型、密钥、额度和服务权限。"),
+        (9,true)=>("E09 · Invalid response","Check the provider protocol and model."),
+        (9,false)=>("E09 · 服务响应异常","检查服务商协议和模型是否匹配。"),
+        (10,true)=>("E10 · Audio send stalled","Check network upload and proxy stability."),
+        (10,false)=>("E10 · 音频发送停滞","检查网络上传和代理连接是否稳定。"),
+        (11,true)=>("E11 · Transcript timeout","Check speech language and first-result timeout."),
+        (11,false)=>("E11 · 等待识别结果超时","核对听写语言及账号的等待时间。"),
+        (12,true)=>("E12 · Local recognition","Check local model files or the loopback service."),
+        (12,false)=>("E12 · 本地识别异常","检查离线模型文件或本机服务是否已启动。"),
+        (13,true)=>("E13 · Protected input","Use an enabled, writable, non-password field."),
+        (13,false)=>("E13 · 输入受保护","请选择已启用、可编辑的非密码输入框。"),
+        _=>(en?"No issue this run":"本次运行未记录异常","")
+    };
+    public static string LastIssue=>Diagnosis(Issue,Language.English).title;
     readonly List<EventWaitHandle> events=new();
     readonly List<RegisteredWaitHandle> listeners=new();
     MemoryMappedFile map;

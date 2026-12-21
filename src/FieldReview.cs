@@ -44,9 +44,13 @@ partial class Live {
      // A newly activated Chromium window can still report the old document
      // or a toolbar button. Retry without starting capture on that element.
      if(codex)return n>=3&&timer.ElapsedMilliseconds>=320?ComposerField(window,h):null;
-     if(EditorTarget.IsHardBlocked(window,h)){denied();return null;}
-     if(EditorTarget.IsFastFallback(window,h)||n>=(previousCompat?2:3)&&timer.ElapsedMilliseconds>=(previousCompat?12:60)&&(compat||KnownEditor(app)))
-      return EditorTarget.TryFallback(window,h);
+     if(compat||KnownEditor(app)||EditorTarget.IsFastFallback(window,h)){
+      if(n>=(previousCompat?2:3)&&timer.ElapsedMilliseconds>=(previousCompat?12:60)){
+       var target=EditorTarget.TryFallback(window,h);
+       if(target==null&&n>=5&&EditorTarget.IsHardBlocked(window,h))denied();
+       return target;
+      }
+     }
      return null;
     },token,FieldBudget(app));
  }
@@ -56,6 +60,7 @@ partial class Live {
   nint window=GetForegroundWindow();
   if(window==0||OwnPanel(window))return "请重试，点击检测后切换到其他应用的输入框。";
   string app=AppName(window);
+  if(app.Length==0)return Language.English?"Cannot verify the app.":"无法确认目标应用，请检查权限。";
   if(Profiles.Blocked(Local.Current,app))return app+" · 应用规则已禁用听写";
   bool blocked=false;
   bool Valid()=>!blocked&&GetForegroundWindow()==window;

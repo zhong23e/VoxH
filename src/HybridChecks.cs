@@ -51,7 +51,7 @@ static class HybridChecks {
     q.meter.LastVoice=7000;
     if(q.IsQuiet(21000))return 107;
    }
-   foreach(string scenario in new[]{"cloud","private","phrase","noKey","lost","denied","doubaoDenied","deepgramDenied","customDenied","dropped","stalled","silentCloud","abort","duringLoad","quietStop"}){
+   foreach(string scenario in new[]{"cloud","private","phrase","noKey","lost","denied","doubaoDenied","deepgramDenied","customDenied","dropped","stalled","silentCloud","invalidJson","stuckSend","abort","duringLoad","quietStop"}){
     bool offline=scenario is "private" or "phrase";
     var vendor=scenario switch{"doubaoDenied"=>CloudVendor.Doubao,"deepgramDenied"=>CloudVendor.Deepgram,"customDenied"=>CloudVendor.Custom,_=>CloudVendor.Qwen};
     var cfg=new Options(Provider:vendor,Fast:false,Mode:offline?RecognitionMode.Offline:RecognitionMode.Auto,FailoverMs:1600);
@@ -70,6 +70,8 @@ static class HybridChecks {
      if(vendor!=CloudVendor.Qwen)throw new ProviderFailure("simulated service denial");
      if(scenario=="silentCloud")await Task.Delay(450,token);
      if(scenario=="stalled")await Task.Delay(Timeout.Infinite,token);
+     if(scenario=="invalidJson")return new BrokenResponse("{");
+     if(scenario=="stuckSend")return new StuckAudio();
      return ws;
     }
     var ch=Channel.CreateUnbounded<byte[]>();
@@ -97,7 +99,9 @@ static class HybridChecks {
     log.Add(new{scenario,handoff=session.handoff.ToString(),calls,first,updates,session.localReady,session.workerId,gone,correct,releaseMs=stop?released:-1,session.cloudMs});
     if(scenario=="silentCloud"&&(session.handoff!=Handoff.NoResult||session.switchedAt<4300||session.switchedAt>6500))return 119;
     if(offline||direct||scenario=="noKey"){if(calls!=0)return 108;}
-    else if(calls!=1)return 109;
+    else if(calls!=(scenario=="invalidJson"?2:1))return 109;
+    if(scenario=="invalidJson"&&session.cloudIssue!=9)return 120;
+    if(scenario=="stuckSend"&&(session.cloudIssue!=10||session.switchedAt>5000||session.switchedAt<1550))return 121;
     if(scenario=="cloud"){
       if(session.workerId!=0||last!="测试一下"||session.usage==null)return 110;
       continue;

@@ -92,6 +92,7 @@ sealed partial class WebSettingsForm {
         var o=Local.Current;
         bool engine=Bridge.Check(Bridge.Ready);
         bool linked=engine&&Bridge.Fetch();
+        var diagnosis=Bridge.Diagnosis(linked?Bridge.Issue:0,Language.English);
         var data=new Dictionary<string,string>{
             ["VoxH"]=typeof(WebSettingsForm).Assembly.GetName().Version.ToString(3),
             ["Windows"]=Environment.OSVersion.Version.ToString(),
@@ -111,8 +112,9 @@ sealed partial class WebSettingsForm {
             ["识别分段"]=(Metrics.Last?.Parts??0).ToString(),
             ["最近连接"]=Sample.Ms(Metrics.Last?.Connected??0),
             ["写入检查"]=Bridge.Check(Bridge.Active)?"听写中":"在试写窗口验证",
-            ["最近异常"]=Bridge.LastIssue
+            ["最近异常"]=linked?diagnosis.title:"未连接"
         };
+        if(diagnosis.advice.Length>0)data[Language.English?"Suggested fix":"异常处理建议"]=diagnosis.advice;
         if(Language.English)data=data.ToDictionary(p=>Language.T(p.Key),p=>Language.T(p.Value));
         if(save){
             using var dialog=new SaveFileDialog{Filter="JSON|*.json",FileName="VoxH-diagnostics.json",RestoreDirectory=true};

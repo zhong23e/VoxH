@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+## 5.0.1
+
+- 应用词典损坏时保留有效限制，重复规则优先采用更严格的权限。自绘输入框在写入前重新验证。Recover app permissions independently of vocabulary and recheck custom controls before writing.
+- 识别 Codex 桌面应用身份，补充编程术语，修复跨段空格、设备重连与本机服务偏好。Recognize the packaged Codex app and restore spacing, device profiles and local server preferences.
+- 处理异常响应与发送停滞，自动模式可通过完整版本地模型接续。完善短句结束帧和异常诊断。Recover from malformed responses and stalled uploads, flush final frames and explain failures in diagnostics.
+- 可选额外听写快捷键、单次收尾、内存历史和按应用选择模型。Optional extra shortcut, explicit finish, in-memory history and per-app models.
+
 ## 5.0.0
 
 - 连续听写按停顿分段，保留已写入内容。按近期识别耗时调整自动模式的首字等待。Long sessions rotate cloud tasks. Automatic mode adapts its first-result timeout to recent latency.

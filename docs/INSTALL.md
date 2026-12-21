@@ -16,17 +16,17 @@ All three builds target Windows x64. Portable builds still save settings in your
 ## 首次试写 · First dictation
 
 - 完整版选本地听写即可免密钥使用。Lite 需要云端服务或自建本机服务，可从引导页打开完整版下载页。引导最后一步可选择登录后静默启动。
-- **设备与用量** 中选择跟随系统或指定一支麦克风。点击 **测试麦克风** 可试用尚未保存的选择，声音只在本机检测，可随时停止。更换耳机后点击 **刷新设备**。指定设备断开时听写停止，重新连接或更换设备后再按 Win + H。
+- **设备与用量** 中选择跟随系统或指定一支麦克风。点击 **测试麦克风** 可试用尚未保存的选择，声音只在本机检测，可随时停止。打开重连后，指定设备短暂断开会在原设备上重试三次。超时后重新连接或更换设备，再按 Win + H。跟随默认设备时会重新加载相应增益、降噪和静音时限，云端拾音距离在下一段生效。
 - **输入与标点** 新增「仅句中逗号」。逗号在后文出现后写入，其他常见自动标点会被过滤。手动更改标点开关会退出这个预设。自动标点依赖识别结果，搜索框可能使用更精简的规则。
 
 The full edition works offline without a key. Lite requires a cloud service or a local server. Its setup guide links to the full edition. Choose whether to run at sign-in on the last step.
 
-- In **Devices & usage**, use the system default or pin a microphone. Test a selection before saving. The local level test can be stopped at any time. Refresh after connecting a headset. If the pinned device disconnects, reconnect it or choose another device before resuming dictation.
+- In **Devices & usage**, follow the default or pin a microphone. With reconnect enabled a pinned device gets three retries on that same device. Default changes reload capture settings. Cloud distance settings take effect on the next segment.
 - In **Text & punctuation**, choose Inner commas to hold a comma until more words arrive and filter other common automatic marks. Changing a punctuation switch leaves this preset. Results depend on the recognizer and search fields may apply stricter rules.
 
 ## 5.0 本机试用 · Local trial
 
-5.0.0 试用包未签名。公开之前请使用同一批本地文件，检查清单与程序来源。完整便携版示例在存放 ZIP、清单和脚本的文件夹运行，目标目录需为新目录。
+5.0.1 试用包未签名。公开之前请使用同一批本地文件，检查清单与程序来源。完整便携版示例在存放 ZIP、清单和脚本的文件夹运行，目标目录需为新目录。
 
 Until publication, use the unsigned local package with its matching manifest. From the folder containing the helper, ZIP and checksums, extract to a new destination.
 
@@ -66,7 +66,7 @@ Run one command from a trusted project checkout. The script uses the release tag
 For manual verification, compare all 64 hex digits against the exact filename in the release manifest. A checksum from the same source checks integrity, not publisher identity.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-5.0.0-win-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\VoxH-5.0.1-win-x64.zip
 ```
 
 ## 首次试用 · First run

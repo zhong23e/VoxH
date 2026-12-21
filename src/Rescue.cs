@@ -40,7 +40,7 @@ partial class Live {
             window==GetForegroundWindow()&&Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null;
         if(!Here())return;
         string app=AppName(window);
-        if(Profiles.Blocked(Local.Current,app))return;
+        if(app.Length==0||Profiles.Blocked(Local.Current,app))return;
         nint hwnd=TargetFocus();
         if(hwnd==0)return;
         EditorTarget ProbeDest(int step)=>EditorTarget.Read(false,hwnd,step);

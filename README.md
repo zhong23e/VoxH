@@ -18,30 +18,30 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 
 ## 快速开始
 
-> **5.0.0 本机试用版，未签名。** 发布前请使用随附的本地包和校验清单，或从这份源码构建。下列 5.0 下载链接和在线安装命令在对应版本公开后才可用。
+> **5.0.1 本机试用版，未签名。** 发布前请使用随附的本地包和校验清单，或从这份源码构建。下列 5.0 下载链接和在线安装命令在对应版本公开后才可用。
 
-1. **[下载 Windows x64 安装程序](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-Setup.exe)**，安装后打开 VoxH。想免安装就选 [完整便携版](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-win-x64.zip)，解压全部文件后打开根目录的 `VoxH.exe`。
+1. **[下载 Windows x64 安装程序](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Setup.exe)**，安装后打开 VoxH。想免安装就选 [完整便携版](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-win-x64.zip)，解压全部文件后打开根目录的 `VoxH.exe`。
 2. 首次使用选 **本地听写**，无需账号。也可以选 [云端听写](docs/PROVIDERS.md)，填写自己的 API Key。云端服务可能计费。
 3. 打开记事本，点击正文，按一次 <kbd>Win</kbd> + <kbd>H</kbd>，说“今天下午三点开会”。看到最后一个字后再按一次结束。
 
 引导中可指定麦克风并在本机试音。以后在 **设备与用量** 中更换设备，在 **输入与标点** 中选择日常聊天、仅句中逗号、正式写作或精简标点。听写没有出字时，点 **运行诊断** 查看建议。
 
-使用云端或自建本机服务可选 [Lite 压缩包](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-Lite-win-x64.zip)。便携版需要 [.NET 8 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/8.0) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。退出托盘引擎即可恢复系统听写。
+使用云端或自建本机服务可选 [Lite 压缩包](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Lite-win-x64.zip)。便携版需要 [.NET 8 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/8.0) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。退出托盘引擎即可恢复系统听写。
 
-[从源码构建](docs/BUILD.md)。[校验值](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-SHA256SUMS.txt)
+[从源码构建](docs/BUILD.md)。[校验值](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-SHA256SUMS.txt)
 
 ### 复制给 Agent 安装
 
 ```text
-请在这台 Windows x64 电脑安装 VoxH v5.0.0 完整便携版。只使用 https://github.com/zhong23e/VoxH 的 v5.0.0 Release。
+请在这台 Windows x64 电脑安装 VoxH v5.0.1 完整便携版。只使用 https://github.com/zhong23e/VoxH 的 v5.0.1 Release。
 先检查已有安装和正在运行的 VoxH，不覆盖、不强退。
-下载 VoxH-5.0.0-win-x64.zip 和 VoxH-5.0.0-SHA256SUMS.txt，精确核对文件名和 SHA-256。
+下载 VoxH-5.0.1-win-x64.zip 和 VoxH-5.0.1-SHA256SUMS.txt，精确核对文件名和 SHA-256。
 若未发布、缺文件或校验失败就停止并说明。检查 .NET 8 Desktop x64 和 WebView2。
 把完整压缩包解压到新的用户目录，创建不重名的桌面快捷方式指向根目录 VoxH.exe，然后启动一次，确认后台引擎就绪并告诉我安装路径。
 不要提权、关闭安全保护、启用自启动、访问密钥或启动麦克风。
 ```
 
-[下载安装助手](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/Install-VoxH.ps1) 后，在脚本所在目录用 PowerShell 执行下面的命令。使用源码副本时先进入 `tools` 目录。[查看脚本](tools/Install-VoxH.ps1) · [其他安装方式](docs/INSTALL.md)
+[下载安装助手](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/Install-VoxH.ps1) 后，在脚本所在目录用 PowerShell 执行下面的命令。使用源码副本时先进入 `tools` 目录。[查看脚本](tools/Install-VoxH.ps1) · [其他安装方式](docs/INSTALL.md)
 
 ```powershell
 .\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
@@ -65,6 +65,10 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Backspace</kbd> | 在可验证原文时撤销最近一段听写。 |
 
 ## 5.0 试用重点
+
+- **听写与快捷键 → 更多听写选项**　Win + H 始终可用。可另选 Ctrl + Shift 或 Ctrl + Alt 配合字母或 F1 至 F11。Ctrl + Alt + F8 和 F9 保留。开启「单次自然收尾」后，按 **Ctrl + Alt + F9** 停止收音，最多等 3 秒。Esc、切换窗口或继续打字会中止收尾。
+- **最近听写**　默认关闭。开启后在托盘查看或清空最近 10 条识别文本，每条最多保留末尾 4096 个字符。仅放在内存中，锁屏、休眠、关闭选项或退出即清空。跳过已识别的搜索框、兼容输入和敏感窗口。
+- **应用规则**　可指定本地模型、千问消息或流式模式、其他服务或命名账号。全局仅本地优先，指定云端账号时不切换到其他云端。Codex 桌面版填 `Codex`。为保护旧配置，`ChatGPT` 的禁止和严格权限仍约束 Codex，词典、风格和模型分别设置。
 
 - **长段听写**　不再到 5 分钟就停止录音。云端优先在停顿处换段，连续说话到上限时可能截断一个词。等最后几个字出现再停。
 - **个人词典**　先关闭设置，选中错词按 **Ctrl + Alt + F8**，填入正确写法。确认后下次生效，原文保留。快捷键冲突时可在设置关闭「选词纠错」。

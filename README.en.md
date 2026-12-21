@@ -18,24 +18,24 @@
 
 ## Quick start
 
-> **5.0.0 is an unsigned trial build.** Until publication, use the supplied local packages and checksums or build this source snapshot. The 5.0 links and online install commands below require a public release.
+> **5.0.1 is an unsigned trial build.** Until publication, use the supplied local packages and checksums or build this source snapshot. The 5.0 links and online install commands below require a public release.
 
-1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
+1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
 2. Choose **On device** to start without an account, or [configure a cloud provider](docs/PROVIDERS.md) with your own API key. Provider charges may apply. Select **English** on the welcome screen or the first Settings page.
 3. Click inside Notepad, press <kbd>Win</kbd> + <kbd>H</kbd> once and say “Meet me at three.” Wait for the last word to appear, then press the shortcut again.
 
 Choose a microphone and test it locally during setup. Change it later under **Devices & usage**. Choose Chat, Inner commas, Writing or Minimal in **Text & punctuation**. If no text appears, run diagnostics for a suggested fix.
 
-Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
+Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
 
-[Build from source](docs/BUILD.md) · [Checksums](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/VoxH-5.0.0-SHA256SUMS.txt)
+[Build from source](docs/BUILD.md) · [Checksums](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-SHA256SUMS.txt)
 
 ### Install with a coding agent
 
 ```text
-Install VoxH v5.0.0 full portable on Windows x64. Use only the v5.0.0 release at https://github.com/zhong23e/VoxH.
+Install VoxH v5.0.1 full portable on Windows x64. Use only the v5.0.1 release at https://github.com/zhong23e/VoxH.
 Check existing installations and running instances. Never overwrite or force quit.
-Download VoxH-5.0.0-win-x64.zip and VoxH-5.0.0-SHA256SUMS.txt.
+Download VoxH-5.0.1-win-x64.zip and VoxH-5.0.1-SHA256SUMS.txt.
 Match the exact filename and verify SHA-256. Stop and explain if unpublished, missing or invalid.
 Check .NET 8 Desktop x64 and WebView2.
 Extract the entire ZIP to a new user folder, create a non-conflicting desktop shortcut to the top-level VoxH.exe,
@@ -43,7 +43,7 @@ launch it once, verify engine readiness and report the path.
 Do not elevate, weaken security, enable startup, access keys or start recording.
 ```
 
-[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v5.0.0/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
+[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
 
 ```powershell
 .\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
@@ -67,6 +67,10 @@ Say “Open”, type the app name and a comma, then say “try voice typing”. 
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Backspace</kbd> | Undo the last voice segment when ownership can be verified. |
 
 ## Try 5.0
+
+- **More dictation options** keeps Win + H active. Add Ctrl + Shift or Ctrl + Alt with a letter or F1 through F11. Ctrl + Alt + F8 and F9 are reserved. Enable **Finish the last phrase**, then press **Ctrl + Alt + F9** to stop capture and wait up to three seconds. Press Esc, type or switch windows to cancel.
+- **Recent dictations** is off by default. The tray can show the last ten transcripts, up to 4096 characters each. They stay in memory until lock, sleep, disable or exit. Recognized search fields, compatibility targets and sensitive hosts are excluded.
+- **App rules** can choose a local engine, Qwen model, service or named account. Global offline mode takes precedence. Explicit cloud routes skip cloud backups. Use `Codex` for the packaged desktop app. Existing ChatGPT blocks and strict permissions also protect Codex. Vocabulary, styles and models stay separate.
 
 - **Long sessions** continue beyond five minutes. Cloud tasks rotate at pauses when possible. A forced boundary can split a word. Wait until the last words appear before stopping.
 - **Teach a word** by closing Settings, selecting a mistake and pressing **Ctrl + Alt + F8**. Confirm a new spelling for future sessions. The current document stays intact. Disable the shortcut if it conflicts with another app.

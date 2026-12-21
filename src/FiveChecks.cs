@@ -155,6 +155,7 @@ static class FiveChecks {
    var test=await ModelTrial.Run(raw,ct=>Task.FromResult<WebSocket>(trial),CancellationToken.None,false);
    Check(test.ms>0&&test.text=="测试一下"&&trial.Received.Count==87360&&trial.Starts==1,"trial uses exactly one synthetic sample");
    await BoundaryChecks(route,Check);
+   await Update501Checks.Run(Check);
    await UpdateChecks(Check);
    Connection.Invalidate();Check(Connection.FirstBudget(route)==4000,"reset latency on network change");
    return 0;
