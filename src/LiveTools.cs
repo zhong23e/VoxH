@@ -3,13 +3,17 @@ partial class Live {
  void OpenPractice(){
   if(exiting||session!=null)return;
   if(practice!=null&&!practice.IsDisposed){practice.Activate();return;}
-  var form=practice=new Form{Text=Language.T("VoxH   /   试写"),StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(590,310),
+  var form=practice=new Form{Text=Language.English?"VoxH   /   Dictation pad":"VoxH   /   听写草稿",StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(590,350),
     BackColor=Color.FromArgb(248,247,243),Font=new Font("Microsoft YaHei UI",10),Padding=new Padding(30),MinimizeBox=false,MaximizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog};
   var box=new TextBox{Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,Font=new Font("Microsoft YaHei UI",14),BorderStyle=BorderStyle.FixedSingle};
   form.Controls.Add(box);
   form.Controls.Add(new Label{Text=Language.T("按 Win + H，说一句话，再按一次结束。"),Dock=DockStyle.Top,Height=56,Font=new Font("Microsoft YaHei UI",14)});
-  form.Controls.Add(new Label{Text=Language.T("可以穿插手打。关闭后清空，云端模式按所选服务正常计费。"),Dock=DockStyle.Bottom,TextAlign=ContentAlignment.BottomLeft,Height=44});
+  form.Controls.Add(new Label{Text=Language.English?
+    "Ctrl+A then Ctrl+C copies the draft. Use Ctrl+Alt+Shift+V to recover pending text within 60 seconds. Closing clears this pad. Cloud fees may apply.":
+    "按 Ctrl+A 全选，再按 Ctrl+C 复制。若有未写入文字，60 秒内按 Ctrl+Alt+Shift+V 恢复。关闭后清空，云端模式按所选服务计费。",
+    Dock=DockStyle.Bottom,TextAlign=ContentAlignment.MiddleLeft,Height=86});
   form.FormClosing+=(_,_)=>{if(session?.window==form.Handle)Cancel();box.Clear();};
+  form.FormClosed+=(_,_)=>{if(ReferenceEquals(practice,form))practice=null;};
   form.Shown+=(_,_)=>{form.Activate();box.Focus();};
   form.Show();
  }

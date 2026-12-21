@@ -59,6 +59,7 @@ static class FocusChecks {
         Record("short focus gap",Check(11,21,200)==FocusDecision.Ready&&Check(11,0,220)==FocusDecision.Wait&&
             Check(0,0,265)==FocusDecision.Wait&&Check(11,21,310)==FocusDecision.Recheck&&Check(11,21,320)==FocusDecision.Ready);
         Record("long focus loss",Check(11,0,400)==FocusDecision.Wait&&Check(11,0,541)==FocusDecision.Stop);
+        Record("late focus return",Check(11,21,542)==FocusDecision.Stop);
         gap=0;
         Record("other field",Check(11,22,550)==FocusDecision.Stop);
         Record("other window",Check(12,21,570)==FocusDecision.Stop);

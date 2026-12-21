@@ -240,6 +240,7 @@ partial class Live:Form{
   if(review.Visible||candidates.Pending!=null)items.Add(new($"查看建议词条（{candidates.Size}）…",1,ReviewWord,Dot:true));
   if(Switchable().Count()>1)items.Add(new("切换语音账号…",3,SwitchAccount));
   if(Local.Current.KeepHistory&&history.Count>0)items.Add(new(Language.English?"Recent dictations…":"最近听写…",1,ShowHistory));
+  items.Add(new(Language.English?"Dictation pad…":"听写草稿…",1,OpenPractice));
   items.Add(new("听写设置",2,Settings));
   items.Add(new(Language.English?"Check GitHub releases":"检查 GitHub 版本",3,()=>{
    if(session!=null)return;
@@ -325,10 +326,10 @@ partial class Live:Form{
     }
    }
    if(!up&&!modifier)physicalAction++;
-   if(!up&&k==86&&session==null&&Down(16)&&Down(17)&&Down(18)&&!Down(91)&&!Down(92)&&
+   if(!up&&!injected&&k==86&&session==null&&Down(16)&&Down(17)&&Down(18)&&!Down(91)&&!Down(92)&&
       Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null){
-     restoreHeld=true;int epoch=physicalAction;nint window=GetForegroundWindow();
-     SafeBeginInvoke(()=>RestoreFragment(window,epoch));return 1;
+     restoreHeld=true;int epoch=physicalAction,changes=Volatile.Read(ref focusChanges);nint window=GetForegroundWindow();
+     SafeBeginInvoke(()=>RestoreFragment(window,epoch,changes));return 1;
    }
    if(!up&&k==8&&Down(17)&&Down(18)&&!Down(16)&&!Down(91)&&!Down(92)&&Local.Current.Undo) {
     var activeSession=session;
@@ -352,7 +353,9 @@ partial class Live:Form{
      if(session==null&&Local.Current.GameMode&&InGame())return CallNextHookEx(0,code,w,l);
      heldKey=k;
      if(system)win=Down(91)?91:92;
-     Toggle(GetForegroundWindow());return 1;
+     nint pressed=GetForegroundWindow();
+     if(edges.Accept(pressed,system?k:k+256,unchecked((uint)ReadInt32(l,12))))Toggle(pressed);
+     return 1;
     }
    }
    if(!up&&!modifier&&chatClick!=null&&LeavesChat(k,Down(17)||Down(18)||Down(91)||Down(92),Down(16)))chatClick=null;
@@ -389,9 +392,11 @@ partial class Live:Form{
  }
  void CheckSession(){
   if(session is not {} x||x.stopped)return;
-  if(x.target==null){
+  if(!x.started){
    nint front=GetForegroundWindow();
-   if(front!=0&&front!=x.window||x.earlyHandle!=0&&TargetFocus()!=x.earlyHandle)Cancel();
+   if(front!=0&&front!=x.window){Cancel();return;}
+   if(x.earlyHandle!=0&&FocusAcquisition.Check(x.window,x.earlyHandle,front,
+       front==0?0:TargetFocus(),Environment.TickCount64,ref x.focusGap)==FocusDecision.Stop)EndAfterFocusLoss(x);
    return;
   }
   if(!GuardFocus(x))return;
@@ -436,10 +441,7 @@ partial class Live:Form{
   int version=x.checkVersion;
   try{
    if(x.target?.Fallback==true){
-    var previous=x.target;
-    var fbCurrent=await FocusAcquisition.GatedRead(()=>previous.KuGouSearch?KuGouField(x.window,x.focus):
-        previous.ClawChat?ChatField(x.window,x.focus,false):
-        previous.Composer?ComposerField(x.window,x.focus):EditorTarget.TryFallback(x.window,x.focus),420);
+    var fbCurrent=await FocusAcquisition.GatedRead(()=>ReadCompatible(x),420);
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
     if(version!=x.checkVersion)return;
@@ -552,7 +554,17 @@ partial class Live:Form{
   for(int i=0;i<erase;i++){events[p++]=K(8);events[p++]=K(8,2);}
   foreach(var c in add){events[p++]=K(0,4,c);events[p++]=K(0,6,c);}
   if(x.verify||!Same(x)||Mod()||!x.CanWrite(session)||Volatile.Read(ref pendingToggles)!=0)return;
-  if(SendInput((uint)events.Length,events,40)!=events.Length){Bridge.Issue=3;bridge.Publish();Cancel();Tip("写入失败。请确认目标窗口和 VoxH 的权限级别一致，并重新选中输入框。");return;}
+  uint sent=SendInput((uint)events.Length,events,40);
+  if(sent!=events.Length){
+   Bridge.Issue=3;bridge.Publish();
+   // A partial batch could already have changed the editor. Replaying
+   // even a suffix would risk duplicating text or splitting a grapheme.
+   bool saved=CanRescueWrite(sent,erase,add)&&Interrupted(x);
+   Cancel();
+   if(!saved)Tip(sent==0?"写入失败。请确认目标窗口和 VoxH 的权限级别一致，并重新选中输入框。":
+       Language.English?"Only some input events were accepted. Check the draft before continuing.":"部分写入未完成，请检查草稿后继续听写。");
+   return;
+  }
   if(x.target?.ClawChat==true&&add.Length>0)
    chatClick=x.target.AfterChatWrite(chatClick,unchecked((uint)Environment.TickCount));
   x.Wrote(proposal,erase,add,now);
@@ -605,7 +617,7 @@ partial class Live:Form{
    if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
    x.focus=match.Handle;x.target=match.Editor;
    if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":MissingField(app));return;}
-   if(!Same(x)||!x.AcceptsTarget(x.focus,x.target)){EndAfterFocusLoss(x);return;}
+   if(!x.AcceptsTarget(x.focus,x.target)||!await ConfirmStart(x)){if(session==x&&!x.stopped)EndAfterFocusLoss(x);return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    if(profile!=null){
     try{if(await profile.WaitAsync(TimeSpan.FromMilliseconds(120)) is {} device){
@@ -613,7 +625,7 @@ partial class Live:Form{
       if(x.earlyHandle==0)x.activeDistance=x.cfg.MicMode;
     }}
     catch(TimeoutException){}
-    if(!StillHere()||!Same(x)){if(session==x&&!x.stopped)EndAfterFocusLoss(x);return;}
+    if(!StillHere()||!await ConfirmStart(x)){if(session==x&&!x.stopped)EndAfterFocusLoss(x);return;}
    }
    x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
    x.collectHistory=x.cfg.KeepHistory&&!Profiles.NoVoiceActions(app)&&!x.target.Fallback&&!x.target.Search&&x.cfg.Profile!=AppProfile.Search&&

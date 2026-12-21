@@ -1,6 +1,19 @@
 using static System.Runtime.InteropServices.Marshal;
 
 partial class Live {
+ // Compare the OS event times, not the time at which a busy UI dispatches
+ // them. Keep independent key combinations and different windows separate.
+ internal sealed class ShortcutEdges {
+  nint window;
+  uint time;
+  int key;
+  public bool Accept(nint target,int code,uint stamp){
+   if(key==code&&target==window&&unchecked(stamp-time)<65)return false;
+   window=target;key=code;time=stamp;
+   return true;
+  }
+ }
+ readonly ShortcutEdges edges=new();
  // Only intercept the system chord here. Keep editor tracking, custom
  // shortcuts, the session state machine and all UI work on the UI thread.
  internal sealed class WinChord {
@@ -69,7 +82,7 @@ partial class Live {
      if(k==72&&!up&&left!=right&&owner.session==null&&Local.Current.GameMode&&InGame())
       return CallNextHookEx(0,code,w,l);
      if(chord.Consume(k,up,left,right,k==72&&Other(),out bool toggle,out bool release)){
-      if(toggle)owner.PostToggle(GetForegroundWindow());
+      if(toggle)owner.PostToggle(GetForegroundWindow(),unchecked((uint)ReadInt32(l,12)));
       return 1;
      }
      if(release&&ReleaseWin(k))return 1;
@@ -90,7 +103,7 @@ partial class Live {
  }
  int pendingToggles;
  int cancelledStarts;
- void PostToggle(nint pressed){
+ void PostToggle(nint pressed,uint stamp){
   int epoch=Volatile.Read(ref cancelledStarts);
   var active=session;
   if(active is {stopped:true})active=null;
@@ -98,7 +111,7 @@ partial class Live {
   SafeBeginInvoke(()=>{
    try{
     if(exiting||sessionLocked||sleeping||epoch!=cancelledStarts||
-       active!=null&&(session!=active||active.stopped))return;
+       active!=null&&(session!=active||active.stopped)||!edges.Accept(pressed,72,stamp))return;
     physicalAction++;DropUndo();
     Toggle(pressed);
    }finally{Interlocked.Decrement(ref pendingToggles);}

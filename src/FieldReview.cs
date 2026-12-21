@@ -12,6 +12,18 @@ partial class Live {
  static bool CodexHost(string app)=>app.Equals("codex",StringComparison.OrdinalIgnoreCase)||
                                     app.Equals("chatgpt",StringComparison.OrdinalIgnoreCase);
  static int FieldBudget(string app)=>CodexHost(app)?2400:FocusAcquisition.Budget;
+ static EditorTarget ReadCompatible(Session x)=>x.target.KuGouSearch?KuGouField(x.window,x.focus):
+    x.target.ClawChat?ChatField(x.window,x.focus,false):
+    x.target.Composer?ComposerField(x.window,x.focus):EditorTarget.TryFallback(x.window,x.focus);
+ async Task<bool> ConfirmStart(Session x){
+  bool Valid()=>session==x&&!x.stopped&&!sleeping&&!sessionLocked&&!exiting&&x.target.MatchesClick(chatClick);
+  if(!Valid())return false;
+  if(Same(x)&&x.focusGap==0)return true;
+  var current=await FocusAcquisition.Reconfirm(x.window,x.focus,x.target,x.focusGap,Valid,GetForegroundWindow,
+      ()=>ActiveEditor(x),()=>x.target.Fallback?ReadCompatible(x):EditorTarget.Read(false,x.focus,2,x.target));
+  if(current==null||!Valid()||!Same(x))return false;
+  x.focusGap=0;x.target=current;return true;
+ }
  static EditorTarget ComposerField(nint window,nint focus){
   if(TargetFocus()!=focus||GetForegroundWindow()!=window)return null;
   Gui g=new(){size=System.Runtime.InteropServices.Marshal.SizeOf<Gui>()};
@@ -50,7 +62,7 @@ partial class Live {
      if(compat||KnownEditor(app)||EditorTarget.IsFastFallback(window,h)){
       if(n>=(previousCompat?2:3)&&timer.ElapsedMilliseconds>=(previousCompat?12:60)){
        var target=EditorTarget.TryFallback(window,h);
-       if(target==null&&n>=5&&EditorTarget.IsHardBlocked(window,h))denied();
+       if(target==null&&n>=5&&timer.ElapsedMilliseconds>=350&&EditorTarget.IsHardBlocked(window,h))denied();
        return target;
       }
      }
@@ -70,7 +82,8 @@ partial class Live {
   timer.Start();Application.Run();return result;
  }
  static string MissingField(string app){
-  if(!ClawHost(app)||!Profiles.Compatible(Local.Current,app))return "未找到可编辑的输入框，请确认光标位置。";
+  if(!ClawHost(app)||!Profiles.Compatible(Local.Current,app))return Language.English?
+    "Click inside a writable field or open Dictation pad from the tray.":"请点击可编辑的输入框，或右键托盘图标打开「听写草稿」。";
   var click=chatClick;
   if(click==null)return Language.English?"ClawChat · No click detected. Click inside the message box.":"ClawChat · 未收到输入框点击，请单击底部消息框中间。";
   if(!EditorTarget.InChatRow(click.View,click.Point))return Language.English?

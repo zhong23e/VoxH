@@ -63,6 +63,7 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 | <kbd>Esc</kbd> | 停止并保留已显示的文字。 |
 | 点到框外或切换窗口 | 停止写入，避免把下一句话打到别处。 |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Backspace</kbd> | 在可验证原文时撤销最近一段听写。 |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> | 开启「恢复未写入文字」且收到恢复提示后，60 秒内在目标框按下。请在开始下一次听写前恢复。 |
 
 ## 5.0 试用重点
 
@@ -92,6 +93,7 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 | 完整版内置中英离线模型。也可以选择千问、豆包、Deepgram 或兼容流式接口。 | 例如在 Codex 里把 `type script` 写成 `TypeScript`。本机试改无需录音。 |
 
 - **混合输入**　手打或粘贴后，新说的词仍可纠错。回改前会核对光标前的文字。兼容模式仅追加。
+- **听写草稿**　遇到无法识别的输入框，右键托盘图标打开「听写草稿」。在里面按 Win + H 听写，停止后按 Ctrl+A、Ctrl+C 复制到目标应用。关闭时清空，不计入最近听写。
 - **ClawChat**　单击底部消息框的文字区域后按 Win + H。第一段停止后，可在同一草稿末尾继续听写。每次启动都重新核对焦点。自绘消息框仅追加，听写中手动打字会停止听写。切换窗口或焦点后请重新点击。搜索框不使用此适配。
 - **排查输入问题**　在「运行诊断」点「检测输入框」，3 秒内切到目标框。稍等 2 秒再回来看结果。服务对比可查看最近一次成功的首字耗时和连续失败次数。
 - **后台运行**　关闭设置窗口后，托盘引擎仍能接管快捷键。悬浮胶囊可拖动，会记住位置。

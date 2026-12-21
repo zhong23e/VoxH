@@ -19,11 +19,13 @@ partial class Live {
  readonly System.Windows.Forms.Timer forgetFragment=new(){Interval=60000};
  bool restoreHeld,restoring;
  void ClearFragment(){fragment.Clear();forgetFragment.Stop();}
- void Interrupted(Session x){
+ internal static bool CanRescueWrite(uint sent,int erase,string add)=>sent==0&&erase==0&&add.Length>0;
+ bool Interrupted(Session x){
     if(!x.cfg.Rescue||!Local.Current.Rescue||!x.started||x.stopped||x!=session||x.target==null||
-       sleeping||sessionLocked||exiting||!fragment.Store(x.shown,x.pending,Environment.TickCount64))return;
+       sleeping||sessionLocked||exiting||!fragment.Store(x.shown,x.pending,Environment.TickCount64))return false;
     forgetFragment.Start();
     Tip("还有未写入的字。60 秒内在输入框按 Ctrl + Alt + Shift + V 恢复。");
+    return true;
  }
  void EndAfterFocusLoss(Session x){
     bool early=x.written==0&&x.clock.ElapsedMilliseconds<3500&&x.window==GetForegroundWindow();
@@ -38,34 +40,47 @@ partial class Live {
  internal static bool SafeDestination(EditorTarget original,EditorTarget current)=>
     original!=null&&current!=null&&original.SameAs(current)&&!original.Selected&&!current.Selected&&
     !original.Composing&&!current.Composing&&original.Offset==current.Offset;
- async void RestoreFragment(nint window,int action){
+ async void RestoreFragment(nint window,int action,int changes){
     if(restoring||window==0||session!=null||OwnPanel(window))return;
     restoring=true;
     try{
         bool Here()=>!sessionLocked&&!sleeping&&!exiting&&session==null&&action==physicalAction&&
-            window==GetForegroundWindow()&&Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null;
+            changes==Volatile.Read(ref focusChanges)&&window==GetForegroundWindow()&&
+            Local.Current.Rescue&&fragment.Peek(Environment.TickCount64)!=null;
         if(!Here())return;
         string app=AppName(window);
         if(app.Length==0||Profiles.Blocked(Local.Current,app))return;
-        nint hwnd=TargetFocus();
-        if(hwnd==0)return;
-        EditorTarget ProbeDest(int step)=>EditorTarget.Read(false,hwnd,step);
-        var first=await FocusAcquisition.GatedRead(()=>ProbeDest(1),550);
-        if(!Here()||first==null||first.Selected||first.Composing)return;
+        nint original=TargetFocus();
+        if(original==0)return;
+        // Use the same compatibility rules as dictation. No preparatory
+        // audio capture, no focus changes, and never read editor contents.
+        bool denied=false;
+        Task<FocusMatch> Probe()=>LocateField(window,app,false,()=>Here()&&!denied,()=>denied=true,CancellationToken.None);
+        var first=await Probe();
+        nint hwnd=first.Handle;
+        if(!Here()||denied||hwnd!=original||first.Editor==null||first.Editor.Selected||first.Editor.Composing){
+            if(Here())Tip(Language.English?"Choose a writable field or open Dictation pad from the tray.":"请选中可写输入框，或从托盘打开听写草稿后恢复。");
+            return;
+        }
         long until=Environment.TickCount64+1600;
         while(Here()&&(Mod()||Down(86))&&Environment.TickCount64<until)await Task.Delay(18);
         if(!Here()||Mod()||Down(86)||TargetFocus()!=hwnd)return;
-        var second=await FocusAcquisition.GatedRead(()=>ProbeDest(2),550);
-        if(!Here()||!SafeDestination(first,second)||Down(1)||Down(2)||Composing(hwnd))return;
+        await Task.Delay(45);
+        var second=await Probe();
+        if(!Here()||denied||hwnd!=second.Handle||!SafeDestination(first.Editor,second.Editor)||
+           Down(1)||Down(2)||Composing(hwnd))return;
         var value=fragment.Peek(Environment.TickCount64);
         if(value==null)return;
         var keys=new Input[value.Length*2];
         int i=0;
         foreach(char c in value){keys[i++]=K(0,4,c);keys[i++]=K(0,6,c);}
-        if(!Here()||TargetFocus()!=hwnd||Mod())return;
+        if(!Here()||TargetFocus()!=hwnd||!second.Editor.MatchesClick(chatClick)||Mod()||Down(1)||Down(2)||Down(86))return;
         uint sent=SendInput((uint)i,keys,40);
         if(sent>0)ClearFragment();
         if(sent!=i)Tip("输入框没有接收全部文字。");
-    }catch{}finally{restoring=false;}
+    }catch{
+        if(!exiting&&!sessionLocked&&!sleeping&&fragment.Peek(Environment.TickCount64)!=null)
+            Tip(Language.English?"Could not restore. Try again in Dictation pad.":"恢复失败，请打开托盘中的「听写草稿」重试。");
+    }finally{restoring=false;}
  }
 }

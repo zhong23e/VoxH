@@ -15,8 +15,25 @@ static class FocusAcquisition {
         }
         if(active!=focus)return FocusDecision.Stop;
         if(gap==0)return FocusDecision.Ready;
+        if(now-gap>=140)return FocusDecision.Stop;
         gap=0;
         return FocusDecision.Recheck;
+    }
+    // During activation a child handle can disappear after the first probe.
+    // Match the editor again before starting, even if the handle returns.
+    internal static async Task<EditorTarget> Reconfirm(nint window,nint focus,EditorTarget expected,long gap,
+        Func<bool> valid,Func<nint> foreground,Func<nint> active,Func<EditorTarget> probe){
+        while(valid()){
+            var front=foreground();
+            var state=Check(window,focus,front,front==window?active():0,Environment.TickCount64,ref gap);
+            if(state==FocusDecision.Stop)return null;
+            if(state==FocusDecision.Wait){await Task.Delay(15);continue;}
+            try{
+                var current=await GatedRead(probe,420);
+                return valid()&&foreground()==window&&active()==focus&&expected.SameAs(current)?current:null;
+            }catch{return null;}
+        }
+        return null;
     }
     public const int Budget=1450;
     static readonly int[] Backoff=[12,22,34,48,60];

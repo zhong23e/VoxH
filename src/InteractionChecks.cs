@@ -75,6 +75,26 @@ partial class Live {
         EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null,uint now=150)=>
             EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting,now);
         var msgBox=Chat();
+        Check("rescue only when zero events accepted for a pure append",
+            CanRescueWrite(0,0,"第二段")&&!CanRescueWrite(1,0,"第二段")&&!CanRescueWrite(0,1,"第二段")&&!CanRescueWrite(0,0,""));
+        Check("rescue rechecks ClawChat click and KuGou field identity",
+            SafeDestination(msgBox,Chat())&&!SafeDestination(msgBox,Chat(at:click with{Time=125}))&&
+            SafeDestination(kg,Search())&&!SafeDestination(kg,Search(left:120)));
+        int startReads=0;
+        var resumed=await FocusAcquisition.Reconfirm(11,21,msgBox,0,()=>true,()=>11,
+            ()=>++startReads<=2?0:21,()=>Chat());
+        Check("reconfirm briefly missing handle before starting",msgBox.SameAs(resumed)&&startReads==4);
+        int startWindow=11;
+        Check("reconfirm rejects window change during read",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
+            ()=>true,()=>startWindow,()=>21,()=>{startWindow=12;return Chat();})==null);
+        Check("reconfirm rejects changed editor with same handle",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
+            ()=>true,()=>11,()=>21,()=>kg)==null);
+        bool stillStarting=true;
+        Check("reconfirm rejects cancelled session",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
+            ()=>stillStarting,()=>11,()=>21,()=>{stillStarting=false;return Chat();})==null);
+        int staleProbes=0;
+        Check("reconfirm stops before probing another window",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
+            ()=>true,()=>12,()=>21,()=>{staleProbes++;return Chat();})==null&&staleProbes==0);
         // Exercise the actual message pump without registering a second
         // system-wide shortcut or sending keys to the user's desktop.
         using(var pump=new ShortcutPump(null)){
@@ -83,6 +103,12 @@ partial class Live {
             bool posted=await pump.Post(()=>ran.TrySetResult(Environment.CurrentManagedThreadId));
             Check("dedicated shortcut loop responds independently of caller",posted&&await ran.Task.WaitAsync(TimeSpan.FromSeconds(2))!=caller);
         }
+        var edges=new ShortcutEdges();
+        Check("shortcut bounce across timestamp wrap and exact cutoff",edges.Accept(11,72,uint.MaxValue-20)&&
+            !edges.Accept(11,72,10)&&edges.Accept(11,72,44));
+        Check("shortcut bounce does not hide independent shortcuts or windows",edges.Accept(11,328,45)&&edges.Accept(12,328,46));
+        Check("1000 shortcut presses with bounce yield exactly 1000 toggles",
+            Enumerable.Range(1,1000).All(i=>edges.Accept(11,72,(uint)i*100)&&!edges.Accept(11,72,(uint)(i*100+i%65))));
         var chord=new WinChord();
         int toggles=0,releases=0;
         bool Key(int code,bool up=false,bool left=false,bool right=false,bool other=false){

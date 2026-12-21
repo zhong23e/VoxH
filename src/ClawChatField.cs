@@ -11,6 +11,9 @@ partial class Live {
       last.Window==(int)window&&last.Pid==pid&&last.View==view&&last.Dpi==dpi&&unchecked(now-last.Time)<=60000;
  }
  static volatile ChatClick chatClick;
+ // Invalidate an in-flight restore even when a click or a round trip to
+ // another window ends back on the same child handle.
+ static int focusChanges;
  static bool ClawHost(string app)=>app.Equals("ClawChat",StringComparison.OrdinalIgnoreCase);
  // Keep a confirmed field across ordinary typing. Shortcuts, focus traversal
  // and selection gestures can move to another control without changing HWND.
@@ -49,6 +52,7 @@ partial class Live {
    if(foreground!=0)capture=SetWinEventHook(CaptureStart,CaptureEnd,0,callback,0,0,0);
   }
   void Changed(nint hook,uint kind,nint h,int obj,int child,uint thread,uint time){
+   if(kind==Foreground||kind==CaptureStart)Interlocked.Increment(ref focusChanges);
    if(kind==Foreground){
     if(h!=owner){chatClick=null;press.Clear();owner=0;}
     return;
