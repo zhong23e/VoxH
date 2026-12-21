@@ -39,7 +39,11 @@ partial class Live {
  }
  internal static bool SafeDestination(EditorTarget original,EditorTarget current)=>
     original!=null&&current!=null&&original.SameAs(current)&&!original.Selected&&!current.Selected&&
-    !original.Composing&&!current.Composing&&original.Offset==current.Offset;
+    !original.Composing&&!current.Composing&&original.Offset==current.Offset&&Restorable(original);
+ // A generic compatibility target has no caret offset (-1 on both sides), so
+ // a moved caret would go unnoticed. Only ClawChat (click identity) and the
+ // append-only KuGou search box carry enough evidence to restore blindly.
+ static bool Restorable(EditorTarget e)=>!e.Fallback||e.ClawChat||e.Search;
  async void RestoreFragment(nint window,int action,int changes){
     if(restoring||window==0||session!=null||OwnPanel(window))return;
     restoring=true;
@@ -58,7 +62,7 @@ partial class Live {
         Task<FocusMatch> Probe()=>LocateField(window,app,false,()=>Here()&&!denied,()=>denied=true,CancellationToken.None);
         var first=await Probe();
         nint hwnd=first.Handle;
-        if(!Here()||denied||hwnd!=original||first.Editor==null||first.Editor.Selected||first.Editor.Composing){
+        if(!Here()||denied||hwnd!=original||first.Editor==null||first.Editor.Selected||first.Editor.Composing||!Restorable(first.Editor)){
             if(Here())Tip(Language.English?"Choose a writable field or open Dictation pad from the tray.":"请选中可写输入框，或从托盘打开听写草稿后恢复。");
             return;
         }
@@ -76,8 +80,18 @@ partial class Live {
         foreach(char c in value){keys[i++]=K(0,4,c);keys[i++]=K(0,6,c);}
         if(!Here()||TargetFocus()!=hwnd||!second.Editor.MatchesClick(chatClick)||Mod()||Down(1)||Down(2)||Down(86))return;
         uint sent=SendInput((uint)i,keys,40);
-        if(sent>0)ClearFragment();
-        if(sent!=i)Tip("输入框没有接收全部文字。");
+        if(sent%2==1)SendInput(1,[keys[sent]],40); // never leave a key down
+        int typed=(int)((sent+1)/2);
+        if(typed>=value.Length)ClearFragment();
+        else if(sent>0){
+            // Keep what was not accepted for another Ctrl + Alt + Shift + V.
+            string rest=value[typed..];
+            if(char.IsLowSurrogate(rest[0]))rest=rest[1..];
+            if(fragment.Store("",rest,Environment.TickCount64)){forgetFragment.Stop();forgetFragment.Start();}
+            else ClearFragment();
+        }
+        if(sent!=i)Tip(fragment.Peek(Environment.TickCount64)!=null&&sent>0?
+            "输入框没有接收全部文字。剩余文字可在 60 秒内再按 Ctrl + Alt + Shift + V 恢复。":"输入框没有接收全部文字。");
     }catch{
         if(!exiting&&!sessionLocked&&!sleeping&&fragment.Peek(Environment.TickCount64)!=null)
             Tip(Language.English?"Could not restore. Try again in Dictation pad.":"恢复失败，请打开托盘中的「听写草稿」重试。");

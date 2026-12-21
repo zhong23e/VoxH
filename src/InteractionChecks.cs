@@ -226,7 +226,8 @@ partial class Live {
         var switched=await FocusAcquisition.Find(()=>true,()=>21,(_,_)=>startup.ElapsedMilliseconds<1550?null:fb,
             CancellationToken.None,FieldBudget("ChatGPT"));
         Check("Codex delayed editor after switch",switched.Editor==fb&&switched.Attempts>1);
-        Check("fallback never reads UIA tail",fb.Fallback&&fb.Tail(200,4)==null&&SafeDestination(fb,fb));
+        Check("fallback never reads UIA tail",fb.Fallback&&fb.Tail(200,4)==null);
+        Check("rescue refuses a compatibility target without caret evidence",!SafeDestination(fb,fb));
         using(var fbs=new Session(new()){started=true,target=fb,ready=1}){
             fbs.Receive(fbs,"今天测式",1,false);
             long startTick=Environment.TickCount64;
