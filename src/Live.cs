@@ -176,9 +176,9 @@ partial class Live:Form{
   SetupRestart(Local.Current.Recovery);
   Connection.Prepare();
  }
- void SafeBeginInvoke(Action action){
-  if(exiting||IsDisposed||!IsHandleCreated)return;
-  try{BeginInvoke(action);}catch(Exception e)when(e is InvalidOperationException or ObjectDisposedException){}
+ bool SafeBeginInvoke(Action action){
+  if(exiting||IsDisposed||!IsHandleCreated)return false;
+  try{BeginInvoke(action);return true;}catch(Exception e)when(e is InvalidOperationException or ObjectDisposedException){return false;}
  }
  protected override void WndProc(ref Message m){
   if(!exiting&&readyFlag!=null&&m.Msg!=0) {
@@ -188,7 +188,7 @@ partial class Live:Form{
    bool changed=false;
    if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
    if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
-   if(changed&&(sessionLocked||sleeping)) {Interlocked.Increment(ref cancelledStarts);queuedStart=null;chatClick=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
+   if(changed&&(sessionLocked||sleeping)) {stopStamp=unchecked((uint)Environment.TickCount);Interlocked.Increment(ref cancelledStarts);queuedStart=null;chatClick=null;ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
    else if(changed||m.Msg==explorerStarted) {
     if(changed)Connection.Resume();
     SafeBeginInvoke(()=>{if(!exiting)InstallShortcut();});
@@ -319,6 +319,7 @@ partial class Live:Form{
    // by other programs still reach here, but they cannot toggle dictation with Win+H.
    bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace));
    if(stop){
+    stopStamp=unchecked((uint)ReadInt32(l,12));
     Interlocked.Increment(ref cancelledStarts);
     ClearFragment();
     if(queuedStart!=null){

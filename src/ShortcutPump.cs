@@ -109,19 +109,25 @@ partial class Live {
  }
  int pendingToggles;
  int cancelledStarts;
+ uint stopStamp; // OS time of the last stop key, lock or sleep (UI thread)
  void PostToggle(nint pressed,uint stamp){
   int epoch=Volatile.Read(ref cancelledStarts);
   var active=session;
   if(active is {stopped:true})active=null;
   Interlocked.Increment(ref pendingToggles);
-  SafeBeginInvoke(()=>{
+  bool posted=SafeBeginInvoke(()=>{
    try{
-    if(exiting||sessionLocked||sleeping||epoch!=cancelledStarts||
+    // Only a stop key pressed after this Win+H cancels it. A late main
+    // hook callback for an earlier Backspace must not drop it silently.
+    bool cancelled=epoch!=cancelledStarts&&unchecked((int)(stopStamp-stamp))>=0;
+    if(exiting||sessionLocked||sleeping||cancelled||
        active!=null&&(session!=active||active.stopped)||!edges.Accept(pressed,72,stamp))return;
     physicalAction++;DropUndo();
     Toggle(pressed);
    }finally{Interlocked.Decrement(ref pendingToggles);}
   });
+  // A toggle that was never queued must not hold back every later write.
+  if(!posted)Interlocked.Decrement(ref pendingToggles);
  }
  void Toggle(nint pressed){
   var action=ShortcutFor(queuedStart!=null,session);
