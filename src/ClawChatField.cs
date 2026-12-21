@@ -1,3 +1,4 @@
+using NativeUI;
 using System.Runtime.InteropServices;
 using static UiaIds;
 
@@ -121,7 +122,21 @@ sealed partial record EditorTarget {
      Available(el,UIA_IsValuePatternAvailablePropertyId))return null;
   var native=el.CurrentNativeWindowHandle;
   if(native!=0?native!=focus:Rect(el.CachedBoundingRectangle)!=Rect(rect))return null;
+  if(!SafeAtClick(click,pid))return null;
   return ChatIdentity(window,pid,Rect(rect),GetDpiForWindow(focus),caret,click,starting,unchecked((uint)Environment.TickCount));
+ }
+ // The focused pane hides Flutter's own fields. Whenever semantics expose
+ // anything at the clicked point (a sign-in or code dialog drawn over the
+ // chat row), refuse protected, disabled or read-only elements. Fail closed.
+ static bool SafeAtClick(Live.ChatClick click,int pid){
+  if(click==null)return false;
+  try{
+   var hit=Client.ElementFromPointBuildCache(new tagPOINT{x=click.Point.X,y=click.Point.Y},Cache);
+   return hit!=null&&hit.CurrentProcessId==pid&&hit.CachedIsEnabled!=0&&
+      hit.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is false&&
+      !(Available(hit,UIA_IsValuePatternAvailablePropertyId)&&hit.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is not false)&&
+      !(Available(hit,UIA_IsLegacyIAccessiblePatternAvailablePropertyId)&&(LegacyInt(hit,UIA_LegacyIAccessibleStatePropertyId)&0x20400041)!=0);
+  }catch{return false;}
  }
  // Relative to FLUTTERVIEW in device-independent pixels. Keep the search
  // field, conversation list and right-hand action buttons out of the box.
