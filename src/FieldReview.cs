@@ -37,11 +37,13 @@ partial class Live {
     ()=>GetForegroundWindow()==window?(universal?TargetFocusOrWindow(window):TargetFocus()):0,
     (h,n)=>{
      if(kugou&&universal&&window==h&&EditorTarget.IsKuGouWindow(h))return KuGouField(window,h);
+     // Probe the clicked Flutter view before a generic UIA descendant
+     // search can exhaust the budget during a composer redraw.
+     if(universal&&ClawHost(app)&&chatClick?.View==h&&ChatField(window,h,true) is {} chat)return chat;
      Action<int[]> hint=prepare!=null&&n==1&&!sensitive&&!compat?id=>prepare(h,id):null;
      var exact=EditorTarget.Read(caret,h,n,writableHint:hint);
      if(exact!=null||!universal)return exact;
-     if(ClawHost(app))return ChatField(window,h,true);
-     if(kugou)return null;
+     if(ClawHost(app)||kugou)return null;
      // A newly activated Chromium window can still report the old document
      // or a toolbar button. Retry without starting capture on that element.
      if(codex)return n>=3&&timer.ElapsedMilliseconds>=320?ComposerField(window,h):null;
@@ -69,8 +71,16 @@ partial class Live {
  }
  static string MissingField(string app){
   if(!ClawHost(app)||!Profiles.Compatible(Local.Current,app))return "未找到可编辑的输入框，请确认光标位置。";
-  if(chatClick==null)return Language.English?"ClawChat · No click detected. Click inside the message box.":"ClawChat · 未收到输入框点击，请单击底部消息框中间。";
-  return Language.English?"ClawChat · Could not confirm the caret. Check the message box focus.":"ClawChat · 已收到点击，但未能确认输入光标。请检查底部消息框焦点。";
+  var click=chatClick;
+  if(click==null)return Language.English?"ClawChat · No click detected. Click inside the message box.":"ClawChat · 未收到输入框点击，请单击底部消息框中间。";
+  if(!EditorTarget.InChatRow(click.View,click.Point))return Language.English?
+   "ClawChat · Click the last line of the message, away from the buttons.":"ClawChat · 点击位置在消息文字区外，请点最后一行文字旁边。";
+  Gui g=new(){size=System.Runtime.InteropServices.Marshal.SizeOf<Gui>()};
+  if(!GetGUIThreadInfo(0,ref g)||g.focus!=click.View||g.capture!=0||(g.flags&30)!=0||g.caret!=0&&g.caret!=click.View)
+   return Language.English?"ClawChat · Focus changed. Close any open menus and refocus the draft.":"ClawChat · 焦点已改变，请关闭弹层后点回草稿。";
+  if(g.caret==0||g.rect.Location.IsEmpty)return Language.English?
+   "ClawChat · No system caret. Click directly after the last word.":"ClawChat · 系统光标缺失，请点在最后一个字的右侧。";
+  return Language.English?"ClawChat · Could not verify the editor and caret together.":"ClawChat · 系统光标和消息框未能匹配，已暂停听写。";
  }
  static async Task<string> InspectField(){
   nint window=GetForegroundWindow();

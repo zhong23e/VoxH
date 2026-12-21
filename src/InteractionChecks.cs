@@ -72,16 +72,16 @@ partial class Live {
         Check("KuGou rejects protected or stale focus",Search(password:true)==null&&Search(enabled:false)==null&&
             Search(focused:false)==null&&Search(writable:false)==null&&Search(owner:9)==null);
         var click=new ChatClick(39,new(1123,1383),100);
-        EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null)=>
-            EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting);
+        EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null,uint now=150)=>
+            EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting,now);
         var msgBox=Chat();
         Check("ClawChat explicit host and append-only at 150% DPI",ClawHost("clawchat")&&!ClawHost("Flutter")&&
             msgBox is {ClawChat:true,Fallback:true,Search:false}&&msgBox.Tail(39,5)==null);
         Check("ClawChat at 100% DPI on left monitor",EditorTarget.ChatIdentity(12,7,new(-1100,0,1052,800),96,
-            new(414,782),new(39,new(-580,770),100),true)!=null);
+            new(414,782),new(39,new(-580,770),100),true,150)!=null);
         Check("ClawChat rejects search, sidebar and button clicks",Chat(186,119)==null&&Chat(150)==null&&
             Chat(at:click with{Point=new(622,333)})==null&&Chat(at:click with{Point=new(1840,1383)})==null);
-        Check("ClawChat invalidates stale clicks and changed focus",click.Recent(5100)&&!click.Recent(5101)&&
+        Check("ClawChat invalidates stale clicks and changed focus",click.Recent(30100)&&!click.Recent(30101)&&
             msgBox.MatchesClick(click)&&!msgBox.MatchesClick(null)&&!msgBox.MatchesClick(click with{Time=101})&&
             !msgBox.SameAs(Chat(at:click with{View=40}))&&Chat(186,119,false)==null);
         Check("ClawChat caret may move during dictation",msgBox.SameAs(Chat(822,1060,false))&&Chat(822,1060)==null);
@@ -98,6 +98,39 @@ partial class Live {
             press.End(39,click.Point,true,100,144)==null);
         press.Begin(39,click.Point,true);press.Clear();
         Check("ClawChat switch during click rejected",press.End(39,click.Point,true,100,144)==null);
+        var writtenClick=msgBox.AfterChatWrite(click,3100);
+        press.Begin(39,new(1102,1387),false,writtenClick);
+        var again=press.End(39,new(1102,1387),false,9000,144);
+        var secondBox=Chat(0,0,at:again,now:9500);
+        Check("ClawChat second dictation after a new click with hidden IME marker",
+            secondBox is {ClawChat:true,Fallback:true}&&!msgBox.SameAs(secondBox)&&
+            secondBox.SameAs(Chat(621,1173,false,again,9900))&&secondBox.SameAs(Chat(762,1173,false,again,10100)));
+        Check("ClawChat second dictation without clicking, marker absent after five seconds",
+            Chat(0,0,at:writtenClick,now:12000)!=null&&Chat(0,0,at:firstClick,now:12000)!=null&&
+            Chat(0,0,at:writtenClick,now:63101)==null&&Chat(0,0,at:firstClick,now:30101)==null);
+        Check("ClawChat stale earlier focus never overrides search, buttons or another view",
+            Chat(186,119,at:again,now:9500)==null&&Chat(0,0,at:again with{Point=new(1840,1387)},now:9500)==null&&
+            !again.Continuing(12,8,new(334,228,1578,1200),144,9500)&&
+            !again.Continuing(12,7,new(335,228,1578,1200),144,9500)&&
+            !again.Continuing(12,7,new(334,228,1578,1200),96,9500));
+        press.Begin(40,click.Point,false,writtenClick);
+        Check("ClawChat click on a new window discards prior write",
+            press.End(40,click.Point,false,9000,144)?.LastWrite==null&&msgBox.AfterChatWrite(again,10000)==again);
+        Check("ClawChat growing multiline draft after first write",
+            Chat(762,1060,at:again,now:9600)!=null&&Chat(762,640,at:again,now:9600)==null);
+        string draft="";
+        foreach(var (box,part) in new[]{(msgBox,"第一段"),(secondBox,"第二段")}){
+            using var round=new Session(new()){started=true,target=box,ready=1};
+            round.Receive(round,part,1,true);
+            var clock=Environment.TickCount64;
+            if(round.PlanOutput(round,clock) is {erase:0} append){
+                draft+=append.add;
+                round.Wrote(append.text,append.erase,append.add,clock);
+            }
+            round.CloseOutput(false);
+        }
+        Check("ClawChat separate start-stop sessions append both parts without deleting the draft",
+            draft=="第一段第二段");
         Check("ClawChat ordinary typing keeps focus, traversal and shortcuts clear it",
             !LeavesChat(65,false,false)&&!LeavesChat(229,false,false)&&LeavesChat(9,false,false)&&
             LeavesChat(27,false,false)&&LeavesChat(65,true,false)&&LeavesChat(37,false,true));

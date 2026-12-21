@@ -2,10 +2,13 @@ using System.Runtime.InteropServices;
 using static UiaIds;
 
 partial class Live {
- // Flutter keeps a 1px IME caret even when Tab moves to a button. Pair the
- // caret with an actual click in the same view. Never cache a UIA element.
- internal sealed record ChatClick(nint View,Point Point,uint Time,bool TextCursor=false){
-  public bool Recent(uint now)=>unchecked(now-Time)<=5000;
+ // Flutter's IME marker can stay at the start of the line after text is
+ // appended. Use it to identify the region, never as a text offset.
+ internal sealed record ChatWrite(int Window,int Pid,Rectangle View,int Dpi,uint Time);
+ internal sealed record ChatClick(nint View,Point Point,uint Time,bool TextCursor=false,ChatWrite LastWrite=null){
+  public bool Recent(uint now)=>unchecked(now-Time)<=30000;
+  public bool Continuing(nint window,int pid,Rectangle view,uint dpi,uint now)=>LastWrite is {} last&&
+      last.Window==(int)window&&last.Pid==pid&&last.View==view&&last.Dpi==dpi&&unchecked(now-last.Time)<=60000;
  }
  static volatile ChatClick chatClick;
  static bool ClawHost(string app)=>app.Equals("ClawChat",StringComparison.OrdinalIgnoreCase);
@@ -17,14 +20,18 @@ partial class Live {
   nint view;
   Point origin;
   bool beam;
-  public void Begin(nint h,Point pt,bool text){view=h;origin=pt;beam=text;}
-  public void Clear()=>view=0;
+  ChatWrite prior;
+  public void Begin(nint h,Point pt,bool text,ChatClick previous=null){
+   view=h;origin=pt;beam=text;
+   prior=previous?.View==h?previous.LastWrite:null;
+  }
+  public void Clear(){view=0;prior=null;}
   public ChatClick End(nint h,Point pt,bool text,uint time,uint dpi){
-   var down=view;Clear();
+   var down=view;var write=prior;Clear();
    if(h==0||down!=h||dpi==0)return null;
    int tolerance=(int)Math.Ceiling(7*dpi/96d);
    if(Math.Abs(pt.X-origin.X)>tolerance||Math.Abs(pt.Y-origin.Y)>tolerance)return null;
-   return new(h,pt,time,beam||text);
+   return new(h,pt,time,beam||text,write);
   }
  }
  sealed class ChatClicks:IDisposable {
@@ -48,9 +55,9 @@ partial class Live {
    }
    if(h==0||!EditorTarget.FlutterView(h))return;
    if(kind==CaptureStart){
-    chatClick=null;press.Clear();
+    var previous=chatClick;chatClick=null;press.Clear();
     owner=EditorTarget.ChatRoot(h);
-    if(owner!=0&&EditorTarget.ChatPointer(h,out var start,out bool text))press.Begin(h,start,text);
+    if(owner!=0&&EditorTarget.ChatPointer(h,out var start,out bool text))press.Begin(h,start,text,previous);
     return;
    }
    if(owner==0||!EditorTarget.ChatPointer(h,out var pt,out bool beam)){press.Clear();return;}
@@ -59,7 +66,8 @@ partial class Live {
    var app=AppName(owner);
    // The Flutter focus and cursor can arrive after mouse-up. Validate both
    // in the normal acquisition loop, not once inside this event callback.
-   if(ClawHost(app)&&Profiles.Compatible(Local.Current,app))chatClick=click;
+   if(ClawHost(app)&&Profiles.Compatible(Local.Current,app))
+    chatClick=EditorTarget.InChatRow(h,click.Point)?click:click with{LastWrite=null};
   }
   public void Dispose(){
    if(capture!=0)UnhookWinEvent(capture);
@@ -72,9 +80,8 @@ partial class Live {
   if(click==null||click.View!=focus)return null;
   Gui g=new(){size=Marshal.SizeOf<Gui>()};
   if(!GetGUIThreadInfo(0,ref g)||g.active!=window||g.focus!=focus||(g.flags&30)!=0||g.capture!=0)return null;
-  if(g.caret!=0&&(g.caret!=focus||g.rect.Width-g.rect.X!=1||g.rect.Height-g.rect.Y!=1))return null;
+  if(g.caret!=0&&g.caret!=focus)return null;
   var caret=g.caret==0?Point.Empty:g.rect.Location;
-  if(starting&&caret.IsEmpty&&!click.Recent(unchecked((uint)Environment.TickCount)))return null;
   GetWindowThreadProcessId(window,out uint pid);
   GetWindowThreadProcessId(focus,out uint child);
   if(pid==0||child!=pid)return null;
@@ -98,29 +105,41 @@ sealed partial record EditorTarget {
  }
  internal bool ClawChat=>Fallback&&Id is [-26,..];
  internal bool MatchesClick(Live.ChatClick click)=>!ClawChat||click!=null&&Id[3]==(int)click.View&&Id[4]==(int)click.Time;
+ internal Live.ChatClick AfterChatWrite(Live.ChatClick click,uint now){
+  if(!ClawChat||!MatchesClick(click))return click;
+  return click with{LastWrite=new(Id[2],Id[1],new(Id[5],Id[6],Id[7],Id[8]),Id[9],now)};
+ }
  internal static EditorTarget ReadChat(nint window,nint focus,int pid,Point caret,Live.ChatClick click,bool starting){
   if(!FlutterView(focus)||WindowClass(window)!="FLUTTER_RUNNER_WIN32_WINDOW"||
      GetAncestor(focus,2)!=window||NativeBlocked(window,focus)||!GetWindowRect(focus,out var rect))return null;
   var el=Client.GetFocusedElementBuildCache(Cache);
   if(UnsafeElement(el)||el.CachedControlType!=UIA_PaneControlTypeId||el.CurrentProcessId!=pid||
-     Available(el,UIA_IsValuePatternAvailablePropertyId)||Rect(el.CachedBoundingRectangle)!=Rect(rect))return null;
-  return ChatIdentity(window,pid,Rect(rect),GetDpiForWindow(focus),caret,click,starting);
+     Available(el,UIA_IsValuePatternAvailablePropertyId))return null;
+  var native=el.CurrentNativeWindowHandle;
+  if(native!=0?native!=focus:Rect(el.CachedBoundingRectangle)!=Rect(rect))return null;
+  return ChatIdentity(window,pid,Rect(rect),GetDpiForWindow(focus),caret,click,starting,unchecked((uint)Environment.TickCount));
  }
  // Relative to FLUTTERVIEW in device-independent pixels. Keep the search
  // field, conversation list and right-hand action buttons out of the box.
- internal static EditorTarget ChatIdentity(nint window,int pid,Rectangle view,uint dpi,Point caret,Live.ChatClick click,bool starting){
-  if(dpi==0||window==0||pid<=0||click==null||click.View==0||!view.Contains(click.Point))return null;
+ internal static bool InChatRow(nint h,Point pt)=>GetWindowRect(h,out var r)&&InChatRow(Rect(r),GetDpiForWindow(h),pt);
+ internal static bool InChatRow(Rectangle view,uint dpi,Point pt){
+  if(dpi==0||!view.Contains(pt))return false;
+  int Px(int n)=>(int)Math.Round(n*dpi/96d);
+  int bottom=view.Bottom-pt.Y;
+  return view.Height>=Px(300)&&pt.X>=view.Left+Px(398)&&pt.X<view.Right-Px(142)&&bottom>=Px(8)&&bottom<=Px(52);
+ }
+ internal static EditorTarget ChatIdentity(nint window,int pid,Rectangle view,uint dpi,Point caret,Live.ChatClick click,bool starting,uint now){
+  if(window==0||pid<=0||click==null||click.View==0||!InChatRow(view,dpi,click.Point))return null;
   int Px(int n)=>(int)Math.Round(n*dpi/96d);
   var box=Rectangle.FromLTRB(view.Left+Px(398),view.Bottom-Px(145),view.Right-Px(142),view.Bottom-Px(4));
   var position=new Point(view.Left+caret.X,view.Top+caret.Y);
   int fromBottom=view.Bottom-click.Point.Y;
-  if(view.Height<Px(300)||!box.Contains(click.Point)||fromBottom<Px(8)||fromBottom>Px(52))return null;
-  // A new Flutter view can have no IME caret until the first character.
-  // In that case require a real text cursor during the paired press and
-  // release. A known caret outside the composer always vetoes the click.
+  // After a write, Flutter can hide the IME marker. A short-lived receipt
+  // contains only window geometry. It never overrides a conflicting caret.
+  bool continuing=click.Continuing(window,pid,view,dpi,now);
   if(caret.IsEmpty){
-   if(!click.TextCursor||fromBottom<Px(12)||fromBottom>Px(48))return null;
-  }else if(!box.Contains(position)||starting&&view.Bottom-position.Y>Px(80))return null;
+   if(fromBottom<Px(12)||fromBottom>Px(48)||!continuing&&(!click.TextCursor||starting&&!click.Recent(now)))return null;
+  }else if(!box.Contains(position)||starting&&!continuing&&view.Bottom-position.Y>Px(80))return null;
   return new([-26,pid,(int)window,(int)click.View,(int)click.Time,view.X,view.Y,view.Width,view.Height,(int)dpi],
      box,Fallback:true);
  }

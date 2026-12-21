@@ -554,6 +554,8 @@ partial class Live:Form{
   foreach(var c in add){events[p++]=K(0,4,c);events[p++]=K(0,6,c);}
   if(x.verify||!Same(x)||Mod()||!x.CanWrite(session))return;
   if(SendInput((uint)events.Length,events,40)!=events.Length){Bridge.Issue=3;bridge.Publish();Cancel();Tip("写入失败。请确认目标窗口和 VoxH 的权限级别一致，并重新选中输入框。");return;}
+  if(x.target?.ClawChat==true&&add.Length>0)
+   chatClick=x.target.AfterChatWrite(chatClick,unchecked((uint)Environment.TickCount));
   x.Wrote(proposal,erase,add,now);
  }
  void RememberCapsule(CapsulePosition pin){
