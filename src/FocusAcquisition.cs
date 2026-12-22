@@ -7,15 +7,19 @@ internal readonly record struct FocusMatch(nint Handle,EditorTarget Editor,int A
 enum FocusDecision { Ready, Wait, Recheck, Stop }
 
 static class FocusAcquisition {
-    public static FocusDecision Check(nint window,nint focus,nint front,nint active,long now,ref long gap){
-        if(front!=0&&front!=window)return FocusDecision.Stop;
-        if(front==0||active==0){
+    // Only an already-started session can ride out a passive activation.
+    // A positive change of editor in the target window always wins.
+    internal const int RecordingGrace=600;
+    public static FocusDecision Check(nint window,nint focus,nint front,nint active,long now,ref long gap,bool recording=false){
+        int limit=recording?RecordingGrace:140;
+        if(front!=0&&front!=window&&!recording)return FocusDecision.Stop;
+        if(front!=window||active==0){
             if(gap==0)gap=now;
-            return now-gap<140?FocusDecision.Wait:FocusDecision.Stop;
+            return now-gap<limit?FocusDecision.Wait:FocusDecision.Stop;
         }
         if(active!=focus)return FocusDecision.Stop;
         if(gap==0)return FocusDecision.Ready;
-        if(now-gap>=140)return FocusDecision.Stop;
+        if(now-gap>=limit)return FocusDecision.Stop;
         gap=0;
         return FocusDecision.Recheck;
     }

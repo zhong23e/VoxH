@@ -278,7 +278,7 @@ partial class Live:Form{
    if(MainClick(message)){
     physicalAction++;x.movedAt=Environment.TickCount64;ForgetCorrection(x);x.deleted.Clear();
     var pt=new Point(ReadInt32(l),ReadInt32(l,4));
-    if(x.Finishing||x.target==null||x.target.Fallback||x.target.Outside(pt))Cut(x);
+    if(x.Finishing||x.target==null||x.target.Fallback||x.target.Outside(pt)||x.focusGap!=0||GetForegroundWindow()!=x.window)Cut(x);
     else{if(x.WaitForIme(x.target))x.HintCommit(Environment.TickCount64);x.Protect(120);Recheck(x,48);}
    }else if(message is 0x207 or 0x20b) {x.Protect(110);Recheck(x,45);}
    else if(message is 0x20a or 0x20e)x.nextCheck=Environment.TickCount64+45;
@@ -359,12 +359,17 @@ partial class Live:Form{
      return 1;
     }
    }
-   if(!up&&!modifier&&chatClick!=null&&LeavesChat(k,Down(17)||Down(18)||Down(91)||Down(92),Down(16)))chatClick=null;
+   if(!up&&!modifier&&chatClick is {} click)
+    chatClick=AfterChatKey(click,k,Down(17),Down(18)||Down(91)||Down(92),Down(16),injected,
+        k==13?GetForegroundWindow():0,unchecked((uint)Environment.TickCount));
    if(up&&win==k&&win!=0){
     win=0;if(ReleaseWin(k))return 1;
    }
    if(!modifier&&session is {} current&&!current.stopped) {
-    if(!up&&(current.Finishing||current.target?.ClawChat==true||(current.target==null||current.target.Fallback)&&k==9)){Cut(current);return CallNextHookEx(0,code,w,l);}
+    if(!up&&(current.Finishing||current.target?.ClawChat==true||(current.target==null||current.target.Fallback)&&k==9||
+       current.started&&(current.focusGap!=0||GetForegroundWindow()!=current.window||SwitchesWindow(k,Down(18),Down(91)||Down(92))))){
+     Cut(current);return CallNextHookEx(0,code,w,l);
+    }
     // Manual edits, shortcuts and navigation seal the voice suffix. Never take over Ctrl+Z.
     bool navigate=k is 9 or 18 or >=33 and <=40 or 45 or 46 ||Down(17);
     if(!up&&navigate)current.movedAt=Environment.TickCount64;
@@ -380,14 +385,26 @@ partial class Live:Form{
   }
   return CallNextHookEx(0,code,w,l);
  }
+ static bool SwitchesWindow(int key,bool alt,bool win)=>alt&&key is 9 or 27||win&&key is 9 or 68 or 77 or 76;
+ static void PauseForFocus(Session x){
+  x.requireSameEditor=true;
+  Recheck(x,0); // also invalidates an asynchronous probe already in progress
+ }
+ static FocusDecision RecordingFocus(Session x,nint front,nint active,long now){
+  // Reject a late provider reply even when the original HWND is already back.
+  if(x.selectionMiss>0&&now-x.missingSince>=FocusAcquisition.RecordingGrace)return FocusDecision.Stop;
+  var result=FocusAcquisition.Check(x.window,x.focus,front,active,now,ref x.focusGap,recording:true);
+  if(result==FocusDecision.Wait&&!x.requireSameEditor)PauseForFocus(x);
+  if(result==FocusDecision.Recheck){x.Protect();PauseForFocus(x);}
+  return result;
+ }
  bool GuardFocus(Session x){
   if(session!=x||x.stopped)return false;
   nint front=GetForegroundWindow();
   nint active=front==x.window?ActiveEditor(x):0;
-  switch(FocusAcquisition.Check(x.window,x.focus,front,active,Environment.TickCount64,ref x.focusGap)){
-   case FocusDecision.Ready:return true;
-   case FocusDecision.Recheck:x.Protect();Recheck(x,0);return true;
-   case FocusDecision.Wait:x.verify=true;return false;
+  switch(RecordingFocus(x,front,active,Environment.TickCount64)){
+   case FocusDecision.Ready:case FocusDecision.Recheck:return true;
+   case FocusDecision.Wait:return false;
    default:EndAfterFocusLoss(x);return false;
   }
  }
@@ -430,11 +447,20 @@ partial class Live:Form{
  // after manual key input. An actual IMM composition or selection has no timeout.
  bool Editing(Session x)=>x.target?.Selected==true||x.WaitForIme(x.target)||Environment.TickCount64<x.edit.ResumeAt||
     (Down(1)&&status?.Dragging!=true)||Down(2)||Down(4)||Mod()||Composing(x.focus);
- static bool RetryMissingEditor(Session x,EditorTarget observed,ChatClick click){
-  if(observed!=null||x.target==null||!x.target.MatchesClick(click)||x.selectionMiss>=2)return false;
-  // Recheck also blocks Flush. Never use a cached editor for a write during a gap.
-  Recheck(x,++x.selectionMiss==1?32:68);
+ static bool RetryMissingEditor(Session x,EditorTarget observed,ChatClick click,long now){
+  if(observed!=null||x.target==null||!x.target.MatchesClick(click))return false;
+  if(x.selectionMiss==0)x.missingSince=now;
+  long left=FocusAcquisition.RecordingGrace-(now-x.missingSince);
+  if(left<=0)return false;
+  x.requireSameEditor=true;
+  Recheck(x,(int)Math.Min(left,Math.Min(150,32*++x.selectionMiss)));
   return true;
+ }
+ static bool MatchingProbe(Session x,EditorTarget current,ChatClick click)=>
+    current!=null&&x.target.SameAs(current)&&current.MatchesClick(click);
+ static void ProbeSucceeded(Session x,EditorTarget target){
+  x.replacement=null;x.selectionMiss=0;x.missingSince=0;x.requireSameEditor=false;
+  x.target=target;x.verify=false;
  }
  async void Verify(Session x){
   if(x.checking||x.stopped||session!=x)return;
@@ -446,10 +472,9 @@ partial class Live:Form{
     if(session!=x||x.stopped)return;
     if(!GuardFocus(x))return;
     if(version!=x.checkVersion)return;
-    if(RetryMissingEditor(x,fbCurrent,chatClick))return;
-    if(!x.target.SameAs(fbCurrent)||!fbCurrent.MatchesClick(chatClick)){EndAfterFocusLoss(x);return;}
-    x.replacement=null;x.selectionMiss=0;
-    x.target=fbCurrent;x.verify=false;
+    if(RetryMissingEditor(x,fbCurrent,chatClick,Environment.TickCount64))return;
+    if(!MatchingProbe(x,fbCurrent,chatClick)){EndAfterFocusLoss(x);return;}
+    ProbeSucceeded(x,fbCurrent);
     x.lastChecked=Environment.TickCount64;
     x.nextCheck=x.lastChecked+220;
     bool fbComposing=Composing(x.focus);
@@ -463,7 +488,8 @@ partial class Live:Form{
    if(session!=x||x.stopped)return;
    if(!GuardFocus(x))return;
    if(version!=x.checkVersion)return;
-   if(RetryMissingEditor(x,current,chatClick))return;
+   if(RetryMissingEditor(x,current,chatClick,Environment.TickCount64))return;
+   if(x.requireSameEditor&&!MatchingProbe(x,current,chatClick)){EndAfterFocusLoss(x);return;}
    if(!x.target.SameAs(current)){
     if(!x.target.SameSlot(current)||Environment.TickCount64-x.movedAt<650){EndAfterFocusLoss(x);return;}
     // A renderer may replace its DOM node in place. Confirm twice, and
@@ -472,7 +498,6 @@ partial class Live:Form{
     if(!x.replacement.SameAs(current)){EndAfterFocusLoss(x);return;}
     x.Protect();x.deleted.Clear();ForgetCorrection(x);
    }
-   x.replacement=null;x.selectionMiss=0;
    if(current.Offset>=0&&x.expectedOffset>=0&&current.Offset!=x.expectedOffset)x.Protect();
    x.expectedOffset=current.Offset;
    bool previousIme=x.WaitForIme(x.target);
@@ -480,7 +505,7 @@ partial class Live:Form{
    bool committed=retired||previousIme&&!x.WaitForIme(current);
    if(!current.Composing)x.ResetImeHint();
    if(committed||current.Selected||x.WaitForIme(current))x.Protect(70);
-   x.target=current;x.verify=false;
+   ProbeSucceeded(x,current);
    x.lastChecked=Environment.TickCount64;
    x.nextCheck=x.lastChecked+(current.Selected||x.WaitForIme(current)?74:x.written==0&&x.clock.ElapsedMilliseconds<3800?115:210);
    if(committed)Recheck(x,55);
@@ -489,13 +514,14 @@ partial class Live:Form{
    Flush(x,true);
   }catch{
    if(session==x&&!x.stopped&&version==x.checkVersion){
-    if(x.selectionMiss++==0)Recheck(x,38);else EndAfterFocusLoss(x);
+    if(GuardFocus(x)&&version==x.checkVersion&&!RetryMissingEditor(x,null,chatClick,Environment.TickCount64))EndAfterFocusLoss(x);
    }
   }
   finally{x.checking=false;}
  }
  void Cancel(bool settle=false) {
   if(session is not {} x)return;
+  if(x.target?.ClawChat==true&&chatClick?.View==x.focus&&GetForegroundWindow()!=x.window)chatClick=null;
   session=null;tick.Stop();recordingFlag.Reset();
   x.Stop(settle);
   if(!exiting&&!sessionLocked&&!sleeping&&Local.Current.KeepHistory&&x.historyText!=null){

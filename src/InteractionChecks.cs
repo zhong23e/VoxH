@@ -136,18 +136,20 @@ partial class Live {
             EditorTarget.CanProbeTextChild(true,true,false,false)&&EditorTarget.CanProbeTextChild(true,false,false,true)&&
             !EditorTarget.CanProbeTextChild(false,true,true,true)&&!EditorTarget.CanProbeTextChild(true,false,false,false));
         foreach(var candidate in new[]{msgBox,kg,fb}){
-            using var probe=new Session(new()){target=candidate,started=true,ready=1};
-            Check("temporary provider gap blocks writing and allows two retries "+candidate.Id[0],
-                RetryMissingEditor(probe,null,click)&&probe.verify&&probe.checkVersion==1&&
-                RetryMissingEditor(probe,null,click)&&probe.verify&&probe.checkVersion==2&&
-                !RetryMissingEditor(probe,null,click));
-            probe.selectionMiss=0;
+            using var probe=new Session(new()){target=candidate,started=true,ready=1,window=12,focus=39};
+            Check("temporary provider gap blocks writing and bounds retries "+candidate.Id[0],
+                RetryMissingEditor(probe,null,click,1000)&&probe.verify&&probe.checkVersion==1&&
+                RetryMissingEditor(probe,null,click,1060)&&probe.verify&&probe.checkVersion==2&&
+                RetryMissingEditor(probe,null,click,1440)&&probe.requireSameEditor&&
+                RecordingFocus(probe,12,39,1599)==FocusDecision.Ready&&probe.verify&&
+                RecordingFocus(probe,12,39,1600)==FocusDecision.Stop&&!RetryMissingEditor(probe,null,click,1600));
+            ProbeSucceeded(probe,candidate);
             Check("different editor never enters retry "+candidate.Id[0],
-                !RetryMissingEditor(probe,new EditorTarget([77],new(0,0,100,100)),click));
+                !RetryMissingEditor(probe,new EditorTarget([77],new(0,0,100,100)),click,1700));
         }
         using(var probe=new Session(new()){target=msgBox,started=true}){
             Check("new ClawChat click never revives the old session",
-                !RetryMissingEditor(probe,null,null)&&!RetryMissingEditor(probe,null,click with{Time=710}));
+                !RetryMissingEditor(probe,null,null,100)&&!RetryMissingEditor(probe,null,click with{Time=710},100));
         }
         Check("ClawChat explicit host and append-only at 150% DPI",ClawHost("clawchat")&&!ClawHost("Flutter")&&
             msgBox is {ClawChat:true,Fallback:true,Search:false}&&msgBox.Tail(39,5)==null);
@@ -173,6 +175,70 @@ partial class Live {
         press.Begin(39,click.Point,true);press.Clear();
         Check("ClawChat switch during click rejected",press.End(39,click.Point,true,100,144)==null);
         var writtenClick=msgBox.AfterChatWrite(click,3100);
+        var afterEnter=AfterChatKey(writtenClick,13,false,false,false,false,12,3400);
+        var nextMessage=Chat(0,0,at:afterEnter,now:3550);
+        Check("ClawChat Enter stops output but keeps a verified location for Win+H without a click",
+            IsStopKey(13,false)&&afterEnter is {Submitted:true}&&nextMessage is {ClawChat:true}&&
+            !msgBox.MatchesClick(afterEnter)&&nextMessage.MatchesClick(afterEnter));
+        Check("ClawChat Enter cannot create evidence, use another window or override search",
+            AfterChatKey(firstClick,13,false,false,false,false,12,3400)==null&&
+            AfterChatKey(writtenClick,13,false,false,false,false,13,3400)==null&&
+            AfterChatKey(writtenClick,13,false,false,false,true,12,3400)==null&&
+            AfterChatKey(writtenClick,13,false,false,false,false,12,63101)==null&&
+            Chat(186,119,at:afterEnter,now:3600)==null&&Chat(0,0,at:afterEnter,now:63101)==null&&
+            EditorTarget.ChatIdentity(12,8,new(334,228,1578,1200),144,new(621,1173),afterEnter,true,3600)==null);
+        var secondWrite=nextMessage.AfterChatWrite(afterEnter,4400);
+        var third=AfterChatKey(secondWrite,13,true,false,false,false,12,4550);
+        Check("ClawChat repeated send cycles rebind and do not refresh on key repeat",
+            third!=null&&Chat(0,0,at:third,now:4700)!=null&&
+            AfterChatKey(third,13,false,false,false,false,12,4800)==third&&
+            AfterChatKey(third,9,false,false,false,false,12,5000)==null);
+        var marker=writtenClick;
+        int sentCount=0;
+        for(uint i=0;i<1000;i++){
+            uint time=4000+i*1200;
+            var submitted=AfterChatKey(marker,13,false,false,false,false,12,time);
+            if(submitted==null||Chat(0,0,at:submitted,now:time+100) is not {} box)break;
+            using var voice=new Session(new()){started=true,target=box,ready=1};
+            long stamp=Environment.TickCount64;
+            if(!voice.Receive(voice,"下一段",1,true)||
+                voice.PlanOutput(voice,stamp) is not {erase:0,add:"下一段"} append)break;
+            voice.Wrote(append.text,append.erase,append.add,stamp);
+            marker=box.AfterChatWrite(submitted,time+900);
+            voice.CloseOutput(false,true);
+            if(voice.Receive(voice,"迟到的上一段",2,true))break;
+            sentCount++;
+        }
+        Check("ClawChat 1000 Enter and restart cycles reject late results",sentCount==1000);
+        press.Begin(39,new(1855,1383),false,writtenClick);
+        var sentByMouse=press.End(39,new(1854,1384),false,3600,144);
+        press.Begin(39,new(1807,1383),false,writtenClick);
+        var menuClick=press.End(39,new(1807,1383),false,3700,144);
+        Check("ClawChat send arrow preserves verified editor, adjacent menu does not",
+            sentByMouse is {Submitted:true}&&Chat(0,0,at:sentByMouse,now:3900)!=null&&
+            Chat(0,0,at:menuClick,now:3900)==null);
+        using(var recording=new Session(new()){window=12,focus=39,started=true,target=msgBox}){
+            Check("queued background activation does not discard the active Flutter click",
+                !ForgetChatWindow(12,88,12,null)&&!ForgetChatWindow(12,88,88,recording)&&
+                ForgetChatWindow(12,88,88,null));
+            int oldVersion=recording.checkVersion;
+            Check("popup suspends writing, retains pending speech and invalidates in-flight check",
+                RecordingFocus(recording,88,0,1000)==FocusDecision.Wait&&recording.verify&&
+                recording.checkVersion!=oldVersion&&recording.Receive(recording,"继续听写",1,true)&&
+                RecordingFocus(recording,0,0,1200)==FocusDecision.Wait&&recording.verify&&
+                RecordingFocus(recording,12,39,1440)==FocusDecision.Recheck&&recording.verify&&
+                recording.requireSameEditor&&!MatchingProbe(recording,kg,click)&&
+                !MatchingProbe(recording,msgBox,afterEnter)&&MatchingProbe(recording,Chat(),click));
+            ProbeSucceeded(recording,Chat());
+            Check("popup recovery resumes on original field with undelivered text",
+                RecordingFocus(recording,12,39,1450)==FocusDecision.Ready&&!recording.verify&&
+                !recording.requireSameEditor&&recording.PlanOutput(recording,Environment.TickCount64) is {erase:0,add:"继续听写"});
+            Check("deliberate switches, changed child and sustained focus loss still stop",
+                SwitchesWindow(9,true,false)&&SwitchesWindow(68,false,true)&&
+                RecordingFocus(recording,12,40,1500)==FocusDecision.Stop&&
+                RecordingFocus(recording,88,0,1600)==FocusDecision.Wait&&
+                RecordingFocus(recording,88,0,2200)==FocusDecision.Stop);
+        }
         press.Begin(39,new(1102,1387),false,writtenClick);
         var again=press.End(39,new(1102,1387),false,9000,144);
         var secondBox=Chat(0,0,at:again,now:9500);

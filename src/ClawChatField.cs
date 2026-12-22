@@ -5,10 +5,18 @@ partial class Live {
  // Flutter's IME marker can stay at the start of the line after text is
  // appended. Use it to identify the region, never as a text offset.
  internal sealed record ChatWrite(int Window,int Pid,Rectangle View,int Dpi,uint Time);
- internal sealed record ChatClick(nint View,Point Point,uint Time,bool TextCursor=false,ChatWrite LastWrite=null){
+ internal sealed record ChatClick(nint View,Point Point,uint Time,bool TextCursor=false,ChatWrite LastWrite=null,bool Submitted=false){
   public bool Recent(uint now)=>unchecked(now-Time)<=30000;
   public bool Continuing(nint window,int pid,Rectangle view,uint dpi,uint now)=>LastWrite is {} last&&
       last.Window==(int)window&&last.Pid==pid&&last.View==view&&last.Dpi==dpi&&unchecked(now-last.Time)<=60000;
+  // An Enter after a real write ends that session. Carry only the verified
+  // location into the next probe, never the text or the old session identity.
+  public ChatClick AfterSend(nint window,uint now){
+   if(LastWrite is not {} last||window==0||last.Window!=(int)window||
+      unchecked(now-last.Time)>60000)return null;
+   if(Submitted)return this;
+   return this with{Time=now,TextCursor=false,Submitted=true};
+  }
  }
  static volatile ChatClick chatClick;
  // Invalidate an in-flight restore even when a click or a round trip to
@@ -19,25 +27,39 @@ partial class Live {
  // and selection gestures can move to another control without changing HWND.
  static bool LeavesChat(int key,bool command,bool shift)=>command||key is 9 or 13 or 27 or >=112 and <=135||
     shift&&key is >=33 and <=40;
+ static ChatClick AfterChatKey(ChatClick click,int key,bool ctrl,bool altOrWin,bool shift,bool injected,nint front,uint now){
+  if(key==13&&!injected&&!altOrWin&&!shift)return click.AfterSend(front,now);
+  return LeavesChat(key,ctrl||altOrWin,shift)?null:click;
+ }
  internal sealed class ChatPress {
   nint view;
   Point origin;
   bool beam;
-  ChatWrite prior;
+  ChatClick prior;
   public void Begin(nint h,Point pt,bool text,ChatClick previous=null){
    view=h;origin=pt;beam=text;
-   prior=previous?.View==h?previous.LastWrite:null;
+   prior=previous?.View==h?previous:null;
   }
   public void Clear(){view=0;prior=null;}
   public ChatClick End(nint h,Point pt,bool text,uint time,uint dpi){
-   var down=view;var write=prior;Clear();
+   var down=view;var previous=prior;Clear();
    if(h==0||down!=h||dpi==0)return null;
    int tolerance=(int)Math.Ceiling(7*dpi/96d);
    if(Math.Abs(pt.X-origin.X)>tolerance||Math.Abs(pt.Y-origin.Y)>tolerance)return null;
-   return new(h,pt,time,beam||text,write);
+   if(previous?.LastWrite is {} last&&last.Dpi==dpi){
+    // Only the send arrow, never the adjacent menu/emoji buttons.
+    bool OnArrow(Point p)=>Math.Abs(last.View.Right-p.X-38*dpi/96d)<=10*dpi/96d&&
+                          Math.Abs(last.View.Bottom-p.Y-30*dpi/96d)<=10*dpi/96d;
+    if(OnArrow(origin)&&OnArrow(pt))return previous.AfterSend(last.Window,time);
+   }
+   return new(h,pt,time,beam||text,previous?.LastWrite);
   }
  }
+ static bool ForgetChatWindow(nint owner,nint reported,nint actual,Session active)=>
+    owner!=0&&reported!=owner&&actual!=owner&&
+    !(active is {started:true,stopped:false,target.ClawChat:true}&&active.window==owner);
  sealed class ChatClicks:IDisposable {
+  readonly Live engine;
   delegate void WinEvent(nint hook,uint kind,nint h,int obj,int child,uint thread,uint time);
   [DllImport("user32")]static extern nint SetWinEventHook(uint first,uint last,nint mod,WinEvent cb,uint pid,uint thread,uint flags);
   [DllImport("user32")]static extern bool UnhookWinEvent(nint h);
@@ -46,7 +68,8 @@ partial class Live {
   readonly nint capture,foreground;
   readonly ChatPress press=new();
   nint owner;
-  public ChatClicks(){
+  public ChatClicks(Live live=null){
+   engine=live;
    callback=Changed;
    foreground=SetWinEventHook(Foreground,Foreground,0,callback,0,0,0);
    if(foreground!=0)capture=SetWinEventHook(CaptureStart,CaptureEnd,0,callback,0,0,0);
@@ -54,17 +77,26 @@ partial class Live {
   void Changed(nint hook,uint kind,nint h,int obj,int child,uint thread,uint time){
    if(kind==Foreground||kind==CaptureStart)Interlocked.Increment(ref focusChanges);
    if(kind==Foreground){
-    if(h!=owner){chatClick=null;press.Clear();owner=0;}
+    // WinEvents are queued. A notification about a background window
+    // may arrive after the original window is already active again.
+    var active=engine?.session;
+    var front=GetForegroundWindow();
+    if(active is {started:true,stopped:false}&&(h!=active.window||front!=active.window))
+     PauseForFocus(active);
+    if(ForgetChatWindow(owner,h,front,active)){chatClick=null;press.Clear();owner=0;}
     return;
    }
    if(h==0||!EditorTarget.FlutterView(h))return;
+   var root=EditorTarget.ChatRoot(h);
+   if(root==0||root!=GetForegroundWindow())return;
+   if(engine?.session is {started:true,stopped:false} recording&&recording.window!=root)return;
    if(kind==CaptureStart){
     var previous=chatClick;chatClick=null;press.Clear();
-    owner=EditorTarget.ChatRoot(h);
-    if(owner!=0&&EditorTarget.ChatPointer(h,out var start,out bool text))press.Begin(h,start,text,previous);
+    owner=root;
+    if(EditorTarget.ChatPointer(h,out var start,out bool text))press.Begin(h,start,text,previous);
     return;
    }
-   if(owner==0||!EditorTarget.ChatPointer(h,out var pt,out bool beam)){press.Clear();return;}
+   if(owner!=root||!EditorTarget.ChatPointer(h,out var pt,out bool beam)){press.Clear();return;}
    var click=press.End(h,pt,beam,time,EditorTarget.ChatDpi(h));
    if(click==null||owner!=GetForegroundWindow())return;
    var app=AppName(owner);
@@ -111,7 +143,7 @@ sealed partial record EditorTarget {
  internal bool MatchesClick(Live.ChatClick click)=>!ClawChat||click!=null&&Id[3]==(int)click.View&&Id[4]==(int)click.Time;
  internal Live.ChatClick AfterChatWrite(Live.ChatClick click,uint now){
   if(!ClawChat||!MatchesClick(click))return click;
-  return click with{LastWrite=new(Id[2],Id[1],new(Id[5],Id[6],Id[7],Id[8]),Id[9],now)};
+  return click with{Submitted=false,LastWrite=new(Id[2],Id[1],new(Id[5],Id[6],Id[7],Id[8]),Id[9],now)};
  }
  internal static EditorTarget ReadChat(nint window,nint focus,int pid,Point caret,Live.ChatClick click,bool starting){
   if(!FlutterView(focus)||WindowClass(window)!="FLUTTER_RUNNER_WIN32_WINDOW"||
@@ -141,6 +173,7 @@ sealed partial record EditorTarget {
   // After a write, Flutter can hide the IME marker. A short-lived receipt
   // contains only window geometry. It never overrides a conflicting caret.
   bool continuing=click.Continuing(window,pid,view,dpi,now);
+  if(click.Submitted&&!continuing)return null;
   if(caret.IsEmpty){
    if(fromBottom<Px(12)||fromBottom>Px(48)||!continuing&&(!click.TextCursor||starting&&!click.Recent(now)))return null;
   }else if(!box.Contains(position)||starting&&!continuing&&view.Bottom-position.Y>Px(80))return null;

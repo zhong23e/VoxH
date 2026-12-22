@@ -63,6 +63,14 @@ static class FocusChecks {
         gap=0;
         Record("other field",Check(11,22,550)==FocusDecision.Stop);
         Record("other window",Check(12,21,570)==FocusDecision.Stop);
+        FocusDecision During(int window,int focus,long time)=>FocusAcquisition.Check(11,21,window,focus,time,ref gap,recording:true);
+        Record("popup before deadline",During(12,0,1000)==FocusDecision.Wait&&
+            During(11,0,1250)==FocusDecision.Wait&&During(11,21,1599)==FocusDecision.Recheck&&
+            During(11,21,1600)==FocusDecision.Ready);
+        Record("popup changed field",During(0,0,1800)==FocusDecision.Wait&&During(11,22,1801)==FocusDecision.Stop);
+        gap=0;
+        Record("popup at deadline",During(12,0,2000)==FocusDecision.Wait&&During(0,0,2599)==FocusDecision.Wait&&
+            During(11,21,2600)==FocusDecision.Stop);
         return failures;
     }
 }

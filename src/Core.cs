@@ -102,6 +102,8 @@ sealed partial class Session:IDisposable {
     public bool startSound;
     public long nextCheck,focusMs,connected,ready,heard,written;
     public int checkVersion,selectionMiss;
+    public long missingSince;
+    public bool requireSameEditor;
     public bool retried,reused,attemptedCloud;
     public volatile bool offline,muted,changingMic;
     public string notice;

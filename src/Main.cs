@@ -74,8 +74,8 @@ partial class Live {
   using var mutex=new Mutex(true,@"Local\ZhongVoice_1",out bool first);
   if(!first){if(!args.Contains("/quiet"))signal.Set();return 0;}
   ApplicationConfiguration.Initialize();
-  using var clicks=new ChatClicks();
   using var live=new Live();
+  using var clicks=new ChatClicks(live);
   var listener=ThreadPool.RegisterWaitForSingleObject(signal,(_,_)=>{
     try{if(!live.IsDisposed)live.BeginInvoke(live.Settings);}catch(InvalidOperationException){}
   },null,Timeout.Infinite,false);
