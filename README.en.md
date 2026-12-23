@@ -110,6 +110,6 @@ On Windows x64, install Git, PowerShell 7, the .NET 8 SDK and x64 TlbImp from th
 .\build.ps1 -Lite -Test
 ```
 
-[Build and test](docs/BUILD.md) · [Troubleshooting](docs/INSTALL.md) · [Full manual (中文)](src/README.md) · [Contribute](CONTRIBUTING.md) · [Release process](docs/RELEASE.md) · [Report an issue](https://github.com/zhong23e/VoxH/issues/new/choose)
+[Build and test](docs/BUILD.md) · [Code signing policy](docs/CODE-SIGNING.md) · [Troubleshooting](docs/INSTALL.md) · [Full manual (中文)](src/README.md) · [Contribute](CONTRIBUTING.md) · [Release process](docs/RELEASE.md) · [Report an issue](https://github.com/zhong23e/VoxH/issues/new/choose)
 
 © 2026 VoxH contributors · VoxH code is licensed under [MIT](LICENSE). Credits to [VoicePaste](https://github.com/that-yolanda/voicepaste) for the cues and overlay design, and [X-ASR](https://github.com/Gilgamesh-J/X-ASR) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for offline recognition. [Third-party terms](Notices/NOTICE.txt) still apply.
