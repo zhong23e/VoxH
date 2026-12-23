@@ -110,6 +110,6 @@ Windows x64 开发机需要 Git、PowerShell 7、.NET 8 SDK 和 .NET Framework 4
 .\build.ps1 -Lite -Test
 ```
 
-[构建与测试](docs/BUILD.md) · [故障排查](docs/INSTALL.md) · [详细手册](src/README.md) · [贡献指南](CONTRIBUTING.md) · [发布流程](docs/RELEASE.md) · [反馈问题](https://github.com/zhong23e/VoxH/issues/new/choose)
+[构建与测试](docs/BUILD.md) · [代码签名策略 Code signing policy](docs/CODE-SIGNING.md) · [故障排查](docs/INSTALL.md) · [详细手册](src/README.md) · [贡献指南](CONTRIBUTING.md) · [发布流程](docs/RELEASE.md) · [反馈问题](https://github.com/zhong23e/VoxH/issues/new/choose)
 
 © 2026 VoxH contributors · 自有代码使用 [MIT](LICENSE)。感谢 [VoicePaste](https://github.com/that-yolanda/voicepaste) 的音效和悬浮栏设计、[X-ASR](https://github.com/Gilgamesh-J/X-ASR) 与 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 的离线识别支持。第三方组件保留[各自许可](Notices/NOTICE.txt)。
