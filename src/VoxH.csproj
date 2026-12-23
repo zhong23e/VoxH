@@ -3,7 +3,11 @@
 <OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
 <ImplicitUsings>enable</ImplicitUsings><PlatformTarget>x64</PlatformTarget><RuntimeIdentifier>win-x64</RuntimeIdentifier>
 <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-<AssemblyName>VoxH</AssemblyName><AssemblyTitle>VoxH 引擎</AssemblyTitle><Product>VoxH</Product><Company>Zhong</Company><Version>5.0.1</Version>
+<AssemblyName>VoxH</AssemblyName><AssemblyTitle>VoxH 引擎</AssemblyTitle><Product>VoxH</Product><Company>VoxH</Company><Authors>VoxH</Authors>
+<Copyright>Copyright (c) 2026 VoxH contributors</Copyright><Description>Real-time voice typing for Windows</Description>
+<Version>5.0.1</Version><AssemblyVersion>5.0.1.0</AssemblyVersion><FileVersion>5.0.1.0</FileVersion><InformationalVersion>5.0.1</InformationalVersion>
+<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+<RepositoryUrl>https://github.com/zhong23e/VoxH</RepositoryUrl><RepositoryType>git</RepositoryType>
 <ApplicationIcon Condition="Exists('VoxH.ico')">VoxH.ico</ApplicationIcon>
 <SelfContained>false</SelfContained><PublishSingleFile>true</PublishSingleFile><DebugType>none</DebugType>
 </PropertyGroup>

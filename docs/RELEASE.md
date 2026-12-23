@@ -37,6 +37,21 @@ Start from the reviewed source archive, including dotfiles. Keep installed binar
 
 6. GitHub CLI 会向 `zhong23e/VoxH` 上传六个文件并生成未发布的预发布草稿。检查标签、说明、包名、隐私和下载内容，手动决定何时公开。发布后用新的 Windows 账户复测两个 README 的下载和 Agent 安装。The explicit upload creates a [draft](https://cli.github.com/manual/gh_release_create). Review before manually publishing. Check the real public links afterwards.
 
+## 标签构建工作流 · Tag build workflow
+
+为满足 SignPath Foundation「仅对可验证 CI 构建产物签名」的技术要求，仓库提供只读权限（`contents: read`）的发布构建工作流 [`.github/workflows/release.yml`](../.github/workflows/release.yml)，所有第三方 Action 均与 [`windows.yml`](../.github/workflows/windows.yml) 一致钉住 commit SHA。
+
+- **触发方式**　推送与三个 `.csproj` 中 `<Version>` 完全一致的 `v*.*.*` 标签（如 `v5.0.1`）时自动运行；也可在 GitHub Actions 页面选择 **Release Build → Run workflow**（`workflow_dispatch`）手动触发构建自检。若 Git 标签与 `.csproj` 的 `Version` 不一致，工作流会立即报错退出，防止签错版本。
+- **构建步骤与产物位置**　工作流在 `windows-2022` 上先运行 `tools/Check-Project.ps1` 及元数据校验，再执行 `build.ps1 -Lite -Test -Package`，随后安装与 `src/VoxH.csproj` 一致钉住 `1.2.161` 版本的 Velopack `vpk` 工具打包安装程序和便携包，并按 `Prepare-Release.ps1` 相同格式（小写哈希 + 两个空格 + 文件名）生成校验清单。构建完成后，在对应运行记录底部的 **Artifacts** 下载 `VoxH-X.Y.Z-lite-ci`，内含：
+  - `VoxH-X.Y.Z-Lite-Setup.exe`（基于 Lite 构建产物的 Velopack 安装程序）
+  - `VoxH-X.Y.Z-Lite-Portable.zip`（基于 Lite 构建产物的 Velopack 便携压缩包）
+  - `VoxH-X.Y.Z-Lite-win-x64.zip`（`build.ps1 -Lite -Test -Package` 产出的纯便携包）
+  - `SHA256SUMS.txt`（覆盖上述全部上传产物的 SHA-256 校验文件）
+- **手动签名批准与手动发布 Release**　该工作流只上传 Actions 构件，**绝不自动创建或公开 GitHub Release**。接入 SignPath 后，**每次签名均须由审批人在 SignPath 后台手动批准**；发布 GitHub Release 仍由维护者在完成签名、校验与实机核验后手动上传并决定何时公开（见 [代码签名策略](CODE-SIGNING.md)）。
+- **完整离线版的 CI 构建限制**　完整离线版依赖的 `Balanced` ONNX 模型文件（校验值见 [`tools/Balanced.sha256`](../tools/Balanced.sha256)）不在 Git 仓库中，不可将模型塞入仓库，也不伪造缺模型的“完整版”。因此当前 CI 产出的均是基于仓库纯源码 Lite 构建的可签名安装包形态；包含 `VoxH.Offline.exe`、上游原生库与 `Balanced` 模型的完整离线版仍按上文「日常发布」在本机通过 `tools/Prepare-Release.ps1` 构建，其二进制来源与签名范围问题留待提交 SignPath 申请时说明。
+
+Push a matching `vX.Y.Z` tag (or run **Release Build** manually via `workflow_dispatch`) to build signable packages in GitHub Actions on `windows-2022`. Tag mismatches against `<Version>` fail immediately. Download `VoxH-X.Y.Z-lite-ci` (`VoxH-X.Y.Z-Lite-Setup.exe`, `VoxH-X.Y.Z-Lite-Portable.zip`, `VoxH-X.Y.Z-Lite-win-x64.zip`, and `SHA256SUMS.txt`) from the workflow run's **Artifacts** section. The workflow never publishes a GitHub Release automatically, and every SignPath signing request requires manual approval. Because the `Balanced` offline model weights are not stored in Git, CI packages the pure-source Lite build; full offline packages are still built locally and their provenance boundary will be clarified in the SignPath application.
+
 ## 5.0 本地核验 · Local review
 
 - 默认不签名。已配置当前用户签名证书和 SignTool 时，可向构建或打包脚本传入 `-CertificateThumbprint`。先校验签名者，再生成发行校验清单。签名路径需要独立验收。
