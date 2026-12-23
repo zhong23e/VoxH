@@ -1,0 +1,180 @@
+# Verifiable CI release build workflow for SignPath Foundation code signing readiness.
+# - Triggers on v*.*.* version tags or manual workflow_dispatch.
+# - Uploads build outputs as GitHub Actions artifacts ONLY; never creates or publishes a GitHub Release.
+# - SignPath signing approval and GitHub Release publication remain strictly manual.
+# - Limitation: The reviewed Balanced offline ONNX model weights (tools/Balanced.sha256) are intentionally
+#   kept out of this Git repository. Therefore, CI builds the pure-source Lite edition (VoxH.exe and
+#   VoxH.Settings.exe) and packages it with Velopack vpk (pinned to 1.2.161) into signable Setup.exe and
+#   Portable.zip artifacts without counterfeiting a full offline build. The full offline package continues
+#   to be built locally via tools/Prepare-Release.ps1; its provenance boundary will be disclosed when
+#   submitting the SignPath Foundation application.
+name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Verify project consistency, metadata and tag version
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tools/Check-Project.ps1
+
+          $projects = @(
+            'src/VoxH.csproj',
+            'src/Control/VoxH.Settings.csproj',
+            'src/Offline/VoxH.Offline.csproj'
+          )
+          $version = ([xml](Get-Content -LiteralPath 'src/VoxH.csproj' -Raw)).Project.PropertyGroup[0].Version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid csproj Version format: '$version'"
+          }
+          foreach ($proj in $projects) {
+            $xml = [xml](Get-Content -LiteralPath $proj -Raw)
+            $pg = $xml.Project.PropertyGroup[0]
+            if ($pg.Version -cne $version) {
+              throw "Version mismatch in ${proj}: expected '$version', got '$($pg.Version)'"
+            }
+            if ($pg.Product -cne 'VoxH' -or $pg.Company -cne 'VoxH') {
+              throw "Metadata mismatch in ${proj}: Product='$($pg.Product)', Company='$($pg.Company)' (expected 'VoxH')"
+            }
+          }
+
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_REF -like 'refs/tags/*') {
+            $tagName = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { $env:GITHUB_REF -replace '^refs/tags/', '' }
+            $expectedTag = "v$version"
+            if ($tagName -cne $expectedTag) {
+              throw "Git tag '$tagName' does not match csproj Version '$version' (expected '$expectedTag'). Failing to prevent signing a mismatched version."
+            }
+            Write-Host "Verified tag '$tagName' matches csproj Version '$version'."
+          } else {
+            Write-Host "Manual workflow_dispatch on '$($env:GITHUB_REF)'; building csproj Version '$version'."
+          }
+
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build and test Lite edition
+        shell: pwsh
+        run: ./build.ps1 -Lite -Test -Package
+
+      - name: Package signable installer and portable bundle with Velopack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ steps.meta.outputs.version }}'
+          $vpkVersion = '1.2.161'
+
+          $csprojXml = [xml](Get-Content -LiteralPath 'src/VoxH.csproj' -Raw)
+          $pkgVersion = $csprojXml.SelectSingleNode("//PackageReference[@Include='Velopack']/@Version").Value
+          if ($pkgVersion -cne $vpkVersion) {
+            throw "Pinned vpk version '$vpkVersion' does not match Velopack PackageReference '$pkgVersion' in src/VoxH.csproj."
+          }
+
+          $toolDir = Join-Path $env:RUNNER_TEMP "vpk-$vpkVersion"
+          $vpkExe = Join-Path $toolDir 'vpk.exe'
+          if (!(Test-Path -LiteralPath $vpkExe)) {
+            dotnet tool install vpk --tool-path $toolDir --version $vpkVersion
+            if ($LASTEXITCODE -ne 0) {
+              throw "Unable to install vpk $vpkVersion"
+            }
+          }
+
+          $packDir = Join-Path (Get-Location).Path 'build-lite'
+          $allowed = @(
+            'VoxH.exe',
+            'VoxH.Settings.exe',
+            'LICENSE',
+            'README.md',
+            'VoxH-Graphite.ico',
+            'VoxH-White.ico'
+          )
+          Get-ChildItem -LiteralPath 'Notices' -File -Filter '*.txt' | ForEach-Object {
+            $allowed += "Notices\$($_.Name)"
+          }
+          foreach ($item in Get-ChildItem -LiteralPath $packDir -Recurse -Force) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+              throw "Link in build-lite: $($item.FullName)"
+            }
+            if (!$item.PSIsContainer) {
+              $rel = $item.FullName.Substring($packDir.Length + 1)
+              if ($rel -notin $allowed) {
+                throw "Unexpected file in build-lite: $rel"
+              }
+            }
+          }
+
+          $channelDir = Join-Path (Get-Location).Path "release\channel-lite-$version"
+          & $vpkExe pack `
+            --packId VoxH `
+            --packTitle VoxH `
+            --packAuthors VoxH `
+            --packVersion $version `
+            --packDir $packDir `
+            --mainExe VoxH.exe `
+            --runtime win-x64 `
+            --icon 'src\VoxH-Inverse.ico' `
+            --framework 'net8-x64-desktop,webview2' `
+            --outputDir $channelDir
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Velopack packaging failed.'
+          }
+
+      - name: Stage release artifacts and generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ steps.meta.outputs.version }}'
+          $name = "VoxH-$version"
+          $channelDir = "release/channel-lite-$version"
+          $stageDir = "release/ci-v$version"
+
+          if (Test-Path -LiteralPath $stageDir) {
+            Remove-Item -LiteralPath $stageDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+          Copy-Item -LiteralPath "$channelDir/VoxH-win-Setup.exe" -Destination "$stageDir/$name-Lite-Setup.exe"
+          Copy-Item -LiteralPath "$channelDir/VoxH-win-Portable.zip" -Destination "$stageDir/$name-Lite-Portable.zip"
+          Copy-Item -LiteralPath "release/$name-Lite-win-x64.zip" -Destination "$stageDir/$name-Lite-win-x64.zip"
+
+          $files = @(Get-ChildItem -LiteralPath $stageDir -File | Sort-Object Name)
+          if ($files.Count -ne 3) {
+            throw "Expected 3 artifacts in $stageDir, found $($files.Count)."
+          }
+          $lines = foreach ($file in $files) {
+            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $file.Name
+          }
+          $lines | Set-Content -LiteralPath "$stageDir/SHA256SUMS.txt" -Encoding ascii
+          Get-Content -LiteralPath "$stageDir/SHA256SUMS.txt"
+
+      - name: Upload release build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VoxH-${{ steps.meta.outputs.version }}-lite-ci
+          path: |
+            release/ci-v${{ steps.meta.outputs.version }}/*
+          if-no-files-found: error
+          retention-days: 30
