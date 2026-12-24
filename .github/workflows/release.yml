@@ -48,13 +48,13 @@ jobs:
             'src/Control/VoxH.Settings.csproj',
             'src/Offline/VoxH.Offline.csproj'
           )
-          $version = ([xml](Get-Content -LiteralPath 'src/VoxH.csproj' -Raw)).Project.PropertyGroup[0].Version
+          $version = (@([xml](Get-Content -LiteralPath 'src/VoxH.csproj' -Raw)).Project.PropertyGroup)[0].Version
           if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "Invalid csproj Version format: '$version'"
           }
           foreach ($proj in $projects) {
             $xml = [xml](Get-Content -LiteralPath $proj -Raw)
-            $pg = $xml.Project.PropertyGroup[0]
+            $pg = @($xml.Project.PropertyGroup)[0]
             if ($pg.Version -cne $version) {
               throw "Version mismatch in ${proj}: expected '$version', got '$($pg.Version)'"
             }
