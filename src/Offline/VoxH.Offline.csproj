@@ -8,11 +8,21 @@
   <SelfContained>false</SelfContained>
   <PublishSingleFile>true</PublishSingleFile>
   <DebugType>none</DebugType>
-  <Version>5.0.1</Version>
+  <AssemblyName>VoxH.Offline</AssemblyName>
   <AssemblyTitle>VoxH 离线识别</AssemblyTitle>
-  <ApplicationIcon>..\VoxH.ico</ApplicationIcon>
   <Product>VoxH</Product>
-  <Company>Zhong</Company>
+  <Company>VoxH</Company>
+  <Authors>VoxH</Authors>
+  <Copyright>Copyright (c) 2026 VoxH contributors</Copyright>
+  <Description>Real-time voice typing for Windows</Description>
+  <Version>5.0.1</Version>
+  <AssemblyVersion>5.0.1.0</AssemblyVersion>
+  <FileVersion>5.0.1.0</FileVersion>
+  <InformationalVersion>5.0.1</InformationalVersion>
+  <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  <RepositoryUrl>https://github.com/zhong23e/VoxH</RepositoryUrl>
+  <RepositoryType>git</RepositoryType>
+  <ApplicationIcon>..\VoxH.ico</ApplicationIcon>
  </PropertyGroup>
  <ItemGroup>
   <Content Include="cpu.conf" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
