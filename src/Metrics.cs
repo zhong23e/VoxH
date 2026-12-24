@@ -33,7 +33,7 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
     };
     public long FromSpeech=>Speech>0&&Written>=Speech?Written-Speech:0;
     public static string Ms(long value)=>value>0?$"{value:N0} ms":"—";
-    public string Route=>Server?"本机服务":Offline?(Cloud?Provider.Label()+"转离线":"本地离线"):Provider!=CloudVendor.Qwen?Provider.Label():Streaming?"千问 Streaming":"千问 Message";
+    public string Route=>Server?(Cloud?"公网 API":"本机服务"):Offline?(Cloud?Provider.Label()+"转离线":"本地离线"):Provider!=CloudVendor.Qwen?Provider.Label():Streaming?"千问 Streaming":"千问 Message";
     public string RouteNote=>Reason switch{
         Handoff.NoKey=>"未配置云端账号，直接使用本地识别",
         Handoff.Unavailable=>"网络不可用或刚发生连续故障，直接使用本地识别",
@@ -46,7 +46,7 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
         _ when Swaps>0=>$"尝试了 {Swaps} 个备用账号，未完成连接",
         _ when Reused&&Ready>0=>"复用了已有连接",
         _ when Retried&&Ready>0=>"重新连接成功",
-        _ when Server=>"本机服务",
+        _ when Server=>Route,
         _ when Offline=>"本地识别",
         _ when Ready>0=>"使用新连接",
         _=>"未完成连接"
@@ -66,7 +66,7 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
 // A switch counts against the attempted cloud, never as a slow local sample.
 sealed record RouteRow(long Count,long Median,long P90,long Failed,long Spread,long LastSuccess=0,int Streak=0);
 static class Routes {
-    public static readonly string[] Names={"千问 Message","千问 Streaming","豆包","Deepgram","自定义","本地","本机服务"};
+    public static readonly string[] Names={"千问 Message","千问 Streaming","豆包","Deepgram","自定义","本地","转写服务"};
     public static int[][] Add(int[][] previous,Sample s){
         int[][] rows=Names.Select((_,i)=>(previous?.ElementAtOrDefault(i)??[]).TakeLast(30).ToArray()).ToArray();
         int at=s.Server?6:!s.Cloud?5:s.Provider==CloudVendor.Qwen?(s.Streaming?1:0):(int)s.Provider+1;
@@ -174,7 +174,7 @@ static class Metrics {
     public static bool StorageError {get;private set;}
     // Called on the UI thread at the end of a session or from the preferences panel.
     public static void Record(Sample s,Options account) {
-        if(s.Cloud)All=AccountStats.Record(All,account,Routes.Outcome(s));
+        if(s.Cloud&&!s.Server)All=AccountStats.Record(All,account,Routes.Outcome(s));
         RefreshAccounts();
         history.Add(s);Last=history.Latest;Speed=history.Snapshot();All=All.Add(s);Comparison=Routes.Summary(All.Outcomes);
         if(Local.Current.SaveStats)PersistSoon();

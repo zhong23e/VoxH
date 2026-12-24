@@ -11,7 +11,7 @@ static class Vendor {
  public static string FileId(this CloudVendor id)=>id switch{
   CloudVendor.Qwen=>"qwen.bin",CloudVendor.Doubao=>"doubao.bin",CloudVendor.Deepgram=>"deepgram.bin",CloudVendor.Custom=>"custom.bin",_=>throw new ArgumentOutOfRangeException(nameof(id))};
 }
-enum RecognitionMode { Auto, Offline, Cloud }
+enum RecognitionMode { Auto, Offline, Cloud, Api }
 enum AppProfile { General, Development, Graphics, Chat, Search, Document }
 enum GlassTheme { Liquid, Frost, Night, Hidden }
 enum Placement { Bottom, Above, Caret, Custom }
@@ -52,11 +52,13 @@ sealed record Options(
  AppRule[] AppRules=null,bool VoiceCommands=false,string CommandMap="",bool Guided=false,bool QuickPhrases=false,string PhraseMap="", int SpeechLanguage=0,bool LocalServer=false,
  string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=true,bool InnerCommas=false,
  MicPreset[] Devices=null,bool PreviewUpdates=false,bool GitHubUpdates=false,bool CorrectionKey=true,
- string Shortcut="",bool FinishKey=false,bool KeepHistory=false){
+ string Shortcut="",bool FinishKey=false,bool KeepHistory=false,string ApiUrl="",string ApiModel="whisper-1"){
  [System.Text.Json.Serialization.JsonIgnore]public string RouteApp{get;init;}="";
  [System.Text.Json.Serialization.JsonIgnore]public string AccountWords{get;init;}="";
  public bool English()=>SpeechLanguage==1;
- public bool UseServer()=>Mode==RecognitionMode.Offline&&LocalServer;
+ public bool PublicApi()=>Mode==RecognitionMode.Api;
+ public bool UseServer()=>PublicApi()||Mode==RecognitionMode.Offline&&LocalServer;
+ public bool UsesCloudAccounts()=>Mode is RecognitionMode.Auto or RecognitionMode.Cloud;
  [System.Text.Json.Serialization.JsonIgnore]public string ScopedWords{get;init;}="" ;
  public string Binding()=>CustomProtocol+"|"+CustomUrl+"|"+CustomModel;
  public bool ValidEndpoint(){
@@ -176,7 +178,7 @@ static class Local {
  internal static void SaveKeys(string dir,IReadOnlyDictionary<CloudVendor,string> changes,Action commit,string binding="",Dictionary<string,byte[]> extra=null){
   var pending=new Dictionary<string,byte[]>();var previous=new Dictionary<string,byte[]>();
   foreach(var (file,bytes) in extra??new()){
-   if(file!="local-asr.bin"&&!System.Text.RegularExpressions.Regex.IsMatch(file,@"\Aaccount-[0-9a-f]{32}\.bin\z"))throw new ArgumentException();
+   if(file is not ("local-asr.bin" or "api-asr.bin")&&!System.Text.RegularExpressions.Regex.IsMatch(file,@"\Aaccount-[0-9a-f]{32}\.bin\z"))throw new ArgumentException();
    pending[Path.Combine(dir,file)]=bytes;
   }
   foreach(var (v,k) in changes){

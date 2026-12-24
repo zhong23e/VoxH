@@ -25,7 +25,7 @@ static class Profiles {
     }
     public static Options Primary(Options raw){
         var resolved=Resolve(raw,Id(raw));
-        return raw.Mode==RecognitionMode.Offline?resolved with{SpeechLanguage=raw.SpeechLanguage,AccountWords="",SendWords=false}:resolved;
+        return !raw.UsesCloudAccounts()?resolved with{SpeechLanguage=raw.SpeechLanguage,AccountWords="",SendWords=false}:resolved;
     }
     public static IEnumerable<Options> Chain(Options raw){
         var first=Primary(raw);yield return first;
@@ -42,13 +42,14 @@ static class Profiles {
         if(string.IsNullOrEmpty(route))return raw;
         var scoped=raw with{RouteApp=app,Fast=false,WarmIdle=false,CloudFallback=false};
         if(route=="local")return scoped with{Mode=RecognitionMode.Offline};
+        if(raw.PublicApi())return raw;
         if(route is "stream" or "message")return scoped with{Provider=CloudVendor.Qwen,AccountId="",Streaming=route=="stream"};
         if(!RouteExists(raw,route))throw new InvalidDataException();
         // Keep global fields intact until Primary applies the chosen account.
         return route is "1" or "2" or "3"?Resolve(scoped,route):scoped with{AccountId=route};
     }
     public static bool Allows(Options raw,Options requested){
-        if(raw.Mode==RecognitionMode.Offline||Blocked(raw,requested.RouteApp))return false;
+        if(!raw.UsesCloudAccounts()||Blocked(raw,requested.RouteApp))return false;
         var selected=RouteFor(raw,requested.RouteApp);
         return selected.Mode!=RecognitionMode.Offline&&Chain(selected).Any(x=>
             Id(x)==Id(requested)&&x.Provider==requested.Provider&&(x.Provider!=CloudVendor.Custom||x.Binding()==requested.Binding()));

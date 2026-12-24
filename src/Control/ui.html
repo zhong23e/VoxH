@@ -1451,9 +1451,9 @@ html:lang(en) .seg-btn{font-size:12px;padding-inline:10px}
 html:lang(en) .guide-center{width:min(100%,530px)}
 html:lang(en) .guide-center h1{font-size:32px}
 html:lang(en) .section-head,html:lang(en) .fx-tools{flex-wrap:wrap;row-gap:8px}
-#server-fields{display:grid;gap:10px;padding-block:8px}
-#server-fields[hidden]{display:none}
-#server-fields label{display:grid;gap:5px;font-size:13px}
+#api-fields,#server-fields{display:grid;gap:10px;padding-block:8px}
+#local-choice[hidden],#api-fields[hidden],#server-fields[hidden]{display:none}
+#api-fields label,#server-fields label{display:grid;gap:5px;font-size:13px}
 #language-switch{float:right}
 #guide-language{margin-right:18px;padding-right:18px;border-right:1px solid currentColor}
 
@@ -1800,9 +1800,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
           <span class="section-title">识别策略</span>
           <span class="section-meta" id="local-model-status">X-ASR · 已安装</span>
         </div>
-        <div class="row"><div class="row-info"><div class="row-title">本地模型</div><div class="row-note">选择自建服务后自动切换到仅本地模式。</div></div>
+        <div class="row" id="local-choice"><div class="row-info"><div class="row-title">本地模型</div><div class="row-note">公网地址请选下方「公网 API」。</div></div>
          <div class="seg" data-seg="localServer"><div class="seg-glider"></div>
-         <button class="seg-btn" data-val="0">内置模型</button><button class="seg-btn" data-val="1">自建服务</button></div></div>
+         <button class="seg-btn" data-val="0">内置模型</button><button class="seg-btn" data-val="1">本机服务</button></div></div>
         <div id="server-fields" hidden>
          <label>本机转写地址<input id="server-url" class="input" maxlength="512" spellcheck="false" placeholder="http://127.0.0.1:8000/v1/audio/transcriptions"></label>
          <label>模型名称<input id="server-model" class="input" maxlength="160" spellcheck="false" placeholder="whisper-1"></label>
@@ -1818,8 +1818,18 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
             <button class="seg-btn" data-val="0">自动切换</button>
             <button class="seg-btn" data-val="1">仅本地</button>
             <button class="seg-btn" data-val="2">仅云端</button>
+            <button class="seg-btn" data-val="3">公网 API</button>
           </div>
           <div class="row-note" id="mode-note">云端连接失败时转为离线，下一次听写再尝试云端</div>
+        </div>
+        <div id="api-fields" hidden>
+          <label>HTTPS 转写地址<input class="input" id="api-url" maxlength="512" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1"></label>
+          <div class="row-note" style="overflow-wrap:anywhere" id="api-target"></div>
+          <label>模型名称<input class="input" id="api-model" maxlength="160" spellcheck="false" placeholder="whisper-1"></label>
+          <label>API Key (Bearer)<input class="input" id="api-key" type="password" autocomplete="off" maxlength="512"></label>
+          <div class="fx-tools"><button class="btn btn-secondary mini" id="test-api">测试公网 API</button>
+          <button class="btn btn-secondary mini" id="remove-api-key" hidden>移除密钥</button>
+          <span class="row-note" id="test-api-note" role="status"></span></div>
         </div>
         <div class="row" id="row-failover">
           <div class="row-info">
@@ -1853,6 +1863,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
           <div class="row-note" id="provider-note"></div>
         </div>
         <div class="row stack" id="custom-row" style="display:none">
+          <button class="btn btn-secondary mini" id="open-api">使用 HTTPS 转写 API</button>
           <div class="row-title">实时协议与鉴权</div>
           <div class="seg full" data-seg="customProtocol">
             <div class="seg-glider"></div>
@@ -2434,6 +2445,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
       <span class="status-text" id="status-text">自动切换 · 千问 ASR 3.1 / 北京</span>
     </div>
     <div class="footer-actions">
+      <span id="save-success" role="status" hidden></span>
       <span class="dirty-hint" id="dirty-hint" style="display:none;">有未保存更改</span>
       <button class="btn btn-ghost" id="btn-cancel" type="button">取消</button>
       <button class="btn btn-primary pristine" id="btn-save" type="button">保存设置</button>
@@ -2502,16 +2514,19 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     return JSON.stringify({
       options: state.options,
       startup: state.startup,
+      apiKeyEdit:!!document.getElementById("api-key").value,removeApiKey:!!state.removeApiKey,
       localKeyEdit:!!document.getElementById("server-key").value,removeServerKey:state.removeServerKey,extras:Object.keys(accountKeys),
       keyEdits: drafts.map(d => d === null ? 0 : d.remove ? -1 : 1),
       positionEdited: state.positionEdited
     });
   }
 
+  let savedTimer;
   function updateDirty() {
     state.dirty = state.baselineSnapshot !== "" && snapshot() !== state.baselineSnapshot;
     const btn = document.getElementById("btn-save");
     const hint = document.getElementById("dirty-hint");
+    if(state.dirty)document.getElementById("save-success").hidden=true;
     btn.classList.toggle("pristine", !state.dirty);
     hint.style.display = state.dirty ? "inline" : "none";
   }
@@ -2642,7 +2657,10 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     document.querySelectorAll(".punct-sym").forEach((el,i)=>el.textContent=(effectiveLanguage()?".,?!":"。，？！")[i]);
     setSegUI("speechLanguage",o.speechLanguage);
     setSegUI("localServer",o.localServer?1:0);
-    document.getElementById("server-fields").hidden=!o.localServer;
+    const api=o.mode===3;
+    document.getElementById("server-fields").hidden=api||!o.localServer;
+    document.getElementById("local-choice").hidden=api;
+    document.getElementById("api-fields").hidden=!api;
     setSegUI("mode", o.mode);
     setSegUI("failoverMs", o.failoverMs);
     setSegUI("provider", o.provider);
@@ -2700,12 +2718,14 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
 
     // Local model availability
     document.getElementById("local-model-status").textContent =
-      o.localServer?"本机服务":state.localAvailable ? "X-ASR · 已安装" : "未安装离线组件";
+      api?"HTTPS · OpenAI compatible":o.localServer?"本机服务":state.localAvailable ? "X-ASR · 已安装" : "未安装离线组件";
     document.querySelector('[data-seg="mode"] [data-val="1"]').disabled=!state.localAvailable&&!o.localServer;
 
     // Dynamic dependency notes & disabled states
     const modeNote = document.getElementById("mode-note");
-    if (o.mode === 1) {
+    if(api){
+      modeNote.textContent=tx("直接填写兼容 OpenAI 的语音转写地址，无需自建服务。停顿时分段上传语音，服务商可能收费。","Use an OpenAI-compatible transcription API. Audio is sent in segments at pauses. Charges may apply.");
+    } else if (o.mode === 1) {
       modeNote.textContent = o.localServer?"仅本机地址，分段发送 WAV，不会切换到云端。":state.localAvailable ? "听写全程在本机处理，暂停云端连接和预热" : "已保留仅本地设置。请使用完整版，或手动选择云端。";
     } else if (o.mode === 2) {
       modeNote.textContent = "只使用选定的云端服务，断网时保留已输入的文字并停止听写";
@@ -2718,15 +2738,15 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     const timeoutRow=document.getElementById("row-failover");
     const override=currentProfile?.timeoutMs||0;
     const fixedLimit=o.mode===2||(!state.localAvailable&&!o.cloudFallback);
-    timeoutRow.classList.toggle("disabled",o.mode===1||fixedLimit||override>0);
-    timeoutRow.querySelector(".row-note").textContent=o.mode===1?tx("仅本地模式不连接云端。","Offline mode does not connect to cloud services."):
+    timeoutRow.classList.toggle("disabled",api||o.mode===1||fixedLimit||override>0);
+    timeoutRow.querySelector(".row-note").textContent=api?tx("公网 API 独立连接，不使用云端账号或备用服务。","The API uses its own connection and key, without fallback."):o.mode===1?tx("仅本地模式不连接云端。","Offline mode does not connect to cloud services."):
       override?tx("当前账号已单独设置为 ","Account override · ")+override+" ms":
       fixedLimit?tx("没有备用路径时最多等待 13 秒。","Allows 13 seconds when no fallback is available."):
       "主账号的连接等待时间。启用备用账号后，整轮最多额外等待 1.8 秒。";
-    document.getElementById("row-fast").classList.toggle("disabled", o.mode === 1);
-    document.getElementById("row-warm").classList.toggle("disabled", o.mode === 1);
+    document.getElementById("row-fast").classList.toggle("disabled", api||o.mode === 1);
+    document.getElementById("row-warm").classList.toggle("disabled", api||o.mode === 1);
     document.getElementById("warm-note").textContent =
-      o.mode === 1 ? "仅本地模式已暂停预热，恢复自动或仅云端后生效"
+      api?tx("公网 API 按需连接，不预热。","The API connects on demand.") : o.mode === 1 ? "仅本地模式已暂停预热，恢复自动或仅云端后生效"
       : o.warmIdle ? "常用时约 45 秒一次，久置后降至 4 分钟，断网或锁屏暂停"
       : "只在启动与听写后预连接一次，空闲时不轮询";
 
@@ -2748,9 +2768,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     // Footer status
     const isLocal = o.mode === 1 || (state.localAvailable && !state.configured && o.mode === 0);
     const dot = document.getElementById("status-dot");
-    dot.classList.toggle("ready", isLocal ? state.localAvailable||o.localServer : state.configured);
+    dot.classList.toggle("ready", api?!!o.apiUrl&&!!o.apiModel:isLocal ? state.localAvailable||o.localServer : state.configured);
     const modelLabel = qwen ? (o.streaming ? "千问 ASR 3.1 Streaming / 北京" : "千问 ASR 3.1 Message / 北京") : o.provider === 1 ? "豆包 ASR 2.0" : o.provider===2?"Deepgram Nova-3":"自定义实时服务";
-    document.getElementById("status-text").textContent = isLocal
+    document.getElementById("status-text").textContent = api?tx("公网 API","Public API")+" · "+o.apiModel:isLocal
       ? (o.localServer?"本机服务":state.localAvailable ? "仅本地 · X-ASR / 中英双语" : "仅本地 · 需安装完整版")
       : `${o.mode === 0 ? "自动切换" : "仅云端"} · ${modelLabel}`;
 
@@ -2941,6 +2961,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
           else if(!state.localAvailable&&state.options.mode===1)state.options.mode=0;
         }else if(name==="mode"){
           state.options.mode=raw;
+          updateCommandLanguage();
         }else if(name==="speechLanguage"){
           state.options.speechLanguage=raw;
           resetLocalProbe();
@@ -3098,11 +3119,18 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
   document.getElementById("btn-cancel").addEventListener("click", () => post({ type: "cancel" }));
   document.getElementById("btn-save").addEventListener("click", () => {
     hideAlert();
+    if(!state.preview){
+      document.getElementById("btn-save").disabled=true;
+      document.getElementById("save-success").hidden=true;
+      document.getElementById("main-scroll").inert=true;
+    }
     post({
       type: "save",
       options: state.options,
       startup: state.startup,
-      serverKey:document.getElementById("server-key").value,removeServerKey:!!state.removeServerKey,
+      apiKey:state.options.mode===3?document.getElementById("api-key").value:"",removeApiKey:state.options.mode===3&&!!state.removeApiKey,
+      serverKey:state.options.mode!==3&&state.options.localServer?document.getElementById("server-key").value:"",
+      removeServerKey:state.options.mode!==3&&state.options.localServer&&!!state.removeServerKey,
       keys: drafts,accountKeys,practice:practiceAfterSave,
       positionEdited: state.positionEdited,
       pendingLeft: document.getElementById("inp-miss").value.trim(),
@@ -3123,8 +3151,25 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
       const msg = event.data;
       if (!msg || !msg.type) return;
 
+      if(msg.saved||msg.type==="saveError"){
+        document.getElementById("btn-save").disabled=false;
+        document.getElementById("main-scroll").inert=false;
+      }
       if(extraMessage(msg))return;
       if (msg.type === "init") {
+        const scroll=document.getElementById("main-scroll");
+        const top=scroll.scrollTop;
+        if(msg.saved){
+          clearTimeout(savedTimer);
+          drafts.fill(null);
+          for(const id of Object.keys(accountKeys))delete accountKeys[id];
+          for(const id of ["api-key","server-key","inp-miss","inp-correct"])document.getElementById(id).value="";
+          state.removeApiKey=state.removeServerKey=state.positionEdited=practiceAfterSave=false;
+          localRevision++;
+          hideAlert();
+          document.getElementById("remove-api-key").textContent=tx("移除密钥","Remove key");
+          document.getElementById("remove-server-key").textContent=tx("移除本地密钥","Remove local key");
+        }
         state.version = msg.version || state.version;
         state.preview = !!msg.preview;
         const updates=document.querySelector('[data-toggle-row="autoUpdate"]');
@@ -3141,14 +3186,23 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         state.localAvailable = !!msg.localAvailable;
         state.license = msg.license || "";
         state.options = Object.assign({}, state.options, msg.options || {});
+        if(msg.saved)showDraft();
         setExtras(msg);
         applyTheme();
         syncAllUI(true);
         state.baselineSnapshot = snapshot();
         updateDirty();
         if (msg.metrics) renderMetrics(msg.metrics);
-        switchTab(msg.initialTab || 0);
-        if(msg.openUpdates&&!msg.firstUse)openDownloads();
+        if(msg.saved){
+          scroll.scrollTop=top;
+          const success=document.getElementById("save-success");
+          success.textContent=tx("已保存","Saved");
+          success.hidden=false;
+          savedTimer=setTimeout(()=>success.hidden=true,2600);
+        }else{
+          switchTab(msg.initialTab || 0);
+          if(msg.openUpdates&&!msg.firstUse)openDownloads();
+        }
         scheduleTryRule(true);
         requestAnimationFrame(() => {
           positionGliders(true);

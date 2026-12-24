@@ -234,7 +234,7 @@ partial class Live:Form{
   bool offlineOnly=Local.Current.Mode==RecognitionMode.Offline;
   string modeText=Local.Current.Mode switch{RecognitionMode.Offline=>"仅本地",RecognitionMode.Cloud=>"仅云端",_=>"自动切换"};
   if(!offlineOnly)modeText+=" · "+Profiles.Name(Profiles.Primary(Local.Current));
-  if(Local.Current.UseServer())modeText="本机服务";
+  if(Local.Current.UseServer())modeText=Local.Current.PublicApi()?"公网 API":"本机服务";
   string detail=Metrics.Last?.Summary??"就绪 · 等待听写";
   var items=new List<TrayMenu.Entry>();
   if(Local.Available()||Local.Current.LocalServer)items.Add(new("仅本地识别",0,()=>SetRoute(offlineOnly?RecognitionMode.Auto:RecognitionMode.Offline),Toggle:true,Checked:offlineOnly));
@@ -429,7 +429,7 @@ partial class Live:Form{
   bool editing=Editing(x);
   Phase phase=x.muted||x.changingMic?Phase.Error:!x.startSound?Phase.Connecting:editing?Phase.Editing:
       x.switchedAt>0&&x.clock.ElapsedMilliseconds-x.switchedAt<260?Phase.Error:
-      x.offline?Phase.Offline:Volatile.Read(ref x.ready)==0?Phase.Connecting:x.WaitingForText?Phase.Waiting:Phase.Listening;
+      x.offline?Phase.Offline:x.cfg.PublicApi()?Phase.Listening:Volatile.Read(ref x.ready)==0?Phase.Connecting:x.WaitingForText?Phase.Waiting:Phase.Listening;
   if(!editing&&x.AtPause&&x.revision.PendingTail(x.pending,x.shown,Environment.TickCount64)
       &&phase is Phase.Listening or Phase.Offline)phase=Phase.Finishing;
   if(x.Finishing)phase=Phase.Finishing;
@@ -438,7 +438,7 @@ partial class Live:Form{
    displayed=phase;
    tray.Text=title+" · "+Language.T(phase switch{Phase.Editing=>"等待编辑",Phase.Offline=>x.cfg.UseServer()?"本机服务":"本地离线",Phase.Waiting=>Language.English?"Waiting for speech results":"等待识别结果",Phase.Connecting=>"连接中",
        Phase.Finishing=>"正在写入尾字",
-       Phase.Error=>x.muted?"麦克风已静音":x.changingMic?"正在恢复麦克风":"正在切换本地识别",_=>x.cfg.Provider.Label()+"云端"});
+       Phase.Error=>x.muted?"麦克风已静音":x.changingMic?"正在恢复麦克风":"正在切换本地识别",_=>x.cfg.PublicApi()?"公网 API":x.cfg.Provider.Label()+"云端"});
   }
   if(!editing)Flush(x);
   else if(x.written==0&&x.pending!=null)x.blocked=true;

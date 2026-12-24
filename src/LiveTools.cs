@@ -41,7 +41,7 @@ partial class Live {
    if(session!=null||Local.Current!=current||Bridge.Check(Bridge.Settings))return;
    try{
     var next=current with{AccountId=o.AccountId,Provider=string.IsNullOrEmpty(o.AccountId)?o.Provider:current.Provider,
-      CloudFallback=false,Mode=current.Mode==RecognitionMode.Offline?RecognitionMode.Auto:current.Mode};
+      CloudFallback=false,Mode=current.UsesCloudAccounts()?current.Mode:RecognitionMode.Auto};
     Local.Save(next);ApplySettings(true);Tip("当前语音账号 · "+Profiles.Name(o)+"。备用云端已关闭。");
    }catch{Tip("切换失败，请在设置中检查账号。");}
   },Dot:Profiles.Id(o)==Profiles.Id(current))).ToArray();

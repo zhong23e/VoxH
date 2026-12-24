@@ -31,7 +31,7 @@ sealed partial class WebSettingsForm : Form {
     static string ThemeFile => Path.Combine(Local.Home, "ui-theme.txt");
 
     readonly bool renderMode;
-    readonly Options initial;
+    Options initial;
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     TaskCompletionSource<bool> webReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<bool> renderStepDone;
@@ -343,19 +343,20 @@ sealed partial class WebSettingsForm : Form {
         }
     }
 
-    void SendInitialState() {
+    void SendInitialState(bool saved=false) {
         string version = Assembly.GetExecutingAssembly().GetName().Version is { } v
             ? $"{v.Major}.{v.Minor}.{v.Build}"
             : "5.0.1";
         int initialTab = !Local.Configured && !renderMode && initial.Mode == RecognitionMode.Cloud ? 1 : 0;
         Post(new {
-            type = "init",
+            type = "init", saved,
             version,
             initialTab,
             openUpdates=!renderMode&&Environment.GetCommandLineArgs().Contains("/updates"),
             preview = renderMode,
             firstUse = !renderMode && Local.FirstUse,
-            commandDefaults=VoiceActions.Defaults,englishCommands=VoiceActions.EnglishDefaults,hasServerKey=!renderMode&&LocalEndpoint.HasKey,
+            commandDefaults=VoiceActions.Defaults,englishCommands=VoiceActions.EnglishDefaults,hasServerKey=!renderMode&&LocalEndpoint.HasKeyFor(initial with{Mode=RecognitionMode.Offline}),
+            hasApiKey=!renderMode&&LocalEndpoint.HasKeyFor(initial with{Mode=RecognitionMode.Api}),
             onlineFeed = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().Any(a=>a.Key=="UpdateFeed"&&!string.IsNullOrEmpty(a.Value)),
             managed = renderMode || File.Exists(Path.Combine(AppContext.BaseDirectory,"sq.version")) && File.Exists(Path.Combine(AppContext.BaseDirectory,"..","Update.exe")),
             uiTheme,
@@ -375,7 +376,7 @@ sealed partial class WebSettingsForm : Form {
         shortcut=o.Shortcut,finishKey=o.FinishKey,keepHistory=o.KeepHistory,
         accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
         appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
-        speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,
+        speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,apiUrl=o.ApiUrl,apiModel=o.ApiModel,
         chime = o.Chime,
         periods = o.Periods,
         polish = o.Polish,
@@ -433,6 +434,7 @@ sealed partial class WebSettingsForm : Form {
         bool warm = fast && B("warmIdle", o.WarmIdle);
         return new Options(
             SpeechLanguage:I("speechLanguage",o.SpeechLanguage),LocalServer:B("localServer",o.LocalServer),
+            ApiUrl:S("apiUrl",o.ApiUrl),ApiModel:S("apiModel",o.ApiModel),
             ServerUrl:S("serverUrl",o.ServerUrl),ServerModel:S("serverModel",o.ServerModel),
             Devices:node?["devices"]?.Deserialize<MicPreset[]>(JsonOpts)??o.Devices,
             PreviewUpdates:B("previewUpdates",o.PreviewUpdates),GitHubUpdates:B("gitHubUpdates",o.GitHubUpdates),CorrectionKey:B("correctionKey",o.CorrectionKey),
@@ -584,7 +586,7 @@ sealed partial class WebSettingsForm : Form {
             if(app.Length>0)cfg=Lexicon.ForApp(cfg,app,search);
             var lex = new Lexicon(cfg);
             string trial = (string)root["trialText"] ?? "";
-            string summary = $"自定义 {lex.PersonalCount} 条" + (cfg.SendWords && cfg.Provider == CloudVendor.Qwen && cfg.Mode != RecognitionMode.Offline ? $" · 云端热词 {lex.Vocabulary.Count} 条" : " · 仅本机处理");
+            string summary = $"自定义 {lex.PersonalCount} 条" + (cfg.SendWords && cfg.Provider == CloudVendor.Qwen && cfg.UsesCloudAccounts() ? $" · 云端热词 {lex.Vocabulary.Count} 条" : " · 仅本机处理");
             string text = Profiles.Blocked(cfg,app) ? Language.T("此应用已禁止听写") : trial.Length == 0 ? Language.T(summary) : new StreamText(cfg, lex).Format(trial, true);
             Post(new { type = "tryRuleResult", text, summary, isError = false });
         } catch (InvalidDataException) {
@@ -658,6 +660,18 @@ sealed partial class WebSettingsForm : Form {
         }
     }
 
+    // Only commit the visible endpoint. Hidden drafts must never retarget or remove a saved key.
+    static Options PrepareEndpoint(Options saved,Options draft,JsonNode root,Dictionary<string,byte[]> edits){
+        if(draft.PublicApi()){
+            LocalEndpoint.Prepare(saved,draft,((string)root["apiKey"]??"").Trim(),(bool?)root["removeApiKey"]==true,edits);
+            return draft with{LocalServer=saved.LocalServer,ServerUrl=saved.ServerUrl,ServerModel=saved.ServerModel};
+        }
+        draft=draft with{ApiUrl=saved.ApiUrl,ApiModel=saved.ApiModel};
+        if(!draft.LocalServer)return draft with{ServerUrl=saved.ServerUrl,ServerModel=saved.ServerModel};
+        LocalEndpoint.Prepare(saved,draft,((string)root["serverKey"]??"").Trim(),(bool?)root["removeServerKey"]==true,edits);
+        return draft;
+    }
+
     void HandleSave(JsonNode root) {
         if (renderMode) return;
         try {
@@ -668,6 +682,8 @@ sealed partial class WebSettingsForm : Form {
             string pendingRight = ((string)root["pendingRight"] ?? "").Trim();
 
             var next = ParseOptions(root["options"], positionEdited);
+            var endpointEdits=new Dictionary<string,byte[]>();
+            next=PrepareEndpoint(initial,next,root,endpointEdits);
             if(next.CaptureId.Length>0&&initial.CaptureId!=next.CaptureId&&!CaptureDevice.ListInputs().Any(x=>x.Id==next.CaptureId)){
                 Post(new { type="saveError",tab=5,field="device-id",message="未找到麦克风，请检查连接并刷新设备。" });return;
             }
@@ -696,7 +712,7 @@ sealed partial class WebSettingsForm : Form {
                 return;
             }
             var extra=Profiles.Changes(initial,next,root["accountKeys"]?.Deserialize<Dictionary<string,string>>()??new());
-            LocalEndpoint.Prepare(initial,next,((string)root["serverKey"]??"").Trim(),(bool?)root["removeServerKey"]==true,extra);
+            foreach(var entry in endpointEdits)extra.Add(entry.Key,entry.Value);
             var edits = new Dictionary<CloudVendor,string>();
             if (root["keys"] is not JsonArray changes || changes.Count != Enum.GetValues<CloudVendor>().Length)
                 throw new InvalidDataException();
@@ -713,7 +729,7 @@ sealed partial class WebSettingsForm : Form {
             }
             const CloudVendor custom=CloudVendor.Custom;
             bool changed=initial.Binding()!=next.Binding();
-            if ((next.Provider==custom && string.IsNullOrEmpty(next.AccountId) || changed && (next.CustomUrl!="" || next.CustomModel!="") ||
+            if ((next.UsesCloudAccounts() && next.Provider==custom && string.IsNullOrEmpty(next.AccountId) || changed && (next.CustomUrl!="" || next.CustomModel!="") ||
                  edits.GetValueOrDefault(custom)!=null) && !next.ValidEndpoint()) {
                 Post(new { type="saveError",tab=1, message="自定义服务需要完整的 wss:// 地址（不含参数、密码或片段）和有效的模型名或资源 ID。" });
                 return;
@@ -740,7 +756,7 @@ sealed partial class WebSettingsForm : Form {
                 Post(new { type = "saveError", tab = 1, message = "当前缺少离线模型，无法开启仅本地模式。" });
                 return;
             }
-            if (!enabled && next.Mode != RecognitionMode.Offline &&
+            if (!enabled && next.UsesCloudAccounts() &&
                 (next.Mode == RecognitionMode.Cloud || !Local.Available() ||
                 (next.Provider != initial.Provider && !edits.ContainsKey(next.Provider)))) {
                 Post(new { type = "saveError", tab = 1, field = "inp-apikey",
@@ -757,8 +773,9 @@ sealed partial class WebSettingsForm : Form {
                 if (next.SaveStats != initial.SaveStats) Metrics.Persist(next.SaveStats);
                 Bridge.Launch(Bridge.EnginePath, "/quiet");
             }
+            initial=Local.Current;
+            SendInitialState(saved:true);
             if((bool?)root["practice"]==true)Bridge.Signal("Practice");
-            Close();
         } catch (ArgumentException ex) {
             Post(new{type="saveError",tab=1,message=ex.Message});
         } catch (FormatException ex) {
@@ -1065,6 +1082,13 @@ sealed partial class WebSettingsForm : Form {
               if(speech.getAttribute("aria-checked")===before)return false;
               speech.click();
               if(speech.getAttribute("aria-checked")!==before)return false;
+              pick("mode",3);
+              if(document.getElementById("api-fields").hidden||!document.getElementById("server-fields").hidden)return false;
+              const endpoint=document.getElementById("api-url");
+              endpoint.value="https://example.org/v1";endpoint.dispatchEvent(new Event("input"));
+              if(document.getElementById("api-target").textContent.indexOf("https://example.org/v1/audio/transcriptions")<0)return false;
+              pick("mode",1);
+              if(!document.getElementById("api-fields").hidden)return false;
               pick("speechLanguage",1);pick("localServer",1);
               pick("mode",0);
               if(!document.querySelector('[data-seg="localServer"] [data-val="1"]').classList.contains("active"))return false;
@@ -1075,13 +1099,49 @@ sealed partial class WebSettingsForm : Form {
             })()
             """)!="true")throw new InvalidDataException("Local and English mode");
         await Capture("Local-Server.png","light",1);
+        await Frame("document.querySelector('[data-seg=mode] [data-val=\"3\"]').click();true");
+        await Capture("Public-API.png","light",1);
+        // Reproduce switching from an invalid local draft after an API test. No disk writes or network.
+        var fields=JsonNode.Parse(await Frame("""
+            ({mode:Number(document.querySelector('[data-seg="mode"] .active').dataset.val),
+              apiUrl:document.getElementById("api-url").value,apiModel:document.getElementById("api-model").value})
+            """));
+        var draft=ParseOptions(fields,false) with{LocalServer=true,ServerUrl="https://example.org/v1",ServerModel=""};
+        var edits=new Dictionary<string,byte[]>();
+        var sample=new JsonObject{["apiKey"]="fixture-only",["serverKey"]="bad draft",["removeServerKey"]=true};
+        foreach(bool enabled in new[]{false,true}){
+            var original=initial with{LocalServer=enabled};
+            var prepared=PrepareEndpoint(original,draft,sample,edits);
+            if(!prepared.PublicApi()||prepared.LocalServer!=enabled||prepared.ServerUrl!=original.ServerUrl||
+               prepared.ServerModel!=original.ServerModel||prepared.ApiUrl!="https://example.org/v1"||
+               edits.Count!=1||edits["api-asr.bin"] is not {Length:>0})throw new InvalidDataException("Hidden server draft");
+            edits.Clear();
+        }
+        var local=PrepareEndpoint(initial,draft with{Mode=RecognitionMode.Offline,LocalServer=false},sample,edits);
+        if(local.UseServer()||local.ApiUrl!=initial.ApiUrl||local.ServerUrl!=initial.ServerUrl||edits.Count!=0)
+            throw new InvalidDataException("Hidden API draft");
+        initial=draft with{LocalServer=false,ServerUrl=initial.ServerUrl,ServerModel=initial.ServerModel};
+        for(int repeat=0;repeat<2;repeat++){
+            await Frame("document.getElementById('api-key').value='fixture-only';document.getElementById('api-key').dispatchEvent(new Event('input'));true");
+            renderStepDone=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            SendInitialState(saved:true);
+            await renderStepDone.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            if(await Frame("""
+                document.querySelector('.page.active').dataset.page==='1' &&
+                document.getElementById('api-key').value==='' &&
+                document.getElementById('api-url').value==='https://example.org/v1' &&
+                !document.getElementById('btn-save').disabled &&
+                document.getElementById('dirty-hint').style.display==='none' &&
+                !document.getElementById('save-success').hidden
+                """)!="true")throw new InvalidDataException("Save did not preserve the settings page");
+        }
         bool before=Language.English;
         webReady=new(TaskCreationOptions.RunContinuationsAsynchronously);
         await Frame("document.getElementById('language-switch').click();true");
         await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
         if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
             throw new InvalidDataException("Display language switch");
-        File.WriteAllText("ui-state.txt","PASS settings render, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, public API URL, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }
 

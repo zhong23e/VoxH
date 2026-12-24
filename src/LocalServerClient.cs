@@ -25,9 +25,10 @@ static class LocalServerClient {
             if(voice==0)return;
             var wav=LocalEndpoint.Wave(audio.AsSpan(0,used));
             string text;
+            if(cfg.PublicApi())s.cloudMs+=used/32;
             try{text=await LocalEndpoint.Request(http,cfg,key,wav,ct);}finally{Array.Clear(wav);}
             ct.ThrowIfCancellationRequested();
-            if(s.localReady==0)s.localReady=Math.Max(1,s.clock.ElapsedMilliseconds);
+            if(!cfg.PublicApi()&&s.localReady==0)s.localReady=Math.Max(1,s.clock.ElapsedMilliseconds);
             if(text.Length==0&&final)text=prior;
             if(text.Length>0){
                 prior=text;
@@ -53,7 +54,8 @@ static class LocalServerClient {
                     continue;
                 }
                 if(used-voice>=cfg.Silence*32||used>=audio.Length)await Send(true);
-                else if(used>=next&&!input.TryPeek(out _)&&used-voice<3200)await Send(false);
+                // Public APIs may charge per request. Never upload overlapping previews.
+                else if(!cfg.PublicApi()&&used>=next&&!input.TryPeek(out _)&&used-voice<3200)await Send(false);
             }
             if(!ct.IsCancellationRequested)await Send(true);
         }finally{Array.Clear(audio);}

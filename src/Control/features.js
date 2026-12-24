@@ -38,14 +38,46 @@ $v("remove-server-key").onclick=()=>{
  $v("remove-server-key").textContent=state.removeServerKey?"撤销移除":"移除本地密钥";updateDirty();
 };
 $v("test-local").onclick=()=>{
- if(state.preview)return;
- $v("test-local").disabled=true;$v("test-local-note").textContent="正在连接…";
+ if(state.preview||opts().mode===3)return;
+ $v("test-api").disabled=$v("test-local").disabled=true;$v("test-local-note").textContent="正在连接…";
  post({type:"testLocal",revision:localRevision,options:opts(),serverKey:$v("server-key").value,removeServerKey:!!state.removeServerKey});
+};
+function updateApiTarget(){
+ const url=opts().apiUrl||"";
+ let target=tx("支持域名、/v1 或完整转写地址。聊天接口不适用。","Use a base URL, /v1 or full transcription URL. Chat endpoints are not supported.");
+ if(url){
+  try{
+   const u=new URL(url);
+   if(u.protocol!=="https:"||/[?#@\\|\s]/.test(url))throw Error();
+   const path=u.pathname.replace(/\/+$/,"");
+   if(!path||/\/v1$/i.test(path))u.pathname=(path||"/v1")+"/audio/transcriptions";
+   target="POST "+u.href;
+  }catch{target=tx("请填写 HTTPS 地址，密钥单独填写。","Enter an HTTPS address. Keep credentials separate.");}
+ }
+ $v("api-target").textContent=target;
+ $v("test-api-note").textContent=tx("发送 1 秒静音，可能计费。","Sends 1 second of silence. Charges may apply.");
+}
+$v("open-api").onclick=()=>{
+ document.querySelector('[data-seg="mode"] [data-val="3"]').click();
+ $v("api-url").scrollIntoView({block:"center"});$v("api-url").focus();
+};
+for(const [id,k] of [["api-url","apiUrl"],["api-model","apiModel"]])
+ $v(id).oninput=e=>{opts()[k]=e.target.value.trim();localRevision++;updateApiTarget();updateDirty();};
+$v("api-key").oninput=()=>{localRevision++;state.removeApiKey=false;$v("remove-api-key").textContent="移除密钥";updateApiTarget();updateDirty();};
+$v("remove-api-key").onclick=()=>{
+ localRevision++;state.removeApiKey=!state.removeApiKey;$v("api-key").value="";
+ $v("api-key").placeholder=state.removeApiKey?"待移除":"已保存，留空沿用";
+ $v("remove-api-key").textContent=state.removeApiKey?"撤销移除":"移除密钥";updateApiTarget();updateDirty();
+};
+$v("test-api").onclick=()=>{
+ if(state.preview||opts().mode!==3)return;
+ $v("test-api").disabled=$v("test-api").disabled=$v("test-local").disabled=true;$v("test-api-note").textContent="正在连接…";
+ post({type:"testLocal",api:true,revision:localRevision,options:opts(),serverKey:$v("api-key").value,removeServerKey:!!state.removeApiKey});
 };
 let defaultMaps=[];
 function effectiveLanguage(){
  const o=opts(),lang=o.accounts?.find(a=>a.id===o.accountId)?.languageMode;
- return o.mode!==1&&lang>=0?lang:o.speechLanguage;
+ return o.mode!==1&&o.mode!==3&&lang>=0?lang:o.speechLanguage;
 }
 function updateCommandLanguage(){
  commandDefaults=defaultMaps[effectiveLanguage()];
@@ -205,7 +237,7 @@ function refreshProfile(){
       if(row)row.classList.toggle("disabled",!q||(id==="dialect"&&effectiveLanguage()===1));
     }
     state.configured=true;
-    if(o.mode!==1)$v("status-text").textContent=(o.mode===0?"自动切换":"仅云端")+" · "+a.name;
+    if(o.mode!==1&&o.mode!==3)$v("status-text").textContent=(o.mode===0?"自动切换":"仅云端")+" · "+a.name;
  }
  $v("backup-enable").disabled=o.mode!==0;
  setFlag("backup-enable",o.cloudFallback&&o.mode===0);
@@ -344,6 +376,11 @@ $v("default-commands").onclick=()=>{opts().commandMap="";$v("commands-map").valu
 function setExtras(msg){
   requestDevices();
   defaultMaps=[msg.commandDefaults,msg.englishCommands];updateCommandLanguage();
+  $v("api-url").value=opts().apiUrl||"";
+  $v("api-model").value=opts().apiModel||"";
+  $v("api-key").placeholder=msg.hasApiKey?"已保存，留空沿用":"";
+  $v("remove-api-key").hidden=!msg.hasApiKey;
+  updateApiTarget();
   $v("server-url").value=opts().serverUrl;
   $v("server-model").value=opts().serverModel;
   $v("server-key").placeholder=msg.hasServerKey?"已保存，留空沿用":"";
@@ -355,7 +392,7 @@ function setExtras(msg){
 }
 function extraMessage(msg){
  if(fiveMessage(msg))return true;
- if(msg.type==="localTestResult"){$v("test-local").disabled=false;if(msg.revision===localRevision)$v("test-local-note").textContent=msg.note;return true;}
+ if(msg.type==="localTestResult"){$v("test-api").disabled=$v("test-local").disabled=false;if(msg.revision===localRevision)$v(msg.api?"test-api-note":"test-local-note").textContent=msg.note;return true;}
  if(msg.type==="fieldResult"){$v("inspect-field").disabled=false;$v("field-result").textContent=msg.note;return true;}
  if(msg.type==="phraseResult"){$v("phrase-result").textContent=msg.text;return true;}
  if(msg.type==="report"){
@@ -575,5 +612,5 @@ function guide(step){
 }
 $v("welcome-again").onclick=()=>{
  if(state.dirty){showAlert("请先保存设置，再打开引导。");return;}
- if(micBusy)endMicCheck();firstTime=false;chosen=opts().mode===1?(opts().localServer?"advanced":"local"):opts().accountId||opts().provider>1?"advanced":"cloud";guideVendor=Math.min(1,opts().provider);guide(1);
+ if(micBusy)endMicCheck();firstTime=false;chosen=opts().mode===3?"advanced":opts().mode===1?(opts().localServer?"advanced":"local"):opts().accountId||opts().provider>1?"advanced":"cloud";guideVendor=Math.min(1,opts().provider);guide(1);
 };

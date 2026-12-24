@@ -50,9 +50,17 @@ Open **个人词典** (dictionary), find **本机试改** (local preview), selec
 
 ![本机试改 / Local dictionary preview](assets/dictionary.png)
 
+## 公网 API / Public API
+
+「识别与云端 → 识别策略 → 公网 API」可直连兼容 OpenAI 音频转写的 HTTPS 服务，无需自建服务。填入服务商给的基础地址、模型 ID 和 Bearer 密钥，再测试、保存。域名或以 /v1 结尾的地址会自动补齐 /v1/audio/transcriptions，也可填完整端点。请核对界面显示的实际 POST 地址。聊天补全地址不能用于语音转写。
+
+测试会发送一秒静音。听写在停顿或满 12 秒时上传 WAV，每段请求一次，可能计费。等文字出现后再结束听写。此模式不使用云端备用账号，本地应用规则仍优先。仅本地模式不会调用公网 API。
+
+Choose **Public API** for OpenAI-compatible HTTPS speech transcription. Enter the base URL or full endpoint, model ID and Bearer key. Verify the displayed POST target. The test sends one second of silence. Dictation uploads WAV segments at pauses or after 12 seconds. Charges may apply. Wait for the words to appear before stopping.
+
 ## 自建模型 / Local transcription server
 
-完整版与 Lite 均可连接已运行的本机语音转写服务。选择「自建服务」会启用「仅本地」。输入完整接口路径，例如 `http://127.0.0.1:8000/v1/audio/transcriptions`。模型名填写服务实际提供的 ID。允许 localhost、127.0.0.1 和 [::1]，禁用代理及重定向。密钥可留空。测试按钮只发送一秒静音。
+完整版与 Lite 均可连接已运行的本机语音转写服务。选择「本机服务」会启用「仅本地」。输入完整接口路径，例如 `http://127.0.0.1:8000/v1/audio/transcriptions`。模型名填写服务实际提供的 ID。允许 localhost、127.0.0.1 和 [::1]，禁用代理及重定向。密钥可留空。测试按钮只发送一秒静音。
 
 Both editions support a running loopback HTTP(S) service. Choose **Speech services → Local server** and enter the full path. Use the model ID served by your deployment. Optional bearer keys are protected separately and bound to the endpoint and model. Test sends one second of silence. No proxy, redirects or cloud fallback.
 

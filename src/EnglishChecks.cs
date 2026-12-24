@@ -42,6 +42,39 @@ static class EnglishChecks {
                 check("invalid local endpoint blocked",false);}
             catch(LocalFailure){check("invalid local endpoint cannot use cloud",fail.offline&&!fail.attemptedCloud);}
         }
+        var api=en with{Mode=RecognitionMode.Api,ApiUrl="https://asr.example.org/v1/",ApiModel="voice-1"};
+        check("API uses its own route",api.UseServer()&&!api.LocalServer&&!Connection.CanWarm(api,true,true)&&!Profiles.Allows(api,en));
+        check("base URL expands",LocalEndpoint.Validate(api).AbsoluteUri=="https://asr.example.org/v1/audio/transcriptions"
+            &&LocalEndpoint.Validate(api with{ApiUrl="https://asr.example.org"}).AbsolutePath=="/v1/audio/transcriptions"
+            &&LocalEndpoint.Validate(api with{ApiUrl="https://asr.example.org/custom/asr"}).AbsolutePath=="/custom/asr");
+        foreach(string bad in new[]{"http://asr.example.org/v1","https://x@example.org/v1","https://example.org/?token=x","https://example.org/v1#x","wss://example.org/a","https://bad host/api"}){
+            try{LocalEndpoint.Validate(api with{ApiUrl=bad});check("reject unsafe API address",false);}
+            catch(ArgumentException){check("reject unsafe API address",true);}
+        }
+        check("offline rules override API",!Profiles.RouteFor(api with{AppRules=[new("notepad",Route:"local")]},"notepad").UseServer());
+        using(var client=new HttpClient(new Fake(async (request,ct)=>{
+            var body=((MultipartFormDataContent)request.Content).ToDictionary(x=>x.Headers.ContentDisposition.Name.Trim('"'));
+            check("API key and model",request.Headers.Authorization?.ToString()=="Bearer fixture-key"&&
+             request.RequestUri.AbsoluteUri=="https://asr.example.org/v1/audio/transcriptions"&&await body["model"].ReadAsStringAsync(ct)=="voice-1"
+             &&body["file"].Headers.ContentType.MediaType=="audio/wav");
+            return new(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"text\":\"ready\"}")};
+        }))){
+            check("API test result",await LocalEndpoint.Request(client,api,"fixture-key",LocalEndpoint.Wave(new byte[32000]),default)=="ready");
+        }
+        using(var remote=new Session(api)){
+            var input=Channel.CreateUnbounded<byte[]>();
+            int calls=0;
+            var outputs=new List<string>();
+            var running=LocalServerClient.Run(remote,input.Reader,t=>outputs.Add(t),new Fake((req,ct)=>{
+                calls++;
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK){Content=new StringContent("{\"text\":\"hello world.\"}")});
+            }));
+            for(int i=0;i<80;i++)input.Writer.TryWrite(Enumerable.Repeat((byte)8,640).ToArray());
+            for(int i=0;i<40;i++)input.Writer.TryWrite(new byte[640]);
+            input.Writer.TryComplete();
+            await running;
+            check("API one upload per segment",calls==1&&outputs.Single()=="Hello world.");
+        }
         using var s=new Session(server);
         var frames=Channel.CreateUnbounded<byte[]>();
         byte[] voice=Enumerable.Repeat((byte)8,640).ToArray();

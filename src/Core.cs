@@ -212,10 +212,11 @@ sealed partial class Session:IDisposable {
     }
     internal async Task Dictate(ChannelReader<byte[]> input,Action<string,int,bool> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
         if(cfg.UseServer()){
-            offline=true;
+            offline=!cfg.PublicApi();
+            attemptedCloud=cfg.PublicApi();
             try{await LocalServerClient.Run(this,input,emit);}
             catch(OperationCanceledException)when(mic.IsCancellationRequested||cancel.IsCancellationRequested){}
-            catch(Exception error){throw new LocalFailure(LocalEndpoint.Failure(error));}
+            catch(Exception error){throw new LocalFailure(LocalEndpoint.Failure(error,cfg.PublicApi()));}
             return;
         }
         bool fallback=cfg.Mode==RecognitionMode.Auto&&Local.Available();

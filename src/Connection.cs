@@ -122,7 +122,7 @@ static class Connection {
             if(!linkDown){lastUse=Environment.TickCount64;Prepare();}
         }
     }
-    internal static bool CanWarm(Options o,bool available,bool configured)=>o.Provider==CloudVendor.Qwen&&o.Mode!=RecognitionMode.Offline&&o.Fast&&available&&configured;
+    internal static bool CanWarm(Options o,bool available,bool configured)=>o.Provider==CloudVendor.Qwen&&o.UsesCloudAccounts()&&o.Fast&&available&&configured;
     internal static int AdaptiveDelay(int failures,int elapsed,long idleMs=0){
         if(failures>0)return DelayMs(failures);
         if(idleMs>=30*60000)return 240000;

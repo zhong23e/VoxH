@@ -9,19 +9,21 @@ sealed partial class WebSettingsForm {
     bool probing;
     bool testingLocal;
     async void TestLocal(JsonNode msg){
-        if(testingLocal)return;
+        if(testingLocal||renderMode)return;
         testingLocal=true;
         string note="本地服务识别失败，请检查地址、模型和密钥。";
         try{
             var cfg=ParseOptions(msg["options"],false);
+            if(cfg.PublicApi()!=((bool?)msg["api"]==true))throw new InvalidDataException();
+            LocalEndpoint.Validate(cfg);
             var key=((string)msg["serverKey"]??"").Trim();
             if(key.Length==0&&(bool?)msg["removeServerKey"]!=true)key=LocalEndpoint.Read(cfg);
             using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{
                 AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=65536};
             await LocalEndpoint.Request(http,cfg,key,LocalEndpoint.Wave(new byte[32000]),closed.Token);
-            note="本机服务已响应。";
-        }catch(Exception error){note=LocalEndpoint.Failure(error);}
-        finally{testingLocal=false;if(!IsDisposed)Post(new{type="localTestResult",note,revision=(int?)msg["revision"]});}
+            note=cfg.PublicApi()?"公网 API 已响应。":"本机服务已响应。";
+        }catch(Exception error){note=LocalEndpoint.Failure(error,(bool?)msg["api"]==true);}
+        finally{testingLocal=false;if(!IsDisposed)Post(new{type="localTestResult",note,api=(bool?)msg["api"]==true,revision=(int?)msg["revision"]});}
     }
     string lastReport;
     bool inspecting;
@@ -101,8 +103,8 @@ sealed partial class WebSettingsForm {
             ["听写建议"]=!linked?"请重新启动后台引擎。":input.Id==null?"未找到麦克风，请检查连接并刷新设备。":input.Muted?"麦克风已静音，取消静音后可继续。":Metrics.Last?.Advice??"请打开试写窗口，按快捷键试说一句话。",
             [o.CaptureId.Length==0?"默认麦克风":"指定麦克风"]=input.Id==null?"无可用设备":input.Muted?"已静音":"已找到",
             ["本机网络接口"]=NetworkInterface.GetIsNetworkAvailable()?"已连接":"未连接",
-            ["当前识别"]=o.UseServer()?"本机服务":o.Mode==RecognitionMode.Offline?"仅本地":Profiles.Primary(o).Provider.Label(),
-            ["密钥文件"]=o.UseServer()?(LocalEndpoint.HasKey?"已配置":"可选密钥"):Local.Configured?"已配置":"未配置",
+            ["当前识别"]=o.PublicApi()?"公网 API":o.UseServer()?"本机服务":o.Mode==RecognitionMode.Offline?"仅本地":Profiles.Primary(o).Provider.Label(),
+            ["密钥文件"]=o.UseServer()?(LocalEndpoint.HasKeyFor(o)?"已配置":"可选密钥"):Local.Configured?"已配置":"未配置",
             ["离线组件"]=Local.Available()?"文件齐全":"未安装完整",
             ["开机启动"]=Startup.Enabled?"已配置":"已关闭",
             ["最近首字"]=Sample.Ms(Metrics.Last?.FromSpeech??0),

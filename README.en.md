@@ -84,6 +84,8 @@ Say “Open”, type the app name and a comma, then say “try voice typing”. 
 
 Display language and recognition are independent. Under **Hotkeys & input**, choose **English** for English formatting and recognition hints where supported. Turn on voice commands to say “new line” or “new paragraph” separately. Periods remain optional.
 
+The local trial build adds **Speech services → Public API** for OpenAI-compatible HTTPS transcription. Enter a URL, model ID and separate key. Testing sends one second of silence. Dictation sends audio segments. Charges may apply.
+
 Under **Speech services → Local server**, enter a loopback transcription URL, model name and optional key. Test with silence and save. [Endpoint format and limits](docs/PROVIDERS.md).
 
 ## In your workflow
