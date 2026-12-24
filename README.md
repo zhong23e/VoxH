@@ -1,5 +1,5 @@
 <picture>
- <source media="(prefers-color-scheme: dark)" srcset="docs/brand/cover-dark.png">
+<source media="(prefers-color-scheme: dark)" srcset="docs/brand/cover-dark.png">
   <img src="docs/brand/cover.png" width="100%" alt="VoxH · Real-time dictation for Windows · Win + H">
 </picture>
 
