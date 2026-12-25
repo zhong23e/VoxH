@@ -1,13 +1,13 @@
-## VoxH 5.0.0 · Windows 语音输入 / Windows dictation
+## VoxH 5.0.1 · Windows 语音输入 / Windows dictation
 
-本机试用候选，未签名。旧版用户请保留旧程序和配置，成套升级引擎、设置和离线组件。首次启动沿用本机选项。回退前退出新版，用单独目录中的旧版启动。不要同时运行两个引擎。
+当前正式公开版，未签名。旧版用户请保留旧程序和配置，成套升级引擎、设置和离线组件。首次启动沿用本机选项。回退前退出新版，用单独目录中的旧版启动。不要同时运行两个引擎。
 
 - 连续听写可以超过五分钟。接近上限时优先利用停顿换段。长时间不停顿仍可能切开一个词。
 - 关闭设置后选中错词，按 **Ctrl + Alt + F8** 教给词典。默认退格、Enter、Esc 仍会立即停止写入。
 - 按应用选择写作习惯，为麦克风配置独立增益和降噪。每个账号可单设模型偏好、词条和超时，查看最近 30 次有效结果。
 - 「对比模型」经确认向两个账号各发送一段合成语音，可能计费。设备页的 GitHub 检查默认关闭，下载后只校验和保存。
 
-Unsigned trial build. Keep the old build and a private settings backup. Upgrade the engine, settings and offline components together. Quit the new engine before opening an older portable build in a separate folder.
+Official public release. Unsigned. Keep the old build and a private settings backup. Upgrade the engine, settings and offline components together. Quit the new engine before opening an older portable build in a separate folder.
 
 Long dictation continues beyond five minutes, with a risk of split words at forced boundaries. Close Settings, select a mistake and press **Ctrl + Alt + F8** to teach a spelling. Tune each microphone and app, configure account preferences and inspect recent outcomes. The optional comparison sends one synthetic clip to each account after confirmation and may incur charges. GitHub startup checks are off by default. Verified downloads are saved for manual use.
 

@@ -18,17 +18,17 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 
 ## 快速开始
 
-> **5.0.1 本机试用版，未签名。** 5.0.1 尚未公开发布，最新公开下载是预发布版 [v4.8.0](https://github.com/zhong23e/VoxH/releases/tag/v4.8.0)。发布前请使用随附的本地包和校验清单，或从这份源码构建。下面的下载链接指向 [Releases](https://github.com/zhong23e/VoxH/releases) 页面；5.0.1 公开后文件位于 `https://github.com/zhong23e/VoxH/releases/download/v5.0.1/`，在线安装命令也在那时可用。
+> **5.0.1 为当前正式公开版，未签名。** 请从 [v5.0.1](https://github.com/zhong23e/VoxH/releases/tag/v5.0.1) 下载。遇到安全警告请核对来源和校验清单，不要关闭系统安全保护。
 
-1. **[下载 Windows x64 安装程序](https://github.com/zhong23e/VoxH/releases)**（5.0.1 文件名 `VoxH-5.0.1-Setup.exe`），安装后打开 VoxH。想免安装就选 [完整便携版](https://github.com/zhong23e/VoxH/releases)（`VoxH-5.0.1-win-x64.zip`），解压全部文件后打开根目录的 `VoxH.exe`。
+1. **[下载 Windows x64 安装程序](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Setup.exe)**，安装后打开 VoxH。想免安装就选 [完整便携版](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-win-x64.zip)，解压全部文件后打开根目录的 `VoxH.exe`。
 2. 首次使用选 **本地听写**，无需账号。也可以选 [云端听写](docs/PROVIDERS.md)，填写自己的 API Key。云端服务可能计费。
 3. 打开记事本，点击正文，按一次 <kbd>Win</kbd> + <kbd>H</kbd>，说“今天下午三点开会”。看到最后一个字后再按一次结束。
 
 引导中可指定麦克风并在本机试音。以后在 **设备与用量** 中更换设备，在 **输入与标点** 中选择日常聊天、仅句中逗号、正式写作或精简标点。听写没有出字时，点 **运行诊断** 查看建议。
 
-使用云端或自建本机服务可选 [Lite 压缩包](https://github.com/zhong23e/VoxH/releases)（`VoxH-5.0.1-Lite-win-x64.zip`）。便携版需要 [.NET 8 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/8.0) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。退出托盘引擎即可恢复系统听写。
+使用云端或自建本机服务可选 [Lite 压缩包](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Lite-win-x64.zip)。便携版需要 [.NET 8 桌面运行时 x64](https://dotnet.microsoft.com/download/dotnet/8.0) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。退出托盘引擎即可恢复系统听写。
 
-[从源码构建](docs/BUILD.md)。[校验值](https://github.com/zhong23e/VoxH/releases)（`VoxH-5.0.1-SHA256SUMS.txt`）
+[从源码构建](docs/BUILD.md)。[校验值](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-SHA256SUMS.txt)
 
 ### 复制给 Agent 安装
 
@@ -41,7 +41,7 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 不要提权、关闭安全保护、启用自启动、访问密钥或启动麦克风。
 ```
 
-[下载安装助手](https://github.com/zhong23e/VoxH/releases) 后，在脚本所在目录用 PowerShell 执行下面的命令。使用源码副本时先进入 `tools` 目录。[查看脚本](tools/Install-VoxH.ps1) · [其他安装方式](docs/INSTALL.md)
+[下载安装助手](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/Install-VoxH.ps1) 后，在脚本所在目录用 PowerShell 执行下面的命令。使用源码副本时先进入 `tools` 目录。[查看脚本](tools/Install-VoxH.ps1) · [其他安装方式](docs/INSTALL.md)
 
 ```powershell
 .\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
@@ -83,7 +83,7 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 
 在首次引导或「听写与快捷键」右上角切换界面语言。听写语言单独选择「中英混合」或「英语」。英文模式支持独立的英文标点与编辑口令，仍遵循句号开关。
 
-本机试用版新增「识别与云端 → 公网 API」，可填写兼容 OpenAI 语音转写的 HTTPS 地址、模型和独立密钥。测试会发送一秒静音，听写会分段发送语音，可能计费。
+5.0.1 新增「识别与云端 → 公网 API」，可填写兼容 OpenAI 语音转写的 HTTPS 地址、模型和独立密钥。测试会发送一秒静音，听写会分段发送语音，可能计费。
 
 在「识别与云端 → 本地模型 → 本机服务」填入本机转写地址、模型和可选密钥，测试后保存。[接口约定与限制](docs/PROVIDERS.md)
 
@@ -108,7 +108,7 @@ Dictate directly into the field you’re editing. Type or paste while you speak.
 Windows x64 开发机需要 Git、PowerShell 7、.NET 8 SDK 和 .NET Framework 4.8 SDK 的 x64 TlbImp。
 
 ```powershell
-# 在本份源码根目录执行，公开仓库可能仍为旧版。
+# 在本份源码根目录执行。
 .\build.ps1 -Lite -Test
 ```
 
