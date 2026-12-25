@@ -24,11 +24,11 @@ The full edition works offline without a key. Lite requires a cloud service or a
 - In **Devices & usage**, follow the default or pin a microphone. With reconnect enabled a pinned device gets three retries on that same device. Default changes reload capture settings. Cloud distance settings take effect on the next segment.
 - In **Text & punctuation**, choose Inner commas to hold a comma until more words arrive and filter other common automatic marks. Changing a punctuation switch leaves this preset. Results depend on the recognizer and search fields may apply stricter rules.
 
-## 5.0 本机试用 · Local trial
+## 5.0 安装与升级 · Install and upgrade
 
-5.0.1 试用包未签名。公开之前请使用同一批本地文件，检查清单与程序来源。完整便携版示例在存放 ZIP、清单和脚本的文件夹运行，目标目录需为新目录。
+5.0.1 为当前正式公开版，安装包未签名。请从 [v5.0.1](https://github.com/zhong23e/VoxH/releases/tag/v5.0.1) 下载，并核对校验清单与程序来源。完整便携版本地安装示例在存放 ZIP、清单和脚本的文件夹运行，目标目录需为新目录。
 
-Until publication, use the unsigned local package with its matching manifest. From the folder containing the helper, ZIP and checksums, extract to a new destination.
+5.0.1 is the current official public release. Packages are unsigned. Download v5.0.1 from GitHub Releases and check the matching manifest and provenance. From the folder containing the helper, ZIP and checksums, extract to a new destination.
 
 ~~~powershell
 .\Install-VoxH.ps1 -Edition Portable -SourceDirectory . -Destination 'D:\Apps\VoxH-5-test'

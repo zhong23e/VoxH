@@ -28,9 +28,9 @@
 - **Speech services** lets you edit language, timeout and vocabulary per named account. View outcomes for up to 30 recent attempts. Confirming **Compare models** sends one synthetic 2.73-second Mandarin clip to each of two saved accounts. Charges may apply. The microphone stays off.
 - **Releases & downloads** checks GitHub manually or at startup if enabled. Downloads are verified and saved without running. The installation feed has a separate switch. Keep your previous build and a private settings backup for rollback.
 
-回退时先退出设置和托盘，保留当前配置备份，从独立目录运行旧版完整包。不同版本共用同一 Windows 用户配置，旧版再保存可能移除新版字段。程序未签名，GitHub 下载链接在发布后才可用。
+回退时先退出设置和托盘，保留当前配置备份，从独立目录运行旧版完整包。不同版本共用同一 Windows 用户配置，旧版再保存可能移除新版字段。程序未签名，请从 GitHub Releases 下载 v5.0.1 并核对校验清单。
 
-For rollback, close Settings and quit the tray engine. Back up preferences and open the older full build from its own folder. Saving in the older version may remove new options. Unsigned trial builds use local packages until public release.
+For rollback, close Settings and quit the tray engine. Back up preferences and open the older full build from its own folder. Saving in the older version may remove new options. Packages are unsigned; download v5.0.1 from GitHub Releases and verify the checksums.
 
 ## 4.8.0 设置与快捷键 / Settings and shortcuts
 

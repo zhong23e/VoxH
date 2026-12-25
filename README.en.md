@@ -18,17 +18,17 @@
 
 ## Quick start
 
-> **5.0.1 is an unsigned trial build.** 5.0.1 is not published yet; the latest public download is the pre-release [v4.8.0](https://github.com/zhong23e/VoxH/releases/tag/v4.8.0). Until publication, use the supplied local packages and checksums or build this source snapshot. The download links below point to the [Releases](https://github.com/zhong23e/VoxH/releases) page; once 5.0.1 is published its files will be at `https://github.com/zhong23e/VoxH/releases/download/v5.0.1/`, and the online install commands become available then.
+> **5.0.1 is the current official public release and is unsigned.** Download [v5.0.1](https://github.com/zhong23e/VoxH/releases/tag/v5.0.1). If Windows shows a security warning, check the source and checksums and keep system protections enabled.
 
-1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases)** (`VoxH-5.0.1-Setup.exe`) and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases) (`VoxH-5.0.1-win-x64.zip`), extract everything and open the top-level `VoxH.exe`.
+1. **[Download the Windows x64 installer](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Setup.exe)** and open VoxH. Prefer a ZIP? [Download full portable](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-win-x64.zip), extract everything and open the top-level `VoxH.exe`.
 2. Choose **On device** to start without an account, or [configure a cloud provider](docs/PROVIDERS.md) with your own API key. Provider charges may apply. Select **English** on the welcome screen or the first Settings page.
 3. Click inside Notepad, press <kbd>Win</kbd> + <kbd>H</kbd> once and say “Meet me at three.” Wait for the last word to appear, then press the shortcut again.
 
 Choose a microphone and test it locally during setup. Change it later under **Devices & usage**. Choose Chat, Inner commas, Writing or Minimal in **Text & punctuation**. If no text appears, run diagnostics for a suggested fix.
 
-Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases) (`VoxH-5.0.1-Lite-win-x64.zip`). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
+Using the cloud or a local server? [Get Lite](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-Lite-win-x64.zip). Both ZIP editions need [.NET 8 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/8.0) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Quit the tray engine to restore Windows voice typing.
 
-[Build from source](docs/BUILD.md) · [Checksums](https://github.com/zhong23e/VoxH/releases) (`VoxH-5.0.1-SHA256SUMS.txt`)
+[Build from source](docs/BUILD.md) · [Checksums](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/VoxH-5.0.1-SHA256SUMS.txt)
 
 ### Install with a coding agent
 
@@ -43,7 +43,7 @@ launch it once, verify engine readiness and report the path.
 Do not elevate, weaken security, enable startup, access keys or start recording.
 ```
 
-[Download the install helper](https://github.com/zhong23e/VoxH/releases) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
+[Download the install helper](https://github.com/zhong23e/VoxH/releases/download/v5.0.1/Install-VoxH.ps1) and run the following in PowerShell from its folder. In a source checkout, enter `tools` first. [Review the script](tools/Install-VoxH.ps1) · [Other options](docs/INSTALL.md)
 
 ```powershell
 .\Install-VoxH.ps1 -Edition Portable -DesktopShortcut -Launch
@@ -84,7 +84,7 @@ Say “Open”, type the app name and a comma, then say “try voice typing”. 
 
 Display language and recognition are independent. Under **Hotkeys & input**, choose **English** for English formatting and recognition hints where supported. Turn on voice commands to say “new line” or “new paragraph” separately. Periods remain optional.
 
-The local trial build adds **Speech services → Public API** for OpenAI-compatible HTTPS transcription. Enter a URL, model ID and separate key. Testing sends one second of silence. Dictation sends audio segments. Charges may apply.
+5.0.1 adds **Speech services → Public API** for OpenAI-compatible HTTPS transcription. Enter a URL, model ID and separate key. Testing sends one second of silence. Dictation sends audio segments. Charges may apply.
 
 Under **Speech services → Local server**, enter a loopback transcription URL, model name and optional key. Test with silence and save. [Endpoint format and limits](docs/PROVIDERS.md).
 
@@ -108,7 +108,7 @@ Under **Speech services → Local server**, enter a loopback transcription URL, 
 On Windows x64, install Git, PowerShell 7, the .NET 8 SDK and x64 TlbImp from the .NET Framework 4.8 SDK.
 
 ```powershell
-# Run in this source snapshot. The public repository may still contain an earlier release.
+# Run in this source snapshot.
 .\build.ps1 -Lite -Test
 ```
 
