@@ -132,6 +132,15 @@ partial class Live {
             repeats&&toggles==1000&&releases==1000);
         chord.Reset();Key(91);Key(72,left:true);Key(72,true);Key(72,left:true);Key(72,true);Key(91,true);
         Check("rapid stop with Win still held",toggles==1002&&releases==1001);
+        Check("unknown password state and generic panes cannot authorize input",
+            !EditorTarget.IdentifiedField(UiaIds.UIA_EditControlTypeId,"",null,false)&&
+            !EditorTarget.IdentifiedField(UiaIds.UIA_CustomControlTypeId,"textbox",new object(),false)&&
+            !EditorTarget.IdentifiedField(UiaIds.UIA_PaneControlTypeId,"",false,false)&&
+            !EditorTarget.IdentifiedField(UiaIds.UIA_PaneControlTypeId,"textbox",true,true)&&
+            !EditorTarget.IdentifiedField(UiaIds.UIA_CustomControlTypeId,"",false,false)&&
+            EditorTarget.IdentifiedField(UiaIds.UIA_EditControlTypeId,"",false,false)&&
+            EditorTarget.IdentifiedField(UiaIds.UIA_CustomControlTypeId,"textbox",false,false)&&
+            EditorTarget.IdentifiedField(UiaIds.UIA_PaneControlTypeId,"",false,true));
         Check("focused text child still needs text or explicit legacy evidence",
             EditorTarget.CanProbeTextChild(true,true,false,false)&&EditorTarget.CanProbeTextChild(true,false,false,true)&&
             !EditorTarget.CanProbeTextChild(false,true,true,true)&&!EditorTarget.CanProbeTextChild(true,false,false,false));

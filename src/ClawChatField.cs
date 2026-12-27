@@ -149,8 +149,9 @@ sealed partial record EditorTarget {
   if(!FlutterView(focus)||WindowClass(window)!="FLUTTER_RUNNER_WIN32_WINDOW"||
      GetAncestor(focus,2)!=window||NativeBlocked(window,focus)||!GetWindowRect(focus,out var rect))return null;
   var el=Client.GetFocusedElementBuildCache(Cache);
+  // Geometry is only a secondary check. A bare Flutter pane can also host a password prompt.
   if(UnsafeElement(el)||el.CachedControlType!=UIA_PaneControlTypeId||el.CurrentProcessId!=pid||
-     Available(el,UIA_IsValuePatternAvailablePropertyId))return null;
+     FromCached(el) is not {Selected:false,Composing:false})return null;
   var native=el.CurrentNativeWindowHandle;
   if(native!=0?native!=focus:Rect(el.CachedBoundingRectangle)!=Rect(rect))return null;
   return ChatIdentity(window,pid,Rect(rect),GetDpiForWindow(focus),caret,click,starting,unchecked((uint)Environment.TickCount));

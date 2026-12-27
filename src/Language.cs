@@ -524,7 +524,7 @@ static class Language {
         ["已在此应用中停用听写。"]="Dictation is disabled for this app.",
         ["当前为仅本地模式，请使用完整版，或在设置中手动选择云端。"]="Offline mode requires the full version. You can also select cloud.",
         ["无法检查鼠标焦点，已停止听写。"]="Could not monitor focus. Dictation stopped.",
-        ["当前控件不可编辑（如密码、只读或桌面），已停止听写。"]="Protected or read-only control. Dictation stopped.",
+        ["无法确认这是可编辑的非密码框，已停止听写。可使用托盘里的「听写草稿」。"]="Cannot verify a writable, non-password field. Dictation stopped. Try Dictation pad in the tray.",
         ["未找到可编辑的输入框，请确认光标位置。"]="No editable field found. Check cursor placement.",
         ["录音中 · Esc 停止"]="Recording · Esc to stop",
         ["连接等待超时，已停止录音。"]="Connection timed out. Recording stopped.",

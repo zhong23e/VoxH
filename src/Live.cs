@@ -643,7 +643,7 @@ partial class Live:Form{
        });
    if(session!=x||x.stopped||(match.Aborted&&!hardBlocked))return;
    x.focus=match.Handle;x.target=match.Editor;
-   if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"当前控件不可编辑（如密码、只读或桌面），已停止听写。":MissingField(app));return;}
+   if(x.target==null){Bridge.Issue=hardBlocked?13:2;bridge.Publish();Cancel();Tip(hardBlocked?"无法确认这是可编辑的非密码框，已停止听写。可使用托盘里的「听写草稿」。":MissingField(app));return;}
    if(!x.AcceptsTarget(x.focus,x.target)||!await ConfirmStart(x)){if(session==x&&!x.stopped)EndAfterFocusLoss(x);return;}
    x.lastChecked=Environment.TickCount64;x.nextCheck=x.lastChecked+115;
    if(profile!=null){

@@ -101,8 +101,20 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         }
         return false;
     }
-    static bool UnsafeElement(IUIAutomationElement el)=>el==null||el.CachedHasKeyboardFocus==0||
-        el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is not false||el.CachedIsEnabled==0||
+    // CachedIsPassword alone defaults to false when a provider omits the property.
+    // A window, a cursor or a writable Value pattern cannot identify a text field.
+    internal static bool IdentifiedField(int kind,string role,object password,bool legacy)=>
+        password is false&&(kind is UIA_EditControlTypeId or UIA_DocumentControlTypeId or UIA_ComboBoxControlTypeId||
+            role is "textbox" or "searchbox" or "combobox"||legacy);
+    static bool VerifiedField(IUIAutomationElement el){
+        if(el==null||el.CachedIsEnabled==0)return false;
+        bool legacy=Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId);
+        int state=legacy?LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId):0;
+        return (state&0x20400041)==0&&IdentifiedField(el.CachedControlType,el.CachedAriaRole?.Trim().ToLowerInvariant(),
+            el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1),
+            legacy&&CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),state));
+    }
+    static bool UnsafeElement(IUIAutomationElement el)=>!VerifiedField(el)||el.CachedHasKeyboardFocus==0||
         el.CachedControlType is 50000 or 50002 or 50005 or 50007 or 50011 or 50013 or 50019 or 50024||
         Available(el,UIA_IsValuePatternAvailablePropertyId)&&el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is not false||
         Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId)&&(LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId)&0x20400041)!=0;
@@ -123,7 +135,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
     public static EditorTarget ReadKuGou(nint focus,int owner){
         if(!IsKuGouWindow(focus)||!IsWindowEnabled(focus))return null;
         var el=Client.GetFocusedElementBuildCache(Cache);
-        if(el==null||el.CachedControlType!=UIA_EditControlTypeId)return null;
+        if(UnsafeElement(el)||el.CachedControlType!=UIA_EditControlTypeId)return null;
         return SearchIdentity(focus,owner,el.CurrentProcessId,Rect(el.CachedBoundingRectangle),
             el.CachedHasKeyboardFocus!=0,el.CachedIsEnabled!=0,el.CachedIsPassword!=0,
             Available(el,UIA_IsValuePatternAvailablePropertyId)&&
@@ -171,7 +183,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         var el=Client.ElementFromPointBuildCache(new tagPOINT{x=pt.X,y=pt.Y},Cache);
         var walker=Client.RawViewWalker;
         for(int depth=0;depth<5&&el!=null;depth++){
-            if(el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
+            if(el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is not false||el.CachedIsEnabled==0)return null;
             if(el.CachedHasKeyboardFocus!=0){
                 var t=FromCached(el,caret);
                 if(t!=null&&!t.Bounds.IsEmpty&&t.Bounds.Contains(pt))return t;
@@ -218,13 +230,13 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
                 if(el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
                 // A narrow fast path: focused, enabled, non-password, writable text.
                 // Selection, composition and caret may still need cross-process calls.
-                if(writableHint!=null&&el.CachedHasKeyboardFocus!=0&&
+                if(writableHint!=null&&el.CachedHasKeyboardFocus!=0&&VerifiedField(el)&&
                    (el.CachedControlType==UIA_EditControlTypeId||el.CachedAriaRole is "textbox" or "searchbox")&&
                    Available(el,UIA_IsValuePatternAvailablePropertyId)&&
                    el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is false&&
                    el.GetCachedPropertyValue(UIA_RuntimeIdPropertyId) is int[] {Length:>0} id)
                     writableHint(id);
-                var target=FromCached(el,caret);
+                var target=el.CachedHasKeyboardFocus!=0?FromCached(el,caret):null;
                 if(target!=null)return previous==null?target:WithAnchor(el,target,previous);
                 if(classic) {
                     var fallback=Client.ElementFromHandleBuildCache(focus,Cache);
@@ -259,7 +271,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
     internal static bool CanProbeTextChild(bool focused,bool text,bool rich,bool editableLegacy)=>
         focused&&(text||rich||editableLegacy);
     static EditorTarget FromCached(IUIAutomationElement el,bool caret=false) {
-        if(el==null||el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
+        if(!VerifiedField(el))return null;
         var kind=el.CachedControlType;
         var role=(el.CachedAriaRole??"").Trim().ToLowerInvariant();
         bool edit=kind==UIA_EditControlTypeId,doc=kind==UIA_DocumentControlTypeId;

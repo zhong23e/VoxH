@@ -55,7 +55,10 @@ partial class Live {
      Action<int[]> hint=prepare!=null&&n==1&&!sensitive&&!compat?id=>prepare(h,id):null;
      var exact=EditorTarget.Read(caret,h,n,writableHint:hint);
      if(exact!=null||!universal)return exact;
-     if(ClawHost(app)||kugou)return null;
+     if(ClawHost(app)||kugou){
+      if(n>=5&&timer.ElapsedMilliseconds>=350&&EditorTarget.IsHardBlocked(window,h))denied();
+      return null;
+     }
      // A newly activated Chromium window can still report the old document
      // or a toolbar button. Retry without starting capture on that element.
      if(codex)return n>=3&&timer.ElapsedMilliseconds>=320?ComposerField(window,h):null;

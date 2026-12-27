@@ -96,12 +96,12 @@ Under **Speech services → Local server**, enter a loopback transcription URL, 
 | Full builds include Chinese and English offline recognition. Switch to Qwen, Doubao, Deepgram or a compatible streaming endpoint. | Try `type script` → `TypeScript` in the Codex profile. Preview changes locally without recording. |
 
 - **Mixed input**　After typing or pasting, only new verified speech can be corrected. Compatibility mode appends only.
-- **ClawChat**　Click the message field before the first dictation. After sending with Enter, press Win + H again without clicking if the same field is still focused and VoxH last wrote to it within 60 seconds. Click again if you switched windows or fields.
+- **ClawChat**　Requires a verified non-password editor. If only a panel is exposed, use Dictation pad. Click the message field before the first dictation. After sending with Enter, press Win + H again without clicking if the same field is still focused and VoxH last wrote to it within 60 seconds. Click again if you switched windows or fields.
 - **Pop-ups**　If the foreground window or keyboard focus briefly disappears during dictation, VoxH pauses writing for up to 600 ms and resumes only after verifying the original field.
 - **Troubleshooting**　Choose **Check field** under **Run checks**, focus the target field within three seconds and wait two seconds before returning. The service table shows the last successful first-text latency and consecutive failures.
 - **Tray engine**　Close settings without losing the shortcut. Drag the floating capsule to a position it remembers.
 - **Connection loss**　In automatic mode, full builds can try local recovery. Backup cloud accounts are opt-in. Stopping discards pending results.
-- **Privacy**　Local-only mode uses no cloud recognition. Custom controls can hide password state from compatibility mode. Block sensitive apps in settings. [Privacy and security](SECURITY.md)
+- **Privacy**　Local-only mode uses no cloud recognition. Compatibility mode rejects fields with unknown type or password status. Apps can still report incorrect information. Block sensitive apps in settings. [Privacy and security](SECURITY.md)
 
 ## Development
 
