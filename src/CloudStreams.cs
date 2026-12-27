@@ -4,6 +4,22 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+// Bound each individual socket operation, including a driver that ignores cancellation.
+// The protocol loops still join before offline replay. A detached I/O operation owns
+// only its packet/buffer and cannot read the mic queue or publish a late result.
+static class CloudIO {
+    public static ValueTask SendFrame(this WebSocket ws,ReadOnlyMemory<byte> data,WebSocketMessageType type,CancellationToken ct){
+        ct.ThrowIfCancellationRequested();
+        var send=ws.SendAsync(data,type,true,ct);
+        return send.IsCompletedSuccessfully?send:new(send.AsTask().WaitAsync(ct));
+    }
+    public static ValueTask<ValueWebSocketReceiveResult> ReadFrame(this WebSocket ws,Memory<byte> data,CancellationToken ct){
+        ct.ThrowIfCancellationRequested();
+        var read=ws.ReceiveAsync(data,ct);
+        return read.IsCompletedSuccessfully?read:new(read.AsTask().WaitAsync(ct));
+    }
+}
+
 // One adapter per recognition session. Only normalized sentences leave this boundary.
 abstract class CloudStream(WebSocket socket) {
     const int MaxBytes=2*1024*1024;
@@ -19,7 +35,7 @@ abstract class CloudStream(WebSocket socket) {
                 if(n>=MaxBytes)throw new InvalidDataException();
                 Array.Resize(ref buffer,n*2);
             }
-            var part=await ws.ReceiveAsync(buffer.AsMemory(n),ct);
+            var part=await ws.ReadFrame(buffer.AsMemory(n),ct);
             if(part.MessageType!=expected)throw new IOException("Unexpected cloud frame");
             n+=part.Count;
             if(part.EndOfMessage)return buffer.AsMemory(0,n);
@@ -45,8 +61,8 @@ sealed class DeepgramStream(WebSocket socket):CloudStream(socket) {
     double committed=-1;
     public override Task Start(Options options,CancellationToken ct)=>Task.CompletedTask;
     public override ValueTask Audio(ReadOnlyMemory<byte> data,bool last,CancellationToken ct)=>
-        last?ws.SendAsync("{\"type\":\"CloseStream\"}"u8.ToArray().AsMemory(),WebSocketMessageType.Text,true,ct)
-            :ws.SendAsync(data,WebSocketMessageType.Binary,true,ct);
+        last?ws.SendFrame("{\"type\":\"CloseStream\"}"u8.ToArray().AsMemory(),WebSocketMessageType.Text,ct)
+            :ws.SendFrame(data,WebSocketMessageType.Binary,ct);
     public override async Task<bool> Receive(Action<JsonNode> emit,CancellationToken ct){
         var bytes=await Frame(WebSocketMessageType.Text,ct);
         var message=Parse(bytes.Span);
@@ -86,7 +102,7 @@ sealed class DoubaoStream(WebSocket socket):CloudStream(socket) {
             request=new {model_name="bigmodel",enable_itn=true,enable_punc=true,show_utterances=true,
                 result_type="full",end_window_size=options.Silence}
         });
-        await ws.SendAsync(Packet(1,++sequence,config).AsMemory(),WebSocketMessageType.Binary,true,ct);
+        await ws.SendFrame(Packet(1,++sequence,config).AsMemory(),WebSocketMessageType.Binary,ct);
         var ack=await Frame(WebSocketMessageType.Binary,ct);
         if(Decode(ack.Span).done)throw new ProviderFailure("豆包初始化失败，请确认已开通流式语音识别 2.0 小时版。");
     }
@@ -95,12 +111,12 @@ sealed class DoubaoStream(WebSocket socket):CloudStream(socket) {
             int count=Math.Min(block.Length-used,data.Length);
             data[..count].CopyTo(block.AsMemory(used));used+=count;data=data[count..];
             if(used==block.Length){
-                await ws.SendAsync(Packet(2,++sequence,block).AsMemory(),WebSocketMessageType.Binary,true,ct);
+                await ws.SendFrame(Packet(2,++sequence,block).AsMemory(),WebSocketMessageType.Binary,ct);
                 used=0;
             }
         }
         if(last){
-            await ws.SendAsync(Packet(2,-(++sequence),block.AsSpan(0,used)).AsMemory(),WebSocketMessageType.Binary,true,ct);
+            await ws.SendFrame(Packet(2,-(++sequence),block.AsSpan(0,used)).AsMemory(),WebSocketMessageType.Binary,ct);
             used=0;
         }
     }

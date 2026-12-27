@@ -433,12 +433,12 @@ sealed partial class Session:IDisposable {
         var buf=adapter==null?new byte[65536]:null;
         async Task Send(string action,object payload,CancellationToken token) {
             var b=EncodeRequest(action,id,payload);
-            await socket.SendAsync(b.AsMemory(),WebSocketMessageType.Text,true,token);
+            await socket.SendFrame(b.AsMemory(),WebSocketMessageType.Text,token);
         }
         async Task<JsonNode> Read(CancellationToken token) {
             int n=0;
             while(true) {
-                var r=await socket.ReceiveAsync(buf.AsMemory(n),token);
+                var r=await socket.ReadFrame(buf.AsMemory(n),token);
                 if(r.MessageType!=WebSocketMessageType.Text)throw new IOException("Closed");
                 n+=r.Count;if(r.EndOfMessage)break;
                 if(n==buf.Length)throw new InvalidDataException();
@@ -491,7 +491,7 @@ sealed partial class Session:IDisposable {
                 if(discard||mic.IsCancellationRequested)break;
                 Volatile.Write(ref sendingSince,Math.Max(1,clock.ElapsedMilliseconds));
                 try{
-                    if(adapter==null)await socket.SendAsync(packet,WebSocketMessageType.Binary,true,ct);
+                    if(adapter==null)await socket.SendFrame(packet,WebSocketMessageType.Binary,ct);
                     else await adapter.Audio(packet,false,ct);
                 }finally{Volatile.Write(ref sendingSince,0);}
                 cloudMs+=packet.Length/32;
