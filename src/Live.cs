@@ -693,10 +693,13 @@ partial class Live:Form{
      Flush(x);
      await Task.Delay(24);
     }
+    if(x.CanWrite(session)&&x.pending!=null&&x.pending!=x.shown&&!Interrupted(x))
+     x.Notice(Language.English?"Could not safely insert the last words. Check the text.":"未能安全写入尾字，请核对句尾。");
    }
    // Device shutdown (silence or duration limit) is also a hard boundary.
    // Never wait for an IME, a selection or a delayed final transcript here.
    if(session==x&&!x.stopped&&Interlocked.Exchange(ref x.notice,null) is {} note)Tip(note);
+   if(x.Finishing&&x.CanWrite(session)&&Same(x))x.CloseOutput(allowUndo:true);
   }catch(Exception ex){
    if(session==x&&!x.stopped){
     if(ex is LocalFailure||x.attemptedCloud&&!x.offline&&ex is not MicFailure)x.providerFailed=true;

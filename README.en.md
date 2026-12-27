@@ -59,7 +59,7 @@ Say “Open”, type the app name and a comma, then say “try voice typing”. 
 
 | Action | Result |
 | --- | --- |
-| <kbd>Win</kbd> + <kbd>H</kbd> | Toggle dictation. No need to hold the keys. |
+| <kbd>Win</kbd> + <kbd>H</kbd> | Toggle dictation. For Doubao, Deepgram and custom streaming services, capture stops immediately and final words may arrive for up to three seconds. Press Esc or type to cancel. |
 | <kbd>Enter</kbd> | Stop immediately. The focused app handles send or newline. |
 | <kbd>Backspace</kbd> | Stop immediately, discard pending words and let the editor delete as usual. Turn this off under Text & punctuation. |
 | <kbd>Esc</kbd> | Stop and keep visible text. |
@@ -100,7 +100,7 @@ Under **Speech services → Local server**, enter a loopback transcription URL, 
 - **Pop-ups**　If the foreground window or keyboard focus briefly disappears during dictation, VoxH pauses writing for up to 600 ms and resumes only after verifying the original field.
 - **Troubleshooting**　Choose **Check field** under **Run checks**, focus the target field within three seconds and wait two seconds before returning. The service table shows the last successful first-text latency and consecutive failures.
 - **Tray engine**　Close settings without losing the shortcut. Drag the floating capsule to a position it remembers.
-- **Connection loss**　In automatic mode, full builds can try local recovery. Backup cloud accounts are opt-in. Stopping discards pending results.
+- **Connection loss**　In automatic mode, full builds can try local recovery. Backup cloud accounts are opt-in. Press Esc to discard pending results immediately.
 - **Privacy**　Local-only mode uses no cloud recognition. Compatibility mode rejects fields with unknown type or password status. Apps can still report incorrect information. Block sensitive apps in settings. [Privacy and security](SECURITY.md)
 
 ## Development

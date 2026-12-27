@@ -121,7 +121,11 @@ partial class Live {
   var action=ShortcutFor(queuedStart!=null,session);
   if(action!=ShortcutAction.Start){
    queuedStart=null;
-   if(session is {stopped:false} currentRun)Cut(currentRun,settle:true,allowUndo:true);
+   if(session is {stopped:false} currentRun){
+    if(action==ShortcutAction.Stop&&pressed==currentRun.window&&currentRun.FinishOnToggle())
+     Recheck(currentRun,0);
+    else Cut(currentRun,settle:true,allowUndo:true);
+   }
    if(action==ShortcutAction.CancelPending)NotifyCancelledStart();
    return;
   }

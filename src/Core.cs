@@ -11,9 +11,13 @@ sealed partial class Session:IDisposable {
     public readonly CancellationTokenSource mic=new(),cancel=new();
     internal readonly CancellationTokenSource finishCapture=new();
     public bool Finishing=>finishCapture.IsCancellationRequested&&!discard;
-    internal bool Finish(){
-        if(!started||!CanWrite(this)||Finishing||!cfg.FinishKey)return false;
-        // Only this explicit action closes capture without sealing the output.
+    bool StreamAdapter=>cfg.UsesCloudAccounts()&&!offline&&
+        cfg.Provider is CloudVendor.Deepgram or CloudVendor.Doubao or CloudVendor.Custom;
+    internal bool FinishOnToggle()=>StreamAdapter&&BeginFinish();
+    internal bool Finish()=>cfg.FinishKey&&BeginFinish();
+    bool BeginFinish(){
+        if(!started||!CanWrite(this)||Finishing)return false;
+        // Release the mic now, keeping only this session's guarded output open.
         cancel.CancelAfter(3000);
         finishCapture.Cancel();
         return true;
@@ -126,6 +130,9 @@ sealed partial class Session:IDisposable {
     long progress;
     internal bool IsQuiet(long now)=>IsQuiet(now,cfg.QuietSeconds);
     internal bool IsQuiet(long now,int seconds)=>seconds>0&&now-Math.Max(meter.Opened,Math.Max(Volatile.Read(ref meter.LastVoice),Volatile.Read(ref progress)))>=seconds*1000L;
+    void WarnIncompleteTail()=>Notice(Language.English?
+        "The service did not confirm the last words. Check the end of your text.":
+        "服务未确认最后几个字，请核对句尾。");
     public void Notice(string message)=>Interlocked.Exchange(ref notice,message);
     public int delivered,expectedOffset=-1;
     public Usage usage;
@@ -231,6 +238,14 @@ sealed partial class Session:IDisposable {
         attemptedCloud=true;
         try{
             await Continuous(input,emit,connect,replay);
+        }
+        catch(Exception e)when(Finishing&&StreamAdapter&&finishingPart&&progress>0&&CanWrite(this)&&
+            e is OperationCanceledException or TimeoutException or WebSocketException or IOException){
+            // The last preview is still queued on the UI thread. Let it pass the normal
+            // focus and edit checks instead of losing it while starting a new worker.
+            providerFailed=true;
+            cloudIssue=FailureCode(e);
+            WarnIncompleteTail();
         }
         catch(Exception e)when(fallback&&!discard&&!cancel.IsCancellationRequested&&!mic.IsCancellationRequested&&
             e is ProviderFailure or InvalidDataException or WebSocketException or HttpRequestException or IOException or TimeoutException or
@@ -502,7 +517,7 @@ sealed partial class Session:IDisposable {
             }
             finishingPart=true;
             // Bound the final write as well as the wait for a receipt.
-            if(!discard)attemptCts.CancelAfter(TimeSpan.FromSeconds(7));
+            if(!discard)attemptCts.CancelAfter(adapter!=null&&Finishing?2100:7000);
             if(adapter==null)await Send("finish-task",new{input=new{}},ct);
             else if(sendEnd||!discard&&!mic.IsCancellationRequested)await adapter.Audio(ReadOnlyMemory<byte>.Empty,true,ct);
             else attemptCts.Cancel();
@@ -510,14 +525,19 @@ sealed partial class Session:IDisposable {
         async Task Listen() {
             var state=new StreamText(cfg,lex){Command=Command};
             string last="";
+            int previewId=-1;
             void Apply(JsonNode sentence){
                 if(discard||mic.IsCancellationRequested)return;
+                // An empty final after a nonempty preview is not a replacement.
+                if(adapter!=null&&Finishing&&previewId>=0&&previewId==(int?)sentence["sentence_id"]&&
+                   (bool?)sentence["sentence_end"]==true&&string.IsNullOrWhiteSpace((string)sentence["text"]))return;
                 var result=state.Update(sentence);
                 replay?.Note(sentence,result);
                 if(result==null)return;
                 bool final=(bool?)sentence["sentence_end"]==true;
                 if(result==last&&!final)return;
                 int sentenceId=(int?)sentence["sentence_id"]??0;
+                previewId=final?-1:sentenceId;
                 Volatile.Write(ref waitingSince,0);
                 Volatile.Write(ref progress,Math.Max(1,clock.ElapsedMilliseconds));
                 last=result;
@@ -532,6 +552,7 @@ sealed partial class Session:IDisposable {
                     while(!await adapter.Receive(Apply,ct))ct.ThrowIfCancellationRequested();
                     if(!finishingPart&&!audio.Completion.IsCompleted&&!discard&&!mic.IsCancellationRequested)
                         throw new IOException("Provider ended session early");
+                    if(Finishing&&(previewId>=0||last.Length==0&&meter.Speech>0))WarnIncompleteTail();
                 }catch(Exception e)when(e is JsonException or InvalidOperationException or InvalidCastException or InvalidDataException){
                     throw new SpeechResponseFailure(e);
                 }
