@@ -20,10 +20,15 @@ const extraRow=(label,note,control)=>'<div class="row"><div class="row-info"><di
 const optionalSwitch=(id,label,note)=>extraRow(label,note,'<button type="button" class="switch" role="switch" aria-label="'+label+'" id="'+id+'"></button>');
 insert(0,box("dictation-keys",tx("更多听写选项","More dictation options"),
  extraRow(tx("额外快捷键","Additional shortcut"),tx("保留 Win + H。请选择不与其他应用冲突的组合。","Win + H stays active. Avoid shortcuts used by other apps."),choices("dictation-key",extraHotkeys,""))+
+ optionalSwitch("local-finish",tx("本地停听时补齐尾字","Finish offline dictation"),tx("使用内置模型时，再按 Win + H 立即停麦，短暂等待尾字。按 Esc 或继续打字可取消收尾。","With the built-in model, press Win + H again to stop capture and briefly wait for final words. Press Esc or type to cancel."))+
  optionalSwitch("finish-key",tx("单次自然收尾","Finish the last phrase"),tx("按 Ctrl + Alt + F9 停止收音，最多等 3 秒。按 Esc 立即停止。","Ctrl + Alt + F9 stops capture and waits up to 3 seconds. Esc stops immediately."))+
  optionalSwitch("keep-history",tx("最近听写","Recent dictations"),tx("托盘中查看最近 10 条，每条保留末尾 4096 个字符。仅在内存中，锁屏、关闭此选项或退出时清空。跳过搜索、兼容和敏感窗口。","View up to 10 entries in the tray, 4096 characters each. Memory only. Cleared on lock, disable or exit. Skips search, compatibility and sensitive windows."))));
 $v("dictation-key").style.width="178px";
 $v("dictation-key").onchange=e=>{opts().shortcut=e.target.value;updateDirty();};
+$v("api-fields").insertAdjacentHTML("beforeend",optionalSwitch("api-finish",tx("停听时提交最后一段","Submit the last segment on stop"),
+ tx("再按 Win + H 时停麦，将未提交的末段上传至公网 API 并等待结果。可能计费。按 Esc 可取消等待。","Press Win + H again to stop capture, upload the remaining audio to the public API and wait for results. Charges may apply. Esc cancels the wait.")));
+$v("local-finish").onclick=()=>{opts().localFinish=!opts().localFinish;syncAllUI();};
+$v("api-finish").onclick=()=>{opts().apiFinish=!opts().apiFinish;syncAllUI();};
 $v("finish-key").onclick=()=>{opts().finishKey=!opts().finishKey;syncAllUI();};
 $v("keep-history").onclick=()=>{opts().keepHistory=!opts().keepHistory;syncAllUI();};
 const appStyles=[
@@ -80,7 +85,7 @@ $v("save-diag").insertAdjacentHTML("beforebegin",button("report-copy",tx("复制
 $v("report-copy").disabled=true;
 $v("report-copy").onclick=()=>post({type:"copyReport"});
 const correctionRow=document.querySelector('[data-toggle-row="learn"]');
-correctionRow.insertAdjacentHTML("beforebegin",'<div class="row"><div class="row-info"><div class="row-title">'+tx("选词纠错","Teach a word")+'</div><div class="row-note">'+tx("关闭设置后，选中错词按 Ctrl + Alt + F8。确认后更新个人词典，下次生效。","Close Settings, select a word and press Ctrl + Alt + F8. Confirm to update your dictionary for next time.")+'</div></div><button class="switch" role="switch" aria-label="'+tx("选词纠错","Teach a word")+'" id="correction-key"></button></div>');
+correctionRow.insertAdjacentHTML("beforebegin",'<div class="row"><div class="row-info"><div class="row-title">'+tx("选词纠错","Teach a word")+'</div><div class="row-note">'+tx("关闭设置后，选中错词按 Ctrl + Alt + F8。确认后，下次听写生效。带 # VoxH-local: 标记的词条只在本机替换。","Close Settings, select a word and press Ctrl + Alt + F8. Confirm to use it next time. Entries marked # VoxH-local: stay on this device.")+'</div></div><button class="switch" role="switch" aria-label="'+tx("选词纠错","Teach a word")+'" id="correction-key"></button></div>');
 $v("correction-key").onclick=()=>{opts().correctionKey=!opts().correctionKey;syncAllUI();};
 $v("key-help").insertAdjacentHTML("beforeend",'<div id="teach-hint"><kbd>Ctrl + Alt + F8</kbd> '+tx("选词纠错","Teach a word")+'</div>');
 $v("probe-note").insertAdjacentHTML("beforebegin",'<div class="row-note" id="account-stats"></div>');
@@ -93,6 +98,8 @@ function refreshAccountStats(){
  el.textContent=tx("近 "+row.count+" 次 · 成功率 "+rate+"% · 首字中位 "+delay+" · 失败 "+row.failed+" 次",
    "Last "+row.count+" · "+rate+"% success · Median first write "+delay+" · "+row.failed+" failed");
 }
+$v("test-api").textContent=tx("测试连通性","Test connection");
+$v("sample-api").textContent=tx("试转写样句","Try sample");
 const compareText=tx("对比模型","Compare models");
 $v("probe-note").insertAdjacentHTML("afterend",'<div class="row"><div class="row-note">'+tx("用同一条合成语音对比两个已保存的账号。","Compare two saved accounts with one synthetic sample.")+'</div>'+button("compare",compareText)+'</div><div class="row-note" role="status" id="compare-results"></div>');
 $v("compare").insertAdjacentHTML("afterend",button("stop-compare",tx("取消测试","Cancel test")));
@@ -117,6 +124,7 @@ $v("compare").onclick=()=>{
 };
 function refreshFive(){
  $v("dictation-key").value=opts().shortcut||"";
+ setFlag("local-finish",opts().localFinish);setFlag("api-finish",opts().apiFinish);
  setFlag("finish-key",opts().finishKey);setFlag("keep-history",opts().keepHistory);
  setFlag("correction-key",opts().correctionKey);$v("teach-hint").hidden=!opts().correctionKey;
  syncPreset();syncUpdates();refreshAccountStats();

@@ -374,6 +374,7 @@ sealed partial class WebSettingsForm : Form {
     static object ToOptionsDto(Options o) => new {
         devices=o.Devices??[],previewUpdates=o.PreviewUpdates,gitHubUpdates=o.GitHubUpdates,correctionKey=o.CorrectionKey,
         shortcut=o.Shortcut,finishKey=o.FinishKey,keepHistory=o.KeepHistory,
+        localFinish=o.LocalFinish,apiFinish=o.ApiFinish,
         accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
         appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
         speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,apiUrl=o.ApiUrl,apiModel=o.ApiModel,
@@ -435,6 +436,7 @@ sealed partial class WebSettingsForm : Form {
         return new Options(
             SpeechLanguage:I("speechLanguage",o.SpeechLanguage),LocalServer:B("localServer",o.LocalServer),
             ApiUrl:S("apiUrl",o.ApiUrl),ApiModel:S("apiModel",o.ApiModel),
+            LocalFinish:B("localFinish",o.LocalFinish),ApiFinish:B("apiFinish",o.ApiFinish),
             ServerUrl:S("serverUrl",o.ServerUrl),ServerModel:S("serverModel",o.ServerModel),
             Devices:node?["devices"]?.Deserialize<MicPreset[]>(JsonOpts)??o.Devices,
             PreviewUpdates:B("previewUpdates",o.PreviewUpdates),GitHubUpdates:B("gitHubUpdates",o.GitHubUpdates),CorrectionKey:B("correctionKey",o.CorrectionKey),
@@ -976,7 +978,8 @@ sealed partial class WebSettingsForm : Form {
              if(input.value || el("custom-row").style.display==="none")return false;
              input.value="test-no-secret";input.dispatchEvent(new Event("input"));
              pick("customProtocol",1);
-             if(input.value||el("route-rows").rows.length!==7)return false;
+             const rows=el("route-rows").rows;
+             if(input.value||rows.length!==8||rows[6].cells[0].textContent===rows[7].cells[0].textContent)return false;
              pick("customProtocol",0); return true;
           })()
           """);
@@ -1087,7 +1090,8 @@ sealed partial class WebSettingsForm : Form {
               const endpoint=document.getElementById("api-url");
               endpoint.value="https://example.org/v1";endpoint.dispatchEvent(new Event("input"));
               if(document.getElementById("api-target").textContent.indexOf("https://example.org/v1/audio/transcriptions")<0)return false;
-              pick("mode",1);
+              // A Lite build must leave API mode before it can select a loopback server.
+              pick("mode",document.querySelector('[data-seg="mode"] [data-val="1"]').disabled?0:1);
               if(!document.getElementById("api-fields").hidden)return false;
               pick("speechLanguage",1);pick("localServer",1);
               pick("mode",0);
@@ -1101,10 +1105,30 @@ sealed partial class WebSettingsForm : Form {
         await Capture("Local-Server.png","light",1);
         await Frame("document.querySelector('[data-seg=mode] [data-val=\"3\"]').click();true");
         await Capture("Public-API.png","light",1);
+        // Validate the embedded sample and both end-of-speech preferences without network or a microphone.
+        var oldOptions=JsonSerializer.Deserialize<Options>("{}").Normalize();
+        if(!oldOptions.LocalFinish||oldOptions.ApiFinish||ProbeWave(true).Length!=87360+44||ProbeWave(false).Length!=32000+44||
+           SampleOutcome("今天 测试语音输入。")!="match"||SampleOutcome("  ")!="empty"||SampleOutcome("今天测试")!="different")
+            throw new InvalidDataException("Offline finish defaults or sample");
+        if(await Frame("""
+            (()=>{
+              const el=id=>document.getElementById(id);
+              const checked=id=>el(id).getAttribute("aria-checked")==="true";
+              if(!checked("local-finish")||checked("api-finish"))return false;
+              el("local-finish").click();el("api-finish").click();
+              if(checked("local-finish")||!checked("api-finish"))return false;
+              el("sample-api").click();
+              if(!el("modal-body").textContent.includes("example.org")||!el("modal-body").textContent.includes("2.73"))return false;
+              document.querySelector("#modal-foot .btn-secondary").click();
+              return !el("modal-backdrop").classList.contains("open")&&!el("sample-api").disabled;
+            })()
+            """)!="true")throw new InvalidDataException("Sample consent and finish switches");
         // Reproduce switching from an invalid local draft after an API test. No disk writes or network.
         var fields=JsonNode.Parse(await Frame("""
             ({mode:Number(document.querySelector('[data-seg="mode"] .active').dataset.val),
-              apiUrl:document.getElementById("api-url").value,apiModel:document.getElementById("api-model").value})
+              apiUrl:document.getElementById("api-url").value,apiModel:document.getElementById("api-model").value,
+              localFinish:document.getElementById("local-finish").getAttribute("aria-checked")==="true",
+              apiFinish:document.getElementById("api-finish").getAttribute("aria-checked")==="true"})
             """));
         var draft=ParseOptions(fields,false) with{LocalServer=true,ServerUrl="https://example.org/v1",ServerModel=""};
         var edits=new Dictionary<string,byte[]>();
@@ -1113,7 +1137,7 @@ sealed partial class WebSettingsForm : Form {
             var original=initial with{LocalServer=enabled};
             var prepared=PrepareEndpoint(original,draft,sample,edits);
             if(!prepared.PublicApi()||prepared.LocalServer!=enabled||prepared.ServerUrl!=original.ServerUrl||
-               prepared.ServerModel!=original.ServerModel||prepared.ApiUrl!="https://example.org/v1"||
+               prepared.ServerModel!=original.ServerModel||prepared.ApiUrl!="https://example.org/v1"||prepared.LocalFinish||!prepared.ApiFinish||
                edits.Count!=1||edits["api-asr.bin"] is not {Length:>0})throw new InvalidDataException("Hidden server draft");
             edits.Clear();
         }
@@ -1130,6 +1154,8 @@ sealed partial class WebSettingsForm : Form {
                 document.querySelector('.page.active').dataset.page==='1' &&
                 document.getElementById('api-key').value==='' &&
                 document.getElementById('api-url').value==='https://example.org/v1' &&
+                document.getElementById('local-finish').getAttribute('aria-checked')==='false' &&
+                document.getElementById('api-finish').getAttribute('aria-checked')==='true' &&
                 !document.getElementById('btn-save').disabled &&
                 document.getElementById('dirty-hint').style.display==='none' &&
                 !document.getElementById('save-success').hidden
@@ -1141,7 +1167,7 @@ sealed partial class WebSettingsForm : Form {
         await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
         if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
             throw new InvalidDataException("Display language switch");
-        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, public API URL, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, finish preferences, public API URL and sample consent, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }
 

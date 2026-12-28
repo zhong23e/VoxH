@@ -22,14 +22,16 @@ partial class Live {
  internal static bool CanRescueWrite(uint sent,int erase,string add)=>sent==0&&erase==0&&add.Length>0;
  bool Interrupted(Session x){
     if(!x.cfg.Rescue||!Local.Current.Rescue||!x.started||x.stopped||x!=session||x.target==null||
+       x.Finishing&&!Same(x)||
        sleeping||sessionLocked||exiting||!fragment.Store(x.shown,x.pending,Environment.TickCount64))return false;
     forgetFragment.Start();
     Tip("还有未写入的字。60 秒内在输入框按 Ctrl + Alt + Shift + V 恢复。");
     return true;
  }
  void EndAfterFocusLoss(Session x){
+    x.EndReason(RunEnd.Focus,2);
     bool early=x.written==0&&x.clock.ElapsedMilliseconds<3500&&x.window==GetForegroundWindow();
-    Interrupted(x);
+    if(!x.Finishing)Interrupted(x);
     Cancel(true);
     if(early){
         Bridge.Issue=2;bridge.Publish();

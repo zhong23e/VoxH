@@ -38,6 +38,7 @@ partial class Live {
   if(args.Contains("/compare-sample"))return ModelTrial.Start().GetAwaiter().GetResult();
   if(args.Contains("/v5-test")||args.Contains("/soak-test"))return FiveChecks.Run(args.Contains("/soak-test")).GetAwaiter().GetResult();
   if(args.Contains("/interaction-test"))return InteractionChecks().GetAwaiter().GetResult();
+  if(args.Contains("/finish-playback"))return FinishPlayback.Run().GetAwaiter().GetResult();
   if(args.Contains("/hybrid-test"))return HybridChecks.Run().GetAwaiter().GetResult();
   if(args.Contains("/motion-preview")){ApplicationConfiguration.Initialize();return Indicator.Preview();}
   if(args.Contains("/art"))return Sheet();

@@ -5,21 +5,40 @@ using System.Globalization;
 // A candidate is made only after a backspace over an uninterrupted voice suffix,
 // followed by a replacement in the same field. No general keystroke text is read.
 sealed class CandidateBook {
+ internal DictionaryChange Undo {get;set;}
  readonly Dictionary<(string From,string To),int> counts=new();
  readonly List<(string From,string To)> waiting=new();
  readonly HashSet<string> dismissed=new(StringComparer.OrdinalIgnoreCase);
  public int Size=>waiting.Count;
  public int Seen((string From,string To) pair)=>counts.GetValueOrDefault(pair);
  public (string From,string To)? Pending=>Size==0?null:waiting[0];
- static bool Word(string v)=>v.Length is >=2 and <=18&&v.All(c=>char.IsAsciiLetter(c)||c is >= '\u4e00' and <= '\u9fff');
+ static bool Token(char c)=>char.IsAsciiLetterOrDigit(c)||c is '_' or '.' or '-';
+ static bool Word(string v){
+  if(v is not {Length:>=2 and <=18}||!char.IsLetter(v[0]))return false;
+  // Allow short product names, never addresses, long numbers, paths or prose.
+  if(v is "C++" or "C#" or "Node.js" or "Vue.js" or "Next.js")return true;
+  if(v.Count(char.IsAsciiDigit)>2)return false;
+  if(v.Contains(' ')){
+   var terms=v.Split(' ');
+   if(terms.Length is <2 or >5||terms.Any(t=>t.Length==0||!t.All(char.IsAsciiLetter)))return false;
+   return terms.All(t=>t.Length==1)||terms.Length==2&&terms[0].Length<=3&&terms[0].All(char.IsAsciiLetterUpper);
+  }
+  return v.All(c=>char.IsAsciiLetterOrDigit(c)||c is >= '\u4e00' and <= '\u9fff')||
+      v.Count(c=>c=='-')==1&&v[^1]!='-'&&v.All(c=>char.IsAsciiLetterOrDigit(c)||c=='-');
+ }
  public static (string From,string To)? Compare(string anchor,int backspaces,string end){
-  if(anchor==null||end==null||backspaces<2||backspaces>18||anchor.Length<backspaces+3)return null;
+  if(anchor==null||end==null||backspaces is <1 or >18||anchor.Length<backspaces+2)return null;
   string prefix=anchor[..^backspaces];
-  string from=anchor[^backspaces..];
   int position=end.LastIndexOf(prefix,StringComparison.Ordinal);
-  if(position<0)return null;
-  string to=end[(position+prefix.Length)..];
+  if(position<0||position!=end.IndexOf(prefix,StringComparison.Ordinal))return null;
+  // Editing just "hub" in "github" describes a correction to GitHub, not
+  // a global spelling rule for the ordinary word "hub".
+  int start=prefix.Length;
+  if(Token(anchor[start]))while(start>0&&Token(anchor[start-1]))start--;
+  if(start<2||anchor[start-1] is '@' or '/' or '\\' or ':' or '#' or '=')return null;
+  string from=anchor[start..],to=end[(position+start)..];
   if(!Word(from)||!Word(to)||from==to||Math.Abs(from.Length-to.Length)>7)return null;
+  if(backspaces==1&&!from.Equals(to,StringComparison.OrdinalIgnoreCase))return null;
   return (from,to);
  }
  public bool Offer((string From,string To) pair){
@@ -42,7 +61,7 @@ sealed class CandidateBook {
   if(dismissed.Count>=96)dismissed.Remove(dismissed.First());
   dismissed.Add(current.From);waiting.RemoveAt(0);
  }
- public void Clear(){counts.Clear();waiting.Clear();dismissed.Clear();}
+ public void Clear(){counts.Clear();waiting.Clear();dismissed.Clear();Undo=null;}
 }
 
 partial class Live {
@@ -122,14 +141,15 @@ partial class Live {
   x.learningAnchor=null;x.correctionAt=0;x.backspaces=0;
  }
  static void ManualEdit(Session x,int k,bool up,bool navigate){
-  if(!x.cfg.Learn||up||x.target==null)return;
-  if(navigate||x.target.Selected){ForgetCorrection(x);return;}
+  if(!x.cfg.Learn||x.cfg.StopOnBackspace||up||x.target==null)return;
+  if(navigate||x.target.Selected||x.target.Fallback||x.target.Search||x.cfg.Profile==AppProfile.Search||
+     x.focusGap!=0||x.requireSameEditor||x.target.Composing){ForgetCorrection(x);return;}
   if(k==8){
-   if(x.learningAnchor==null&&x.edit.Editable>=5){
+   if(x.learningAnchor==null&&x.edit.Editable>=4){
     string anchor=x.OwnSuffix(28);
     if(SimpleTail(anchor))x.learningAnchor=anchor;
    }
-   if(x.learningAnchor!=null&&++x.backspaces>Math.Min(18,x.learningAnchor.Length-3))ForgetCorrection(x);
+   if(x.learningAnchor!=null&&++x.backspaces>Math.Min(18,x.learningAnchor.Length-2))ForgetCorrection(x);
   }
   if(x.learningAnchor!=null)x.correctionAt=Environment.TickCount64+550;
  }
@@ -137,10 +157,15 @@ partial class Live {
   if(x.learningAnchor==null||!x.cfg.Learn||x.checking||x.verify||Editing(x)||Environment.TickCount64<x.correctionAt)return;
   int version=x.checkVersion,count=x.backspaces;string anchor=x.learningAnchor;
   ForgetCorrection(x);
-  if(count<2||!Same(x))return;
+  if(count<1||!Same(x)||x.edit.Editable>0||x.target.Fallback||x.target.Search||practice?.Handle==x.window||
+     EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(x.focus))return;
+  string app=AppName(x.window);
+  if(app.Length==0||Profiles.NoVoiceActions(app)||Profiles.Blocked(Local.Current,app))return;
   try{
-   string end=await FocusAcquisition.GatedRead(()=>x.target.Tail(x.focus,Math.Min(46,anchor.Length+7)),380);
-   if(session!=x||x.stopped||!Same(x)||version!=x.checkVersion||!Local.Current.Learn)return;
+   var target=x.target;
+   string end=await FocusAcquisition.GatedRead(()=>target.Tail(x.focus,Math.Min(46,anchor.Length+7)),380);
+   if(session!=x||x.stopped||!Same(x)||version!=x.checkVersion||!Local.Current.Learn||x.edit.Editable>0||
+      !target.SameAs(x.target)||Editing(x))return;
    var pair=CandidateBook.Compare(anchor,count,end);
    if(pair!=null&&candidates.Offer(pair.Value)){
     review.Visible=true;
@@ -154,14 +179,13 @@ partial class Live {
   var opt=Local.Current;
   var answer=MessageBox.Show(Language.English?
     $"Corrected {candidates.Seen(pair)} times. Add “{pair.From}” → “{pair.To}” to your dictionary?\n\n"+
-    (opt.SendWords?"Eligible terms may be sent to Qwen.":"Local replacement only."):$"已修正 {candidates.Seen(pair)} 次。将「{pair.From}」改为「{pair.To}」并加入个人词典？\n\n"+
-    (opt.SendWords?"你已开启云端热词，符合条件的正确词会随千问听写发送。":"只在本机替换。"),
+    "Local replacement only. Replaces a matching rule. Choose No to dismiss or Cancel to review later.":$"已修正 {candidates.Seen(pair)} 次。将「{pair.From}」改为「{pair.To}」并加入个人词典？\n\n"+
+    "仅在本机替换，同名规则会更新。选「否」忽略此词，选「取消」稍后再看。",
     Language.T("VoxH · 建议词条"),MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
-  if(answer==DialogResult.Cancel||candidates.Pending!=pair||Local.Current!=opt||session!=null||Bridge.Check(Bridge.Settings))return;
+  if(answer==DialogResult.Cancel||exiting||sessionLocked||sleeping||candidates.Pending!=pair||Local.Current!=opt||session!=null||Bridge.Check(Bridge.Settings))return;
   if(answer==DialogResult.Yes){
    try{
-    var updated=opt with {Words=(opt.Words.TrimEnd()+"\r\n"+pair.From+"="+pair.To).TrimStart()};
-    _=new Lexicon(updated);Local.Save(updated);Tip("已加入词典，下次听写生效。");
+    SaveCorrection(opt,pair.From,pair.To);
    }catch{Tip("词条重复或无法保存，请在个人词典中查看。");return;}
   }
   candidates.Dismiss();review.Visible=candidates.Size>0;

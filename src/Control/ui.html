@@ -1454,6 +1454,8 @@ html:lang(en) .section-head,html:lang(en) .fx-tools{flex-wrap:wrap;row-gap:8px}
 #api-fields,#server-fields{display:grid;gap:10px;padding-block:8px}
 #local-choice[hidden],#api-fields[hidden],#server-fields[hidden]{display:none}
 #api-fields label,#server-fields label{display:grid;gap:5px;font-size:13px}
+#api-fields .fx-tools{flex-wrap:wrap;row-gap:8px}
+#test-api-note{overflow-wrap:anywhere;margin-top:0}
 #language-switch{float:right}
 #guide-language{margin-right:18px;padding-right:18px;border-right:1px solid currentColor}
 
@@ -1828,8 +1830,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
           <label>模型名称<input class="input" id="api-model" maxlength="160" spellcheck="false" placeholder="whisper-1"></label>
           <label>API Key (Bearer)<input class="input" id="api-key" type="password" autocomplete="off" maxlength="512"></label>
           <div class="fx-tools"><button class="btn btn-secondary mini" id="test-api">测试公网 API</button>
-          <button class="btn btn-secondary mini" id="remove-api-key" hidden>移除密钥</button>
-          <span class="row-note" id="test-api-note" role="status"></span></div>
+          <button type="button" class="btn btn-secondary mini" id="sample-api"></button>
+          <button class="btn btn-secondary mini" id="remove-api-key" hidden>移除密钥</button></div>
+          <div class="row-note" id="test-api-note" role="status"></div>
         </div>
         <div class="row" id="row-failover">
           <div class="row-info">
@@ -2488,7 +2491,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
       offsetX: 50, offsetY: 80, volume: 100, softCue: false, motion: true,
       compact: false, commas: true, questions: true, exclamations: true,
       units: false, symbols: false, builtIn: true, words: "", sendWords: false,
-      saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
+      localFinish: true, apiFinish: false, saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
       fast: true, warmIdle: false, mode: 0, failoverMs: 2800, quietSeconds: 45,
       speechCapture: true, denoise: false, smartApps: true, learn: true, gameMode: false, retryMic: true,
       stopOnBackspace: true, undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true

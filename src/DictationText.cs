@@ -59,6 +59,14 @@ sealed class Lexicon {
     readonly Dictionary<char,List<(string from,string to)>> rules=new();
     readonly Dictionary<string,int> cloud=new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyDictionary<string,int> Vocabulary=>cloud;
+    // These rules are usable offline and in post-processing, never as request
+    // vocabulary. Older versions ignore the whole line as a comment.
+    internal const string LocalMarker="# VoxH-local: ";
+    internal static string Rule(string raw,out bool local){
+        var line=raw.Trim();
+        local=line.StartsWith(LocalMarker,StringComparison.Ordinal)&&line.Contains('=');
+        return local?line[LocalMarker.Length..].Trim():line.StartsWith('#')?"":line;
+    }
     public static (string text,int added,int skipped) Merge(string current,string incoming){
         _=new Lexicon(new(Words:current));
         var existing=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -67,11 +75,11 @@ sealed class Lexicon {
         for(int n=0;n<2;n++){
             string block=n==0?current:incoming;
             foreach(var raw in block.Split('\n')){
-                string line=raw.Trim();
-                if(line==""||line.StartsWith('#'))continue;
+                string line=Rule(raw,out _);
+                if(line=="")continue;
                 var name=line.Split('=',2)[0].Trim();
                 if(!existing.Add(name)){skipped++;continue;}
-                if(n==1)lines.Add(line);
+                if(n==1)lines.Add(raw.Trim());
             }
         }
         var merged=(current.TrimEnd()+"\n"+string.Join("\n",lines)).Trim();
@@ -82,13 +90,14 @@ sealed class Lexicon {
     public int PersonalCount {get;private set;}
     public Lexicon(Options cfg,bool validateBuiltIns=false) {
         var entries=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var localWords=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Read(string text,bool personal) {
             int row=0;
             var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach(var raw in text.Replace("\r","").Split('\n')) {
                 row++;
-                var line=raw.Trim();
-                if(line.Length==0||line.StartsWith('#'))continue;
+                var line=Rule(raw,out bool local);
+                if(line.Length==0)continue;
                 var pair=line.Split('=',2,StringSplitOptions.TrimEntries);
                 string from=pair[0],to=pair[^1];
                 if(from.Length is 0 or >64||to.Length is 0 or >64||line.Any(char.IsControl)||to.Contains('='))
@@ -102,6 +111,7 @@ sealed class Lexicon {
                 }
                 if(personal)PersonalCount++;
                 if(personal&&used.Count>300)throw new FormatException("个人词典最多 300 条。");
+                if(local)localWords.Add(to);
                 entries[from]=to;
             }
         }
@@ -212,7 +222,7 @@ sealed class Lexicon {
             char index=char.ToUpperInvariant(pair.Key[0]);
             if(!rules.TryGetValue(index,out var list))rules[index]=list=new();
             list.Add((pair.Key,pair.Value));
-            if(cfg.SendWords&&CloudTerm(pair.Value))cloud[pair.Value]=4;
+            if(cfg.SendWords&&!localWords.Contains(pair.Value)&&CloudTerm(pair.Value))cloud[pair.Value]=4;
         }
         foreach(var list in rules.Values)list.Sort((a,b)=>b.from.Length.CompareTo(a.from.Length));
     }

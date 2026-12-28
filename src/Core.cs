@@ -13,12 +13,21 @@ sealed partial class Session:IDisposable {
     public bool Finishing=>finishCapture.IsCancellationRequested&&!discard;
     bool StreamAdapter=>cfg.UsesCloudAccounts()&&!offline&&
         cfg.Provider is CloudVendor.Deepgram or CloudVendor.Doubao or CloudVendor.Custom;
-    internal bool FinishOnToggle()=>StreamAdapter&&BeginFinish();
-    internal bool Finish()=>cfg.FinishKey&&BeginFinish();
-    bool BeginFinish(){
+    internal long finishStarted;
+    internal int finishBudget;
+    internal bool FinishOnToggle(){
+        if(cfg.PublicApi())return cfg.ApiFinish&&BeginFinish(3000);
+        if(cfg.UseServer())return false;
+        if(offline||cfg.Mode==RecognitionMode.Offline)return cfg.LocalFinish&&BeginFinish(800);
+        return StreamAdapter&&BeginFinish(3000);
+    }
+    internal bool Finish()=>cfg.FinishKey&&BeginFinish(3000);
+    bool BeginFinish(int budget){
         if(!started||!CanWrite(this)||Finishing)return false;
         // Release the mic now, keeping only this session's guarded output open.
-        cancel.CancelAfter(3000);
+        finishStarted=Math.Max(1,clock.ElapsedMilliseconds);
+        finishBudget=budget;
+        cancel.CancelAfter(budget);
         finishCapture.Cancel();
         return true;
     }
@@ -130,9 +139,9 @@ sealed partial class Session:IDisposable {
     long progress;
     internal bool IsQuiet(long now)=>IsQuiet(now,cfg.QuietSeconds);
     internal bool IsQuiet(long now,int seconds)=>seconds>0&&now-Math.Max(meter.Opened,Math.Max(Volatile.Read(ref meter.LastVoice),Volatile.Read(ref progress)))>=seconds*1000L;
-    void WarnIncompleteTail()=>Notice(Language.English?
+    void WarnIncompleteTail(){tailWarning=true;Notice(Language.English?
         "The service did not confirm the last words. Check the end of your text.":
-        "服务未确认最后几个字，请核对句尾。");
+        "服务未确认最后几个字，请核对句尾。");}
     public void Notice(string message)=>Interlocked.Exchange(ref notice,message);
     public int delivered,expectedOffset=-1;
     public Usage usage;
@@ -175,7 +184,7 @@ sealed partial class Session:IDisposable {
     public bool providerFailed;
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
         meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath,cfg.UseServer(),partNumber+1);
-    public void Dispose(){mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
+    public void Dispose(){ReleasePreparedLocal();mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
     Channel<byte[]> pipe;
     Task capture;
     internal nint earlyHandle;
@@ -316,7 +325,7 @@ sealed partial class Session:IDisposable {
     internal volatile bool stalledSend;
     internal int cloudIssue;
     internal int FailureCode(Exception e)=>e switch{
-        MicFailure=>4,LocalFailure=>12,ProviderFailure or System.Security.Cryptography.CryptographicException=>8,
+        MicFailure=>4,LocalFailure when cfg.PublicApi()=>apiIssue>0?apiIssue:18,LocalFailure=>12,ProviderFailure or System.Security.Cryptography.CryptographicException=>8,
         SpeechResponseFailure or InvalidDataException=>9,
         _ when stalledSend=>10,_ when noTextTimeout=>11,_=>5
     };

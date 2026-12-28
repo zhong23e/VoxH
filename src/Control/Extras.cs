@@ -8,22 +8,49 @@ sealed partial class WebSettingsForm {
     CancellationTokenSource measuring;
     bool probing;
     bool testingLocal;
+    static byte[] ProbeWave(bool sample){
+        if(!sample)return LocalEndpoint.Wave(new byte[32000]);
+        using var stream=typeof(WebSettingsForm).Assembly.GetManifestResourceStream("VoxH.sample")??throw new InvalidDataException();
+        byte[] pcm=new byte[stream.Length];
+        stream.ReadExactly(pcm);
+        return LocalEndpoint.Wave(pcm);
+    }
+    // Only the fixed synthetic fixture is compared. Never put provider output in reports or settings.
+    static string SampleOutcome(string text){
+        if(string.IsNullOrWhiteSpace(text))return "empty";
+        string plain=new(text.Where(c=>!char.IsWhiteSpace(c)&&!char.IsPunctuation(c)).ToArray());
+        return plain=="今天测试语音输入"?"match":"different";
+    }
     async void TestLocal(JsonNode msg){
         if(testingLocal||renderMode)return;
         testingLocal=true;
-        string note="本地服务识别失败，请检查地址、模型和密钥。";
+        string note="";
+        object result=null;
         try{
+            bool sample=(bool?)msg["sample"]==true;
             var cfg=ParseOptions(msg["options"],false);
+            if(sample&&!cfg.PublicApi())throw new InvalidDataException();
+            if(sample&&Bridge.Check(Bridge.Active)){
+                note=Language.English?"Stop dictation before testing.":"请先停止听写，再测试样句。";
+                return;
+            }
             if(cfg.PublicApi()!=((bool?)msg["api"]==true))throw new InvalidDataException();
             LocalEndpoint.Validate(cfg);
             var key=((string)msg["serverKey"]??"").Trim();
             if(key.Length==0&&(bool?)msg["removeServerKey"]!=true)key=LocalEndpoint.Read(cfg);
             using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{
                 AllowAutoRedirect=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=65536};
-            await LocalEndpoint.Request(http,cfg,key,LocalEndpoint.Wave(new byte[32000]),closed.Token);
-            note=cfg.PublicApi()?"公网 API 已响应。":"本机服务已响应。";
+            var wav=ProbeWave(sample);
+            // The sample is Mandarin, even if the user normally dictates in English.
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            var text=await LocalEndpoint.Request(http,sample?cfg with{SpeechLanguage=0}:cfg,key,wav,closed.Token);
+            if(sample){
+                long ms=timer.ElapsedMilliseconds;
+                if(!string.IsNullOrEmpty(key))text=text.Replace(key,"••••",StringComparison.Ordinal);
+                result=new{status=SampleOutcome(text),ms,text=text.Length>160?text[..160]+"…":text};
+            }else note=cfg.PublicApi()?"公网 API 已响应。":"本机服务已响应。";
         }catch(Exception error){note=LocalEndpoint.Failure(error,(bool?)msg["api"]==true);}
-        finally{testingLocal=false;if(!IsDisposed)Post(new{type="localTestResult",note,api=(bool?)msg["api"]==true,revision=(int?)msg["revision"]});}
+        finally{testingLocal=false;if(!IsDisposed)Post(new{type="localTestResult",note,result,api=(bool?)msg["api"]==true,revision=(int?)msg["revision"]});}
     }
     string lastReport;
     bool inspecting;

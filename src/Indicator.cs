@@ -26,6 +26,9 @@ partial class Indicator:Form {
     Options cfg;
     Meter meter;
     Phase phase;
+    string caption;
+    Rectangle workArea,lastInput,lastCursor;
+    bool composingNow;
     double changed;
     float scale,level;
     bool resting,closing;
@@ -108,7 +111,7 @@ partial class Indicator:Form {
         var anchor=caret?cursor:input;
         if(!anchor.IsEmpty&&area.IntersectsWith(anchor)) {
             anchor=Rectangle.Intersect(area,anchor);
-            var body=new Rectangle(px+(int)(X*s),py+(int)(Y*s),(int)(W*s),(int)(H*s));
+            var body=new Rectangle(px+(int)(X*s),py+(int)(Y*s),bitmap.Width-(int)(2*X*s),(int)(H*s));
             if(cfg.Place!=Placement.Bottom)px=anchor.Left+(anchor.Width-bitmap.Width)/2;
             anchor.Inflate((int)(10*s),(int)(10*s));
             if(cfg.Place!=Placement.Bottom||anchor.IntersectsWith(body)) {
@@ -118,7 +121,7 @@ partial class Indicator:Form {
                 else if(below+bitmap.Height<=area.Bottom)py=below;
                 else {
                     int right=anchor.Right-(int)(X*s);
-                    int left=anchor.Left-(int)((W+X)*s);
+                    int left=anchor.Left-bitmap.Width+(int)(X*s);
                     px=right+bitmap.Width<=area.Right?right:left>=area.Left?left:area.Right-bitmap.Width;
                 }
             }
@@ -141,10 +144,10 @@ partial class Indicator:Form {
         return (work,Math.Clamp(dpi/96f,1f,3f)*(cfg.Compact?.8f:1f));
     }
     internal static Point AvoidPointer(Rectangle area,Point pt,Size bitmap,float s,Point mouse,Rectangle input){
-        var body=new Rectangle(pt.X+(int)(X*s),pt.Y+(int)(Y*s),(int)(W*s),(int)(H*s));
+        var body=new Rectangle(pt.X+(int)(X*s),pt.Y+(int)(Y*s),bitmap.Width-(int)(2*X*s),(int)(H*s));
         body.Inflate((int)(9*s),(int)(9*s));
         if(!body.Contains(mouse))return pt;
-        int dx=(int)((W+28)*s),dy=(int)((H+28)*s);
+        int dx=body.Width+(int)(10*s),dy=(int)((H+28)*s);
         foreach(var offset in new[]{new Point(dx,0),new Point(-dx,0),new Point(0,-dy),new Point(0,dy)}){
             var moved=body;moved.Offset(offset);
             var dest=new Point(pt.X+offset.X,pt.Y+offset.Y);
@@ -163,14 +166,17 @@ partial class Indicator:Form {
         timer.Interval=16;timer.Start();
     }
     void ReleaseSurface() {
-        grip=null;timer.Stop();watch.Reset();closing=false;meter=null;
+        grip=null;timer.Stop();watch.Reset();closing=false;meter=null;caption=null;
+        ReleaseBacking();
+    }
+    void ReleaseBacking(){
         canvas?.Dispose();canvas=null;frame?.Dispose();frame=null;
         if(dc!=0&&saved!=0)SelectObject(dc,saved);
         if(bmp!=0)DeleteObject(bmp);
         if(dc!=0)DeleteDC(dc);
         saved=dc=bmp=0;plate?.Dispose();plate=null;
     }
-    // Allocate one native drawing surface for a dictation, not a new bitmap and DC per frame.
+    // Reuse the native surface until the caption or display scale changes.
     void MakeSurface() {
         var d=new Dib{size=40,width=plate.Width,height=-plate.Height,planes=1,bits=32};
         dc=CreateCompatibleDC(0);
@@ -194,9 +200,10 @@ partial class Indicator:Form {
                 if(u>=1)moving=false;
             }
             level=Math.Max(meter.Level,level*(float)Math.Exp(-dt/.047));
-            if(!moving&&resting&&level<.038f&&elapsed-changed>.24)return;
+            bool still=phase is Phase.Finishing or Phase.Error or Phase.Editing;
+            if(!moving&&resting&&(still||level<.038f)&&elapsed-changed>.24)return;
             PaintFrame(elapsed,exit,dt);
-            resting=!closing&&phase is (Phase.Listening or Phase.Offline)&&elapsed>.22&&heights.All(v=>v==4);
+            resting=!closing&&elapsed>.22&&(still||phase is (Phase.Listening or Phase.Offline)&&heights.All(v=>v==4));
             timer.Interval=closing||moving||elapsed<.19?16:resting?40:18;
             var sz=frame.Size;var zero=Point.Empty;
             var blend=new Blend{alpha=cfg.Motion?OpacityAt(elapsed,exit):(byte)255,format=1};
@@ -228,7 +235,7 @@ partial class Indicator:Form {
         try{
             cfg=options;meter=mic;phase=Phase.Connecting;
             var (area,dpi)=Display(handle,input,cursor,cfg);
-            scale=dpi;
+            scale=dpi;workArea=area;lastInput=input;lastCursor=cursor;composingNow=false;
             plate=Base(scale,cfg.Theme);MakeSurface();
             at=destination=Locate(area,input,cursor);ink=Color.Empty;moving=false;lastFrame=0;
             Bounds=new Rectangle(at,plate.Size);
@@ -252,8 +259,10 @@ partial class Indicator:Form {
         if(plate==null||closing||Dragging)return;
         var (area,dpi)=Display(handle,input,cursor,cfg);
         if(Math.Abs(scale-dpi)>.02f){
-            var current=phase;Start(handle,cfg,meter,input,cursor);State(current);return;
+            var current=phase;var text=caption;
+            Start(handle,cfg,meter,input,cursor);composingNow=composing;State(current,text);return;
         }
+        workArea=area;lastInput=input;lastCursor=cursor;composingNow=composing;
         // Keep a stationary target under the pointer so it can be grabbed.
         if(!composing&&cfg.Place!=Placement.Custom&&area.Contains(at)&&new Rectangle(at,plate.Size).Contains(Cursor.Position)){
             moving=false;destination=at;return;
@@ -268,8 +277,19 @@ partial class Indicator:Form {
             resting=false;Frame();
         }
     }
-    public void State(Phase next) {
-        if(phase==next||canvas==null)return;
+    public void State(Phase next,string text=null) {
+        if(canvas==null||closing)return;
+        if(string.IsNullOrWhiteSpace(text))text=null;
+        if(caption!=text&&!Dragging){
+            try{
+                ReleaseBacking();
+                caption=text;
+                plate=Base(scale,cfg.Theme,caption);MakeSurface();
+                at=Locate(workArea,lastInput,lastCursor);
+                if(composingNow)at=AvoidCandidate(workArea,at,plate.Size,scale,lastCursor);
+                destination=at;moving=false;Bounds=new Rectangle(at,plate.Size);
+            }catch{Hide();ReleaseSurface();return;}
+        }else if(phase==next)return;
         phase=next;changed=watch.Elapsed.TotalSeconds;resting=false;Frame();
     }
     protected override void Dispose(bool disposing){if(disposing){ReleaseSurface();timer.Dispose();}base.Dispose(disposing);}

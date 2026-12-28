@@ -36,6 +36,14 @@ internal static class SpeechCapture {
     internal sealed class Frames {
         byte[] frame=new byte[FrameBytes];
         int used;
+        // A deliberate finish may fall between two 20 ms blocks. Flush only
+        // already-copied samples, padding the rest so the frame stays aligned.
+        internal void Finish(Action<byte[]> tail){
+            if(used==0||tail==null)return;
+            Array.Clear(frame,used,frame.Length-used);
+            var pending=frame;used=0;frame=new byte[FrameBytes];
+            tail(pending);
+        }
         internal void Push(nint data,int bytes,bool silent,bool gap,Action<byte[]> send,CancellationToken stop) {
             if(gap)used=0;
             while(bytes>0&&!stop.IsCancellationRequested){
@@ -50,11 +58,12 @@ internal static class SpeechCapture {
             }
         }
     }
-    internal static void Run(CancellationToken stop,Action<string> opened,Action<byte[]> send,string preferred,bool speech){
+    internal static void Run(CancellationToken stop,Action<string> opened,Action<byte[]> send,string preferred,bool speech,Action<byte[]> tail=null){
         if(stop.IsCancellationRequested)return;
         using var ready=new AutoResetEvent(false);
         object device=null,service=null;
         bool started=false;
+        var frames=new Frames();
         try {
             device=CaptureDevice.ActivateCapture(typeof(IClient2).GUID,out var id,preferred);
             var client=(IClient2)device;
@@ -66,7 +75,6 @@ internal static class SpeechCapture {
             var iid=typeof(IPackets).GUID;
             client.GetService(ref iid,out service);
             var packets=(IPackets)service;
-            var frames=new Frames();
             WaitHandle[] waits={stop.WaitHandle,ready};
             if(stop.IsCancellationRequested)return;
             client.Start();started=true;
@@ -93,6 +101,7 @@ internal static class SpeechCapture {
             if(started)try{((IClient2)device).Stop();}catch(COMException){}
             if(service!=null)ReleaseComObject(service);
             if(device!=null)ReleaseComObject(device);
+            if(started&&stop.IsCancellationRequested)frames.Finish(tail);
         }
     }
 }

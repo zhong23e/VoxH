@@ -104,7 +104,7 @@ static class Update501Checks {
             ("headset",true,150,CaptureMode.Near)])&&!follow.cancel.IsCancellationRequested,"reopen follows default, restores gain, capture path and distance");
     }
     public static async Task Run(Action<bool,string> check){
-        Policy(check);Input(check);
+        Policy(check);Input(check);DictionaryChecks.Run(check);DailyChecks.Run(check);
         var cfg=new Options(Mode:RecognitionMode.Cloud,Fast:false,FailoverMs:1600);
         foreach(bool late in new[]{false,true}){
             using var s=new Session(cfg);

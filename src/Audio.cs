@@ -93,7 +93,14 @@ static class Audio {
             if(!output.TryWrite(b))throw new MicFailure("音频积压过久，已停止听写。",false);
             CheckState();
         }
-        if(speech||s.cfg.CaptureId.Length>0)SpeechCapture.Run(stop,Opened,Send,s.cfg.CaptureId,speech);
+        void Tail(byte[] b){
+            // Never submit a buffered tail on Enter, Esc, backspace or lost focus.
+            if(!s.Finishing||s.mic.IsCancellationRequested||s.cancel.IsCancellationRequested)return;
+            noise?.Process(b);
+            s.meter.Observe(b,s.clock.ElapsedMilliseconds);
+            if(!output.TryWrite(b))s.tailWarning=true;
+        }
+        if(speech||s.cfg.CaptureId.Length>0)SpeechCapture.Run(stop,Opened,Send,s.cfg.CaptureId,speech,Tail);
         else CaptureLegacy(stop,Opened,Send);
         void CheckState(){
             long now=s.clock.ElapsedMilliseconds;
@@ -113,7 +120,7 @@ static class Audio {
             if((s.muted||silent)&&!warned){
                 warned=true;s.Notice(s.muted?"麦克风已静音，取消静音后可继续。":"麦克风没有声音，请检查静音键或耳机连接。");
             }else if(!silent&&!s.muted)warned=false;
-            if(s.IsQuiet(now,preset?.Quiet??s.routing.QuietSeconds)){s.Notice("长时间没有讲话，已结束听写。");s.mic.Cancel();}
+            if(s.IsQuiet(now,preset?.Quiet??s.routing.QuietSeconds)){s.quietEnded=true;s.Notice("长时间没有讲话，已结束听写。");s.mic.Cancel();}
         }
     }
     static void CaptureLegacy(CancellationToken stop,Action<string> opened,Action<byte[]> send){

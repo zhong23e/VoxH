@@ -57,6 +57,12 @@ partial class Live {
             join.Push(packet,320,false,false,emitted.Add,default);
             join.Push(0,640,true,true,emitted.Add,default);
             Check("speech gaps drop partial samples and silence ignores pointer",emitted.Count==3&&emitted[2].All(b=>b==0));
+            var tailFrame=new SpeechCapture.Frames();
+            var last=new List<byte[]>();
+            tailFrame.Push(packet,302,false,false,last.Add,default);
+            tailFrame.Finish(last.Add);tailFrame.Finish(last.Add);
+            Check("one padded tail using only already captured samples",last.Count==1&&last[0].Length==640&&
+                last[0].Take(302).SequenceEqual(pcmInput.Take(302))&&last[0].Skip(302).All(b=>b==0));
             using var cut=new CancellationTokenSource();
             join.Push(packet,1920,false,false,b=>{emitted.Add(b);cut.Cancel();},cut.Token);
             Check("speech stops inside a packet",emitted.Count==4&&emitted[3].SequenceEqual(pcmInput.Take(640)));
@@ -75,6 +81,35 @@ partial class Live {
         EditorTarget Chat(int x=621,int y=1173,bool starting=true,ChatClick at=null,uint now=150)=>
             EditorTarget.ChatIdentity(12,7,new(334,228,1578,1200),144,new(x,y),at??click,starting,now);
         var msgBox=Chat();
+        Check("shared HWND requires exactly one focused child from its own process",
+            EditorTarget.UniqueFocusedChild(1,7,7,true)&&!EditorTarget.UniqueFocusedChild(2,7,7,true)&&
+            !EditorTarget.UniqueFocusedChild(0,7,7,true)&&!EditorTarget.UniqueFocusedChild(1,7,8,true)&&
+            !EditorTarget.UniqueFocusedChild(1,0,0,true)&&!EditorTarget.UniqueFocusedChild(1,7,7,false));
+        foreach(uint dpi in new uint[]{96,120,144}){
+            int Scale(int n)=>(int)Math.Round(n*dpi/96d);
+            var view=new Rectangle(-1700,28,Scale(1052),Scale(800));
+            var tap=new ChatClick(39,new(view.X+Scale(530),view.Bottom-Scale(30)),100,true);
+            var region=EditorTarget.ChatIdentity(12,7,view,dpi,Point.Empty,tap,true,150);
+            var field=new EditorTarget([42,7,5],new(view.X+Scale(410),view.Bottom-Scale(54),Scale(450),Scale(46)));
+            EditorTarget Bind(EditorTarget el)=>EditorTarget.BindChatEditor(region,view,tap,el);
+            var bound=Bind(field);
+            var noBeam=tap with{TextCursor=false};
+            Check($"ClawChat {dpi} dpi accepts missing system caret only with a fresh click and verified control",
+                bound!=null&&bound.SameAs(EditorTarget.ChatIdentity(12,7,view,dpi,Point.Empty,noBeam,true,150,field))&&
+                EditorTarget.ChatIdentity(12,7,view,dpi,Point.Empty,noBeam,true,150)==null&&
+                EditorTarget.ChatIdentity(12,7,view,dpi,Point.Empty,noBeam,true,30101,field)==null&&
+                EditorTarget.ChatIdentity(12,7,view,dpi,new(40,40),noBeam,true,150,field)==null);
+            var multiline=field with{Bounds=Rectangle.FromLTRB(field.Bounds.Left,field.Bounds.Top-Scale(70),
+                field.Bounds.Right,field.Bounds.Bottom)};
+            Check($"ClawChat {dpi} dpi binds the same focused editor across multiline expansion",
+                bound is {ClawChat:true,Fallback:true}&&bound.SameAs(Bind(multiline))&&
+                !bound.SameAs(Bind(field with{Id=[42,7,6]}))&&bound.MatchesClick(tap));
+            Check($"ClawChat {dpi} dpi rejects panel, search, stale click, selection and active composition",
+                Bind(null)==null&&Bind(field with{Bounds=view})==null&&Bind(field with{Search=true})==null&&
+                Bind(field with{Selected=true})==null&&Bind(field with{Composing=true})==null&&
+                Bind(field with{Id=[]})==null&&Bind(field with{Bounds=new(view.X,view.Y,90,25)})==null&&
+                EditorTarget.BindChatEditor(region,view,tap with{Time=200},field)==null);
+        }
         Check("rescue only when zero events accepted for a pure append",
             CanRescueWrite(0,0,"第二段")&&!CanRescueWrite(1,0,"第二段")&&!CanRescueWrite(0,1,"第二段")&&!CanRescueWrite(0,0,""));
         Check("rescue rechecks ClawChat click and KuGou field identity",
@@ -295,6 +330,18 @@ partial class Live {
         var switched=await FocusAcquisition.Find(()=>true,()=>21,(_,_)=>startup.ElapsedMilliseconds<1550?null:fb,
             CancellationToken.None,FieldBudget("ChatGPT"));
         Check("Codex delayed editor after switch",switched.Editor==fb&&switched.Attempts>1);
+        nint currentHandle=10;int denials=0;
+        var moved=await FocusAcquisition.Find(()=>true,()=>currentHandle,(handle,n,reject)=>{
+            if(n==1){currentHandle=11;reject();return null;}
+            return fb;
+        },CancellationToken.None,1000,()=>denials++);
+        Check("a stale protected control must not cancel the replacement field",
+            moved is {Handle:11,Aborted:false}&&moved.Editor==fb&&denials==0);
+        var unsafeTarget=await FocusAcquisition.Find(()=>true,()=>11,(_,_,reject)=>{
+            reject();return fb;
+        },CancellationToken.None,1000,()=>denials++);
+        Check("a current protection verdict always wins over an editor result",
+            unsafeTarget.Aborted&&unsafeTarget.Editor==null&&denials==1);
         Check("fallback never reads UIA tail",fb.Fallback&&fb.Tail(200,4)==null&&SafeDestination(fb,fb));
         using(var fbs=new Session(new()){started=true,target=fb,ready=1}){
             fbs.Receive(fbs,"今天测式",1,false);

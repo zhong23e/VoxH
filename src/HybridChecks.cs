@@ -31,6 +31,7 @@ static class HybridChecks {
   if(pcm.Length is <16000 or >160000)return 101;
   var log=new List<object>();
   try{
+   await LocalWorkerChecks.Run((ok,name)=>{if(!ok)throw new Exception(name);});
    using(var ring=new RecoveryAudio()){
     for(int i=0;i<620;i++)ring.Push(Enumerable.Repeat((byte)i,640).ToArray());
     var audio=ring.Remaining();
@@ -66,6 +67,8 @@ static class HybridChecks {
     cfg=Lexicon.ForApp(cfg,scenario=="private"?"Codex":"Antigravity",false);
     if(cfg.Profile!=AppProfile.Development)return 117;
     using var session=new Session(cfg);
+    // Synthetic editor exercises the installed local second pass when present.
+    if(scenario=="private")session.target=new EditorTarget([1],new(0,0,80,24),Offset:0);
     var ws=new ScriptSocket{Denied=scenario=="denied",DropAfter=scenario=="dropped"?18:-1,Partial="今天测试"};
     var blocked=scenario=="blockedWrite"?new BlockedWrite():null;
     if(scenario=="silentCloud"){

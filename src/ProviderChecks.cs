@@ -101,7 +101,7 @@ static class ProviderChecks {
             }
         }
         foreach(var opt in new Options[]{new(),new(Mode:RecognitionMode.Api,Provider:CloudVendor.Custom),
-            new(Mode:RecognitionMode.Offline,Provider:CloudVendor.Doubao)}){
+            new(Mode:RecognitionMode.Offline,Provider:CloudVendor.Doubao,LocalFinish:false)}){
             using var s=new Session(opt){started=true};
             check(!s.FinishOnToggle(),"other routes keep immediate stop: "+opt.Mode);
         }

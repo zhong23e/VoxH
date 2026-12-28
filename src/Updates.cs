@@ -39,7 +39,7 @@ static class Updates {
 partial class Live {
     CancellationTokenSource updating;
     async void CheckRelease(bool manual){
-        if(exiting||session!=null||updating!=null)return;
+        if(exiting||session!=null||updating!=null||temporaryLocal)return;
         bool github=!manual&&Local.Current.GitHubUpdates&&Local.Current.Mode!=RecognitionMode.Offline;
         if(!manual&&!github&&(!Updates.Managed||!Local.Current.AutoUpdate))return;
         using var cts=updating=new CancellationTokenSource(TimeSpan.FromMinutes(12));

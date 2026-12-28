@@ -18,7 +18,7 @@ function setupHelp(el,vendor){
 const englishUI=document.documentElement.lang==="en";
 const languageLabel=englishUI?"简体中文":"English";
 function changeLanguage(){
- if(!state.preview&&(getting||!$v("stop-compare").hidden))return showAlert(tx("请先结束测试或下载。","Finish the test or download first."));
+ if(!state.preview&&(getting||!$v("stop-compare").hidden||$v("test-api").disabled))return showAlert(tx("请先结束测试或下载。","Finish the test or download first."));
  if(state.dirty&&!state.preview){showAlert("先保存更改再切换界面语言。");return;}
  post({type:"displayLanguage",english:!englishUI});
 }
@@ -28,6 +28,7 @@ let localRevision=0;
 function resetLocalProbe(){
  localRevision++;
  $v("test-local-note").textContent="使用静音样本测试，不会开启麦克风。";
+ updateApiTarget();
 }
 for(const [id,key] of [["server-url","serverUrl"],["server-model","serverModel"]])
  $v(id).oninput=e=>{opts()[key]=e.target.value.trim();resetLocalProbe();updateDirty();};
@@ -39,7 +40,7 @@ $v("remove-server-key").onclick=()=>{
 };
 $v("test-local").onclick=()=>{
  if(state.preview||opts().mode===3)return;
- $v("test-api").disabled=$v("test-local").disabled=true;$v("test-local-note").textContent="正在连接…";
+ setProbeBusy(true);$v("test-local-note").textContent="正在连接…";
  post({type:"testLocal",revision:localRevision,options:opts(),serverKey:$v("server-key").value,removeServerKey:!!state.removeServerKey});
 };
 function updateApiTarget(){
@@ -55,7 +56,7 @@ function updateApiTarget(){
   }catch{target=tx("请填写 HTTPS 地址，密钥单独填写。","Enter an HTTPS address. Keep credentials separate.");}
  }
  $v("api-target").textContent=target;
- $v("test-api-note").textContent=tx("发送 1 秒静音，可能计费。","Sends 1 second of silence. Charges may apply.");
+ $v("test-api-note").textContent=tx("连通测试发送 1 秒静音，样句测试发送合成中文。两项均可能计费。","Connectivity sends 1 s of silence. The sample uses synthetic Mandarin. Both may be billed.");
 }
 $v("open-api").onclick=()=>{
  document.querySelector('[data-seg="mode"] [data-val="3"]').click();
@@ -69,11 +70,31 @@ $v("remove-api-key").onclick=()=>{
  $v("api-key").placeholder=state.removeApiKey?"待移除":"已保存，留空沿用";
  $v("remove-api-key").textContent=state.removeApiKey?"撤销移除":"移除密钥";updateApiTarget();updateDirty();
 };
-$v("test-api").onclick=()=>{
- if(state.preview||opts().mode!==3)return;
- $v("test-api").disabled=$v("test-api").disabled=$v("test-local").disabled=true;$v("test-api-note").textContent="正在连接…";
- post({type:"testLocal",api:true,revision:localRevision,options:opts(),serverKey:$v("api-key").value,removeServerKey:!!state.removeApiKey});
+function setProbeBusy(busy){
+ for(const id of ["test-local","test-api","sample-api"])$v(id).disabled=busy;
+}
+function probeApi(sample){
+ if(state.preview||opts().mode!==3||$v("test-api").disabled)return;
+ setProbeBusy(true);
+ $v("test-api-note").textContent=sample?tx("正在试转写中文样句…","Transcribing sample…"):"正在连接…";
+ post({type:"testLocal",api:true,sample,revision:localRevision,options:opts(),serverKey:$v("api-key").value,removeServerKey:!!state.removeApiKey});
+}
+$v("test-api").onclick=()=>probeApi(false);
+$v("sample-api").onclick=()=>{
+ if(opts().mode!==3)return;
+ const revision=localRevision;
+ openModal(tx("试转写中文样句","Transcribe a sample"),
+  '<div class="fx-form"><div>'+tx("向下方服务发送一次 2.73 秒的合成语音「今天测试语音输入」。可能计费。不会打开麦克风或发送个人词典。","Send a 2.73 s synthetic Mandarin sample (“今天测试语音输入”) once. Charges may apply. No microphone or personal vocabulary.")+'</div>'+
+  '<div class="row-note" style="overflow-wrap:anywhere">'+safe($v("api-target").textContent)+'</div><div>'+safe(opts().apiModel||"")+'</div></div>',
+  [{label:tx("取消","Cancel")},{label:tx("发送样句","Send sample"),primary:true,onClick:()=>{
+   if(revision===localRevision)probeApi(true);
+  }}]);
 };
+function sampleResult({status,ms,text}){
+ const label=status==="match"?tx("样句匹配","Sample matched"):
+  status==="empty"?tx("已连接，但未返回文字","Connected, no transcript"):tx("与样句不一致","Different transcript");
+ return label+" · "+ms+" ms"+(text?" · "+text:"");
+}
 let defaultMaps=[];
 function effectiveLanguage(){
  const o=opts(),lang=o.accounts?.find(a=>a.id===o.accountId)?.languageMode;
@@ -392,7 +413,11 @@ function setExtras(msg){
 }
 function extraMessage(msg){
  if(fiveMessage(msg))return true;
- if(msg.type==="localTestResult"){$v("test-api").disabled=$v("test-local").disabled=false;if(msg.revision===localRevision)$v(msg.api?"test-api-note":"test-local-note").textContent=msg.note;return true;}
+ if(msg.type==="localTestResult"){
+  setProbeBusy(false);
+  if(msg.revision===localRevision)$v(msg.api?"test-api-note":"test-local-note").textContent=msg.result?sampleResult(msg.result):msg.note;
+  return true;
+ }
  if(msg.type==="fieldResult"){$v("inspect-field").disabled=false;$v("field-result").textContent=msg.note;return true;}
  if(msg.type==="phraseResult"){$v("phrase-result").textContent=msg.text;return true;}
  if(msg.type==="report"){

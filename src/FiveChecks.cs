@@ -148,13 +148,17 @@ static class FiveChecks {
    Check(BitConverter.ToInt16(buffer)==32767,"input gain saturates");
    var sample=new Sample(1,2,0,0,100,130,10,500,2,null,false,Cloud:false,Offline:true,Server:true);
    var rows=Routes.Summary(Routes.Add(null,sample));
-   Check(rows.Length==7&&rows[6].Median==120&&rows[5].Count==0&&sample.Route=="本机服务","local service statistics isolated");
+   Check(rows.Length==8&&rows[6].Median==120&&rows[5].Count==0&&sample.Route=="本机服务","local service statistics isolated");
+   var api=sample with{Cloud=true,Offline=false,Written=460};
+   rows=Routes.Summary(Routes.Add(Routes.Add(null,sample),api));
+   Check(rows[6].Median==120&&rows[7].Median==450&&rows[0].Count==0&&api.Route=="公网 API","public API and loopback tracked separately");
    for(int i=0;i<6;i++)Connection.SampleFirst(Connection.Generation,route,450+i);
    Check(Connection.FirstBudget(route)==2800&&Connection.FirstBudget(cfg)==4000,"adaptive first word, distinct accounts");
    var trial=new ScriptSocket();
    var test=await ModelTrial.Run(raw,ct=>Task.FromResult<WebSocket>(trial),CancellationToken.None,false);
    Check(test.ms>0&&test.text=="测试一下"&&trial.Received.Count==87360&&trial.Starts==1,"trial uses exactly one synthetic sample");
    await BoundaryChecks(route,Check);
+   await ApiQueueChecks.Run(Check,soak);
    await Update501Checks.Run(Check);
    await UpdateChecks(Check);
    Connection.Invalidate();Check(Connection.FirstBudget(route)==4000,"reset latency on network change");

@@ -160,9 +160,10 @@ static class Connection {
             due=0;Prepare();
         }
     }
+    internal static volatile bool LocalOverride;
     public static void Prepare() {
         lock(gate) {
-            if(suspended||inFlight!=0||!CanWarm(Profiles.Primary(Local.Current),!linkDown,Local.Configured))return;
+            if(LocalOverride||suspended||inFlight!=0||!CanWarm(Profiles.Primary(Local.Current),!linkDown,Local.Configured))return;
             // A parked, finished socket needs no pings. Defer one anonymous request until it expires.
             if(idle!=null){primeAfterReuse=true;return;}
             if(!MayPrime(suspended,inFlight,idle!=null,!warming.IsCompleted))return;
@@ -282,7 +283,7 @@ static class Connection {
     internal static Dictionary<string,string> Headers(CloudVendor vendor,string key,Options config=null)=>ServiceSpec.Headers(vendor,key,config);
     public static async Task<WebSocket> Connect(Options options,CancellationToken token) {
         token.ThrowIfCancellationRequested();
-        if(!Profiles.Allows(Local.Current,options))throw new OperationCanceledException();
+        if(LocalOverride||!Profiles.Allows(Local.Current,options))throw new OperationCanceledException();
         return await OpenAccount(options,token);
     }
     internal static async Task<WebSocket> OpenAccount(Options options,CancellationToken token){
