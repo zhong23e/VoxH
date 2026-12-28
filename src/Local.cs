@@ -57,6 +57,7 @@ sealed record Options(
  [System.Text.Json.Serialization.JsonIgnore]public string RouteApp{get;init;}="";
  [System.Text.Json.Serialization.JsonIgnore]public string AccountWords{get;init;}="";
  public bool English()=>SpeechLanguage==1;
+ public bool BuiltInOffline()=>Mode==RecognitionMode.Offline&&!LocalServer;
  public bool PublicApi()=>Mode==RecognitionMode.Api;
  public bool UseServer()=>PublicApi()||Mode==RecognitionMode.Offline&&LocalServer;
  public bool UsesCloudAccounts()=>Mode is RecognitionMode.Auto or RecognitionMode.Cloud;

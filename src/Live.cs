@@ -442,7 +442,7 @@ partial class Live:Form{
   if(!x.started){
    nint front=GetForegroundWindow();
    if(front!=0&&front!=x.window){x.EndReason(RunEnd.Focus,2);Cancel();return;}
-   if(!x.loadingShown&&x.clock.ElapsedMilliseconds>=150&&x.cfg.Theme!=GlassTheme.Hidden){
+   if(!x.loadingShown&&!x.cfg.BuiltInOffline()&&x.clock.ElapsedMilliseconds>=150&&x.cfg.Theme!=GlassTheme.Hidden){
     x.loadingShown=true;
     status??=new Indicator{Dropped=RememberCapsule};
     status.Start(x.window,x.cfg,x.meter);
@@ -475,8 +475,7 @@ partial class Live:Form{
      x.apiStage==ApiStage.Uploading?(Language.English?"Uploading":"正在上传"):
      x.apiStage==ApiStage.Waiting?(Language.English?"Waiting for API":"等待转写结果"):
      x.WaitingForText?(Language.English?"Waiting for text":"等待识别结果"):
-     x.offline&&!x.cfg.UseServer()&&x.localReady==0&&x.clock.ElapsedMilliseconds>500?(Language.English?"Loading local model":"本地模型加载中"):
-     !x.startSound&&x.clock.ElapsedMilliseconds>=300?(Language.English?"Opening mic":"正在打开麦克风"):"";
+     !x.startSound&&!x.cfg.BuiltInOffline()&&x.clock.ElapsedMilliseconds>=300?(Language.English?"Opening mic":"正在打开麦克风"):"";
   status?.State(phase,caption);
   if(displayed!=phase){
    displayed=phase;

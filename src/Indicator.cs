@@ -223,7 +223,7 @@ partial class Indicator:Form {
                 canvas.DrawImage(plate,0,0,plate.Width,plate.Height);
             }else canvas.DrawImageUnscaled(plate,0,0);
             canvas.CompositingMode=CompositingMode.SourceOver;
-            double time=cfg.Motion?elapsed-changed:.22;
+            double time=phase==Phase.Connecting&&cfg.BuiltInOffline()?0:cfg.Motion?elapsed-changed:.22;
             ink=Mix(ink,Ink(phase,cfg.Theme),cfg.Motion?1-Math.Exp(-dt/.045):1);
             Content(canvas,scale,cfg.Motion?level:.72f,time,phase,cfg.Theme,cfg.Motion?heights:null,
                 cfg.Motion&&meter.Bytes>0?meter:null,dt,ink);
