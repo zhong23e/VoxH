@@ -266,6 +266,57 @@ partial class Live {
             third!=null&&Chat(0,0,at:third,now:4700)!=null&&
             AfterChatKey(third,13,false,false,false,false,12,4800)==third&&
             AfterChatKey(third,9,false,false,false,false,12,5000)==null);
+        Check("Send arrow is small, recent and tied to the original app",
+            OnSendArrow(writtenClick,new(1855,1383),12,3600)&&!OnSendArrow(writtenClick,new(1807,1383),12,3600)&&
+            !OnSendArrow(writtenClick,new(1855,1383),12,64000)&&!OnSendArrow(writtenClick,new(1855,1383),88,3600));
+        Check("send requires a specific label or exact automation ID",
+            EditorTarget.SendLabel("发送","")&&EditorTarget.SendLabel("Send message","")&&EditorTarget.SendLabel("","send-button")&&
+            !EditorTarget.SendLabel("Send feedback","")&&!EditorTarget.SendLabel("Stop","send-button")&&!EditorTarget.SendLabel("发送文件",""));
+        var originalBox=new EditorTarget([8,5,1],new(10,40,210,34),Offset:3);
+        var secondBoxTarget=new EditorTarget([8,5,2],new(10,90,210,34),Offset:0);
+        var clickTarget=new Point(36,99);
+        Check("new field requires deliberate point or Tab, same field after Send",
+            AllowedDestination(originalBox,secondBoxTarget,true,false,clickTarget)&&
+            AllowedDestination(originalBox,secondBoxTarget,true,false,null)&&
+            !AllowedDestination(originalBox,secondBoxTarget,false,false,clickTarget)&&
+            !AllowedDestination(originalBox,secondBoxTarget,true,false,new Point(0,0))&&
+            !AllowedDestination(originalBox,secondBoxTarget,true,true,clickTarget)&&
+            AllowedDestination(originalBox,originalBox with{Offset=0},false,true,clickTarget));
+        Check("selections and IME can bind a verified field without authorizing input in an unverified one",
+            !AllowedDestination(originalBox,null,true,false,null)&&
+            AllowedDestination(originalBox,secondBoxTarget with{Selected=true},true,false,null)&&
+            AllowedDestination(originalBox,secondBoxTarget with{Composing=true},true,false,null)&&
+            !AllowedDestination(originalBox,secondBoxTarget with{Fallback=true},true,false,clickTarget)&&
+            !AllowedDestination(msgBox,nextMessage,true,true,clickTarget));
+        var sameChat=msgBox with{Id=[..msgBox.Id,7,14]};
+        Check("Flutter refresh must retain the real editor ID even after a new click timestamp",
+            sameChat.SameBinding(nextMessage with{Id=[..nextMessage.Id,7,14]})&&
+            !sameChat.SameBinding(nextMessage with{Id=[..nextMessage.Id,7,15]}));
+        var gesture=new FieldGesture(clickTarget,7,1000);
+        Check("drags and slow releases rejected",gesture.Near(new(42,101))&&!gesture.Near(new(44,99))&&
+            !gesture.Expired(1550)&&gesture.Expired(1950));
+        var habits=new Options(StopOnBackspace:true,StopOnEnter:true,FollowFields:false,ContinueOnSend:false,
+           AppRules:[new("Codex",Input:"continuous"),new("Notepad",Input:"single"),new("cmd",Input:"continuous")]);
+        Check("per-app input preferences remain independent of service and permission",
+            Profiles.InputHabits(habits,"CodeX") is {StopOnBackspace:false,StopOnEnter:false,FollowFields:true,ContinueOnSend:true}&&
+            Profiles.InputHabits(habits with{StopOnBackspace=false},"notepad") is {StopOnBackspace:false,StopOnEnter:true,FollowFields:false,ContinueOnSend:false}&&
+            Profiles.InputHabits(habits,"cmd") is {StopOnEnter:true,FollowFields:false,ContinueOnSend:false}&&
+            Profiles.InputHabits(habits,"other")==habits&&
+            Profiles.DropInvalidRules(new(AppRules:[new("Secret",Mode:"block",Input:"bad")])).AppRules[0] is {Mode:"block",Input:"inherit"});
+        using(var paused=new Session(new()){started=true,target=originalBox}){
+            var audio=Channel.CreateUnbounded<byte[]>();
+            var withheld=Enumerable.Repeat((byte)5,640).ToArray();
+            paused.HoldAudio();
+            Check("no audio forwarded during a pending destination check",
+                paused.QueueAudio(audio.Writer,withheld)&&!audio.Reader.TryPeek(out _));
+            paused.HoldAudio();
+            Check("superseded click erases unverified audio",withheld.All(b=>b==0));
+            var untrusted=Enumerable.Repeat((byte)7,640).ToArray();
+            paused.QueueAudio(audio.Writer,untrusted);
+            paused.CloseOutput();
+            Check("cancelled switch clears audio and cannot write later",untrusted.All(b=>b==0)&&!paused.ResumeAudio()&&
+                !audio.Reader.TryPeek(out _)&&!paused.CanWrite(paused));
+        }
         var marker=writtenClick;
         int sentCount=0;
         for(uint i=0;i<1000;i++){
@@ -434,11 +485,12 @@ partial class Live {
             early.CloseOutput(true);
             Check("stop before editor ready",!early.keepUndo&&!early.CanWrite(early)&&!early.Receive(early,"未开口"));
         }
-        Check("upgrade stops on backspace",old.StopOnBackspace&&IsStopKey(8,old.StopOnBackspace,old.StopOnEnter));
+        Check("continuous input defaults on, including backspace",!old.StopOnBackspace&&old.ContinueOnSend&&old.FollowFields&&
+            !IsStopKey(8,old.StopOnBackspace,old.StopOnEnter));
         var continuing=JsonSerializer.Deserialize<Options>("""{"StopOnBackspace":false}""");
         Check("Enter continues by default and can stop independently",!old.StopOnEnter&&!IsStopKey(13,true,old.StopOnEnter)&&
             !IsStopKey(8,continuing.StopOnBackspace,true)&&IsStopKey(13,false,true)&&IsStopKey(27,false,false));
-        using(var cut=new Session(old)){
+        using(var cut=new Session(old with{StopOnBackspace=true})){
             cut.Receive(cut,"已上屏",1);
             cut.Wrote("已上屏",0,"已上屏",Environment.TickCount64);
             cut.Receive(cut,"已上屏未完成",1);

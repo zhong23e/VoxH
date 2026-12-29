@@ -23,7 +23,7 @@ sealed partial class Session:IDisposable {
     }
     internal bool Finish()=>cfg.FinishKey&&BeginFinish(3000);
     bool BeginFinish(int budget){
-        if(!started||!CanWrite(this)||Finishing)return false;
+        if(!started||!CanWrite(this)||Finishing||choosing!=null)return false;
         // Release the mic now, keeping only this session's guarded output open.
         finishStarted=Math.Max(1,clock.ElapsedMilliseconds);
         finishBudget=budget;
@@ -66,7 +66,8 @@ sealed partial class Session:IDisposable {
         if(navigate&&key is 86 or 88 or 89 or 90 or 45)edit.ExternalEdit(Environment.TickCount64);
         if(key==8&&!navigate&&target is {Selected:false,Composing:false})
             deleted.Mark(OwnSuffix(16),Volatile.Read(ref meter.LastVoice),Environment.TickCount64);
-        else deleted.Clear();
+        else if(navigate||key==8)deleted.Clear();
+        else deleted.Typed();
     }
     public nint window,focus;
     public readonly RevisionControl revision=new();
@@ -88,7 +89,7 @@ sealed partial class Session:IDisposable {
         discard=true;
         if(!stopped)keepUndo=allowUndo&&started;
         stopped=true;
-        pending=null;
+        DiscardHeldAudio();pending=null;
     }
     public bool CanWrite(Session owner)=>owner==this&&!stopped&&!discard&&!mic.IsCancellationRequested&&!cancel.IsCancellationRequested;
     public bool Receive(Session owner,string text,int sentence=0,bool final=false){
@@ -184,7 +185,7 @@ sealed partial class Session:IDisposable {
     public bool providerFailed;
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
         meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath,cfg.UseServer(),partNumber+1);
-    public void Dispose(){ReleasePreparedLocal();mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
+    public void Dispose(){DiscardHeldAudio();ReleasePreparedLocal();mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
     // A zero-length control frame is ordered with real audio, never sent to a
     // provider. A result must match both at delivery and after the UI queue.
     internal static readonly byte[] MessageBreak=new byte[0];

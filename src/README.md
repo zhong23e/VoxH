@@ -4,12 +4,16 @@
 
 ## 本机个人版
 
-- **回车继续听写**　Enter、Shift + Enter 和 Ctrl + Enter 仍由当前软件处理。默认只在能确认焦点仍在原输入框时继续收音。回车前没写入的字会丢弃，请等文字显示后再发送。想按回车停听，可开启「输入与标点 → 回车结束听写」。
-- **Stop on Enter** is off by default under **Text & punctuation**. Your app handles Enter, Shift + Enter and Ctrl + Enter. VoxH discards pending words and keeps listening only if it can verify that the same field still has focus. During finalization, Enter cancels the pending text.
+- **输入与标点 → 输入习惯**　默认关闭「回车结束听写」和「退格结束听写」，开启「点击发送后继续听写」和「切换输入框后继续听写」。退格照常删除。Enter、Shift + Enter 和 Ctrl + Enter 由当前应用处理。回车或点击能识别的发送按钮后，只有确认原输入框仍可用才继续。未写入的字会丢弃，请等文字显示后再发送。
+- **切换输入框**　只在同一窗口内主动点击或按 Tab 切到可确认的普通编辑框时继续。切换窗口、进入密码框或只读框、无法确认目标时停止。已识别的终端、远程桌面和密码管理器在回车、点击发送或换框时停止。达到设定的静音时限也会停止。
+- **个人词典 → 应用词典与输入权限 → 听写方式**　默认跟随全局。「连续模式」允许退格、回车、点击发送和换框后继续听写，仍需通过上述检查。「单条模式」在回车、点击发送或换框时停止，退格沿用全局设置。
+- **Text & punctuation → Typing preferences** defaults to keeping dictation active through Backspace, Enter, clicking Send and changing fields. Backspace deletes as usual. Your app handles Enter, Shift + Enter and Ctrl + Enter. After Enter or a recognized Send button click, VoxH must verify the original field before continuing. Wait for words to appear before sending. Pending words are discarded.
+- **Changing fields** works only when you click or press Tab to move to a verified text field in the same window. Dictation stops in other windows and in password, read-only or unverified fields. In recognized terminals, remote desktop apps and password managers, Enter, clicking Send and changing fields stop dictation. The configured silence timeout still applies.
+- **Dictionary → App rules & permissions → Dictation mode** uses global settings by default. **Continuous** allows all four actions with the same checks. **Single message** stops dictation on Enter, clicking Send or changing fields. Backspace follows the global setting.
 - **Win + H 停听**　使用内置模型时立即关麦，在原输入框复查通过后补齐尾字，最多等 800 毫秒。可在「听写与快捷键 → 更多听写选项」关闭。收尾时再次按快捷键、按 Esc、回车、退格、继续打字或切换窗口都会中止补写。
 - **托盘 → 听写诊断**　查看最近 20 次尝试的实际识别方式、出字耗时、停止原因和 GPU 复核统计。只在内存保存计数和状态，退出后清空。临时切到仅本地后可从托盘恢复。原来就选了仅本地时，可直接选择已配置的服务。
 - **公网 API**　测试连接发送静音，试转写会先请求确认再发送合成样音，两种请求都可能计费。「停听时提交最后一段」默认关闭，打开后可再等最多 3 秒。之前已提交的音频请求可能会产生费用。
-- **词典**　选中错词后按 Ctrl + Alt + F8 确认更正。托盘可撤回上次词典修改。默认退格停听时优先用选词纠错。
+- **词典**　选中错词后按 Ctrl + Alt + F8 确认更正。托盘可撤回上次词典修改。开启「退格结束听写」时优先用选词纠错。
 
 ## 5.0 试用重点
 
@@ -55,9 +59,9 @@ In Text & punctuation, choose Inner commas to wait for the next word before show
 
 ## 4.7.0 退格结束听写 / Stop on Backspace
 
-默认按一次退格即结束听写，输入框照常删除，未上屏结果丢弃。需要在听写中退格改词时，在「输入与标点」关闭「退格结束听写」。首页声波为装饰动画，可暂停，不调用麦克风。
+开启「退格结束听写」后，按一次退格即结束听写，输入框照常删除，未上屏结果丢弃。需要在听写中退格改词时，在「输入与标点」关闭此项。首页声波为装饰动画，可暂停，不调用麦克风。
 
-Backspace stops dictation and discards pending results. The editor handles deletion. Turn off Stop on Backspace under Text & punctuation to edit while dictating. The decorative wave can be paused and uses no audio input.
+With Stop on Backspace enabled, Backspace stops dictation and discards pending results. The editor handles deletion. Turn off this option under Text & punctuation to edit while dictating. The decorative wave can be paused and uses no audio input.
 
 ## 4.6.0 日常听写 / Everyday dictation
 
@@ -156,7 +160,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 
 ## 3.1.5 拖动听写胶囊
 
-- 按 Win + H 开始听写，按住胶囊主体用鼠标左键拖动，松手即保存。轻点不会修改位置。拖动时保留输入焦点，点击胶囊和输入框以外的区域仍会停止听写。
+- 按 Win + H 开始听写，按住胶囊主体用鼠标左键拖动，松手即保存。轻点不会修改位置。拖动时保留输入焦点。
 - 位置保存在 `%LOCALAPPDATA%\ZhongVoice\capsule.json`。后续听写和重新登录都会恢复上次的位置。分辨率或缩放变化时按可用空间等比例定位，原屏幕断开时回到主屏幕。鼠标坐标取自 [Windows 鼠标消息](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct)。
 - 在「悬浮与声音」选择「底部避让」并保存设置，可恢复自动定位。设置页的动效预览不参与拖动。
 - 在同一测试目录依次运行 `VoxH.exe /drag-test` 和 `VoxH.exe /drag-read`，验证拖动和跨进程恢复。使用独立的测试位置文件。
@@ -172,7 +176,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 - 千问云端听写再次按 Win + H 时立即停止写入。内置模型默认会在停麦后补齐尾字。豆包、Deepgram 和自定义流式服务会短暂等待尾字，再按一次可取消。
 - 「退格结束听写」开启时暂停「重复修正建议」。关闭退格停止并启用建议后，退格改词时会在本机核对光标前的短片段，重复修改两次才建议，确认后才加入词典。可以在「识别与云端」关闭。云端热词维持原设置。
 - 「输入习惯」新增中英间距开关。内置术语支持常用软件名、编程和建模词汇。按应用适配开启时，特定显卡型号会结合上下文转成数字。
-- 按 Win + H 停止、按 Enter、Esc、默认退格、主动点出输入框、开始下一次听写或锁屏时不会保留上次未写入的内容。
+- 按 Win + H 停止、按 Enter、按 Esc、点击发送、退格停听、主动点出输入框、开始下一次听写或锁屏时不会保留上次未写入的内容。
 
 ## 找回未写入的文字
 
@@ -184,10 +188,10 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 
 1. 点进输入框，按一次 **Win + H**，听到提示音后说话。文字直接进入光标所在位置，悬浮栏只显示声音和状态。
 2. 说话时可以插入手打文字、移动光标和滚动。光标有选区或输入法正在拼字时暂停写入，等待编辑结束。手打后本句只追加，下一句恢复实时回改。
-3. 听写时按 **Enter** 发送或换行，默认可在原输入框继续听写。再按 **Win + H** 停止收音。豆包、Deepgram 和自定义流式服务会最多等 3 秒写入尾字，继续打字、按回车或按 Esc 可中止。内置模型默认最多等 800 毫秒，公网 API 可单独开启停听时提交。其他模式建议等最后几个字显示后再停。**Esc**、点到框外或切换窗口也会停止，保留已写入的内容，丢弃未上屏的结果。
+3. 听写时按 **Enter** 发送或换行，默认可在原输入框继续听写。再按 **Win + H** 停止收音。豆包、Deepgram 和自定义流式服务会最多等 3 秒写入尾字，继续打字、按回车或按 Esc 可中止。内置模型默认最多等 800 毫秒，公网 API 可单独开启停听时提交。其他模式建议等最后几个字显示后再停。按 **Esc** 或切换窗口会停止，保留已写入的内容，丢弃未上屏的结果。
 4. **Ctrl + Alt + 退格** 可以在听写中或用 Win + H 停止后 15 秒内撤销最近一段连续语音。程序会核对原窗口、输入框、选区和光标前的文字。手动编辑、位置改变、无法确认或片段超过 160 个字符时会保留原文。
 
-第一次按键时会立即检查焦点。若应用刚切入、控件正在创建或首次查询失败，会在同一窗口内短暂重试，检查预算约为 1.45 秒。已经命中时没有固定等待。部分标准输入框会并行准备采集，最终确认同一输入框后才把音频交给识别服务。听写过程中如果 Windows 短暂返回空焦点，会暂停写入，恢复后再次核对原输入框。切到别的窗口或输入控件会停止。
+第一次按键时会立即检查焦点。若应用刚切入、控件正在创建或首次查询失败，会在同一窗口内短暂重试，检查预算约为 1.45 秒。已经命中时没有固定等待。部分标准输入框会并行准备采集，最终确认同一输入框后才把音频交给识别服务。听写过程中如果 Windows 短暂返回空焦点，会暂停写入，恢复后再次核对原输入框。同一窗口内主动点击或按 Tab 换框时，按应用规则和「输入习惯」决定是否继续。
 
 ## 运行、设置和恢复
 
@@ -221,7 +225,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 
 密钥通过当前 Windows 账户的 DPAPI 保护，按服务保存在 `%LOCALAPPDATA%\ZhongVoice` 下的 `qwen.bin`、`doubao.bin`、`deepgram.bin`、`custom.bin`。options.json 可能含个人词典。累计统计默认不保存，开启后 totals.json 保存数值和用于分组的本机账号摘要。不要向外分发这些个人文件。
 
-程序不把录音或听写正文写入磁盘，不使用剪贴板。通常只检查控件标识、可编辑状态、选区和位置。实时回改和主动撤销时会读取光标前的短片段核对。重复修正建议开启时只在听写期间退格改词时核对短片段，相同修改出现两次后由你确认是否保存。千问云端热词默认关闭，开启后符合条件的正确写法会随听写发送。
+程序不把录音或听写正文写入磁盘，不使用剪贴板。通常只检查控件标识、可编辑状态、选区和位置。判断点击的是否为发送按钮时，会在后台用 [Windows UI 自动化](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomation-elementfrompointbuildcache) 查询该位置的按钮名称和标识，不保存名称。切换输入框期间，新的音频帧会暂存在本机内存中，确认目标后才交给识别器，确认失败则丢弃。实时回改和主动撤销时会读取光标前的短片段核对。重复修正建议开启时只在听写期间退格改词时核对短片段，相同修改出现两次后由你确认是否保存。千问云端热词默认关闭，开启后符合条件的正确写法会随听写发送。
 
 ## 兼容范围
 

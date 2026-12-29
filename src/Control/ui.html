@@ -1681,7 +1681,9 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
       <div id="key-help" hidden>
         <div><kbd>Enter</kbd> <span id="enter-hint"></span></div>
         <div><kbd>Esc</kbd> <span>停止听写并保留文字</span></div>
-        <div id="back-hint"><kbd>Backspace</kbd> <span>退格删除并停止</span></div>
+        <div><kbd>Backspace</kbd> <span id="back-hint"></span></div>
+        <div><kbd>Tab</kbd> <span id="field-hint"></span></div>
+        <div><kbd>点击发送</kbd> <span id="send-hint"></span></div>
         <div id="undo-hint"><kbd>Ctrl + Alt + Backspace</kbd> <span>撤销语音片段</span></div>
       </div>
       <div class="section daily">
@@ -1924,16 +1926,30 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
         <div class="row clickable" data-toggle-row="stopOnEnter">
           <div class="row-info">
             <div class="row-title">回车结束听写</div>
-            <div class="row-note">回车照常发送或换行。关闭此项时，只有确认焦点仍在原输入框才继续听写。</div>
+            <div class="row-note">回车照常发送或换行。关闭时，确认焦点仍在原输入框才继续。未写入的字会丢弃。</div>
           </div>
           <button class="switch" id="sw-stopOnEnter" role="switch" aria-checked="false"></button>
         </div>
         <div class="row clickable" data-toggle-row="stopOnBackspace">
           <div class="row-info">
             <div class="row-title">退格结束听写</div>
-            <div class="row-note">按退格键正常删除，同时停止听写，丢弃还没写入的字。</div>
+            <div class="row-note">退格照常删除。关闭时可边说边改，开启时停止听写并丢弃未写入的字。</div>
           </div>
-          <button class="switch" id="sw-stopOnBackspace" role="switch" aria-checked="true"></button>
+          <button class="switch" id="sw-stopOnBackspace" role="switch" aria-checked="false"></button>
+        </div>
+        <div class="row clickable" data-toggle-row="continueOnSend">
+          <div class="row-info">
+            <div class="row-title">点击发送后继续听写</div>
+            <div class="row-note">仅当能识别发送按钮且原输入框仍可用时继续。未写入的字会丢弃，请等文字出现再发送。</div>
+          </div>
+          <button class="switch" id="sw-continueOnSend" role="switch" aria-checked="true"></button>
+        </div>
+        <div class="row clickable" data-toggle-row="followFields">
+          <div class="row-info">
+            <div class="row-title">切换输入框后继续听写</div>
+            <div class="row-note">仅限同一窗口内点击或按 Tab 切换。换窗口、进入密码框、只读框或无法确认能否编辑时停止。</div>
+          </div>
+          <button class="switch" id="sw-followFields" role="switch" aria-checked="true"></button>
         </div>
         <div class="row clickable" data-toggle-row="stable">
           <div class="row-info">
@@ -2424,7 +2440,8 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
       localFinish: true, apiFinish: false, saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
       fast: true, warmIdle: false, mode: 0, failoverMs: 2800, quietSeconds: 45,
       speechCapture: true, denoise: false, smartApps: true, learn: true, gameMode: false, retryMic: true,
-      stopOnEnter: false, stopOnBackspace: true, undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
+      stopOnEnter: false, stopOnBackspace: false, continueOnSend: true, followFields: true,
+      undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
     },
     metrics: null,
     baselineSnapshot: ""
@@ -2562,13 +2579,22 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
     });
   }
 
+  function syncLearning(o) {
+    const learn=document.getElementById("sw-learn");
+    const mixed=(o.appRules||[]).some(r=>r.enabled&&r.mode!=="block"&&r.input==="continuous");
+    learn.disabled=!!o.stopOnBackspace&&!mixed;
+    learn.closest(".row").classList.toggle("paused",learn.disabled);
+    document.getElementById("learn-note").hidden=learn.disabled;
+    document.getElementById("learn-paused").hidden=!learn.disabled;
+    setSwitchUI("learn",!learn.disabled&&o.learn);
+  }
   function syncAllUI(instant = true) {
     const o = state.options;
     document.getElementById("brand-ver").textContent = state.version;
 
     // Switches
     setSwitchUI("startup", state.startup);
-    ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "stopOnEnter", "stopOnBackspace", "undo",
+    ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "stopOnEnter", "stopOnBackspace", "continueOnSend", "followFields", "undo",
      "stable", "polish", "dialect", "periods", "commas",
      "questions", "exclamations", "units", "spacing", "symbols",
      "compact", "motion", "refraction", "builtIn", "sendWords", "saveStats",
@@ -2576,14 +2602,11 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
     ].forEach(k => setSwitchUI(k, o[k]));
 
     if(document.querySelector('[data-toggle-row="autoUpdate"]').classList.contains("disabled"))setSwitchUI("autoUpdate",false);
-    const learn=document.getElementById("sw-learn");
-    learn.disabled=!!o.stopOnBackspace;
-    learn.closest(".row").classList.toggle("paused",learn.disabled);
-    document.getElementById("learn-note").hidden=learn.disabled;
-    document.getElementById("learn-paused").hidden=!learn.disabled;
-    if(learn.disabled)setSwitchUI("learn",false);
+    syncLearning(o);
     document.getElementById("enter-hint").textContent=o.stopOnEnter?"停止听写，回车照常生效":"在原输入框继续听写";
-    document.getElementById("back-hint").hidden=!o.stopOnBackspace;
+    document.getElementById("back-hint").textContent=o.stopOnBackspace?"删除并停止听写":"删除并继续听写";
+    document.getElementById("field-hint").textContent=o.followFields?"同窗口内确认新输入框后继续":"切换输入框时停止听写";
+    document.getElementById("send-hint").textContent=o.continueOnSend?"确认发送按钮和原输入框后继续":"停止听写";
     document.getElementById("undo-hint").hidden=!o.undo;
     // Segmented controls
     setSegUI("micMode", o.micMode);

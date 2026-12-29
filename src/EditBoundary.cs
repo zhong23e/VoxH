@@ -80,24 +80,42 @@ sealed class EditBoundary {
 sealed class DeletionFence {
     string erased="",context="";
     long until,voice;
-    public void Clear(){erased=context="";until=0;}
+    // How much of the deleted suffix is still in the recognizer's virtual text.
+    int visible;
+    public void Clear(){erased=context="";until=0;visible=0;}
+    // A typed replacement ends the run of backspaces, but its keystrokes
+    // do not establish that we have heard any new speech.
+    public void Typed()=>context="";
+    bool Expired(long speech,long now)=>now>=until||speech>voice+90;
     public void Mark(string owned,long speech,long now){
         if(owned.Length!=0){Clear();context=owned;}
-        else if(now>=until||context.Length==0){Clear();return;}
+        else if(Expired(speech,now)){Clear();return;}
+        else if(context.Length==0)return;
         int[] indices=StringInfo.ParseCombiningCharacters(context);
         erased=context[indices[^1]..]+erased;
+        visible=erased.Length;
         context=context[..indices[^1]];voice=speech;until=now+3500;
     }
     public string Advance(string before,string after,long speech,long now){
         if(erased.Length==0)return before;
-        if(now>=until||speech>voice+90||!after.StartsWith(before,StringComparison.Ordinal)){Clear();return before;}
+        if(Expired(speech,now)){Clear();return before;}
+        // A final can retract some or all of the deleted word before a
+        // later packet restores it. Only track an exact suffix retraction.
+        int removed=before.Length-after.Length;
+        if(removed>0&&removed<=visible&&before.StartsWith(after,StringComparison.Ordinal)&&
+           before.AsSpan().EndsWith(erased.AsSpan(0,visible),StringComparison.Ordinal)){
+            visible-=removed;context="";return before;
+        }
+        if(!after.StartsWith(before,StringComparison.Ordinal)){Clear();return before;}
         if(after.Length==before.Length)return before;
         var tail=after.AsSpan(before.Length);
-        if(tail.StartsWith(erased,StringComparison.Ordinal)){
-            var result=before+erased;Clear();return result;
+        int start=visible==erased.Length?0:visible;
+        var remaining=erased.AsSpan(start);
+        if(tail.StartsWith(remaining,StringComparison.Ordinal)){
+            var result=after[..(before.Length+remaining.Length)];Clear();return result;
         }
-        if(erased.AsSpan().StartsWith(tail,StringComparison.Ordinal)){
-            erased=erased[tail.Length..];context="";return after;
+        if(remaining.StartsWith(tail,StringComparison.Ordinal)){
+            visible=start+tail.Length;context="";return after;
         }
         Clear();return before;
     }

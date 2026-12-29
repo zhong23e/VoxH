@@ -324,10 +324,18 @@ partial class Live:Form{
    int message=(int)w;
    if(status!=null&&(message==0x201||status.Dragging&&message is (0x200 or 0x202))
        &&status.DragMessage(message,new Point(ReadInt32(l),ReadInt32(l,4))))return 1;
-   if(MainClick(message)){
+   if(x.choosing is {Released:false,DownAt:not null} gesture&&message is 0x200 or 0x202){
+    var pt=new Point(ReadInt32(l),ReadInt32(l,4));
+    if(message==0x202)ReleaseGesture(x,gesture,pt,(ReadInt32(l,12)&3)!=0);
+    else if(!gesture.Near(pt))Cut(x,reason:RunEnd.Focus);
+   }else if(MainClick(message)){
     physicalAction++;x.movedAt=Environment.TickCount64;ForgetCorrection(x);x.deleted.Clear();
     var pt=new Point(ReadInt32(l),ReadInt32(l,4));
-    if(x.Finishing||x.target==null||x.target.Fallback||x.target.Outside(pt)||x.focusGap!=0||GetForegroundWindow()!=x.window)Cut(x,reason:RunEnd.Focus);
+    if(x.Finishing||x.target==null||x.focusGap!=0||GetForegroundWindow()!=x.window)Cut(x,reason:RunEnd.Focus);
+    else if(message==0x201&&(ReadInt32(l,12)&3)==0&&(x.choosing!=null||x.target.Fallback||x.target.Outside(pt)||
+       MaySend(x)&&x.target.Id[0]!=-19&&x.target.Bounds.Right-pt.X<=64*EditorTarget.ChatDpi(x.window)/96))
+     BeginGesture(x,pt);
+    else if(x.choosing!=null||x.target.Fallback||x.target.Outside(pt))Cut(x,reason:RunEnd.Focus);
     else{if(x.WaitForIme(x.target))x.HintCommit(Environment.TickCount64);x.Protect(120);Recheck(x,48);}
    }else if(message is 0x207 or 0x20b) {x.Protect(110);Recheck(x,45);}
    else if(message is 0x20a or 0x20e)x.nextCheck=Environment.TickCount64+45;
@@ -367,7 +375,8 @@ partial class Live:Form{
    if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
    // Our own correction events carry InjectionTag and skip this block. Keys injected
    // by other programs still reach here, but they cannot toggle dictation with Win+H.
-   bool continueEnter=k==13&&!up&&CanContinueEnter(session,injected,Down(18)||Down(91)||Down(92))&&Same(session);
+   bool continueEnter=k==13&&!up&&CanContinueEnter(session,injected,Down(18)||Down(91)||Down(92))&&
+       (session.choosing is {Released:true}?session.window==GetForegroundWindow():Same(session));
    bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace),!continueEnter);
    if(stop){
     Interlocked.Increment(ref cancelledStarts);
@@ -392,7 +401,18 @@ partial class Live:Form{
     }
    }
    if(!up&&!modifier&&undo!=null)DropUndo();
-   if(continueEnter){
+   if(!up&&!injected&&k==9&&!Down(17)&&!Down(18)&&!Down(91)&&!Down(92)&&
+       session is {started:true,stopped:false,Finishing:false,target.Fallback:false} tabbing&&tabbing.cfg.FollowFields){
+    BeginGesture(tabbing,null);
+    return CallNextHookEx(0,code,w,l);
+   }
+   if(continueEnter&&session.choosing is {Released:true} transition){
+    // The host may already have processed a click/Tab. Never carry audio
+    // buffered before this Enter into the newly confirmed field.
+    session.HoldAudio();transition.Confirms++;session.Protect(150);
+    return CallNextHookEx(0,code,w,l);
+   }
+   if(continueEnter&&session.choosing==null){
     // Keep the original click identity in Flutter. Only a fresh probe of the
     // same editor may resume writing after the app processes the real key.
     var activeTurn=session;
@@ -420,6 +440,14 @@ partial class Live:Form{
      return 1;
     }
    }
+   if(!modifier&&session is {choosing:not null,stopped:false} selecting){
+    if(!up){
+     if(!injected&&!Mod()&&k is 8 or 32 or >=48 and <=90 or >=96 and <=111 or >=186 and <=222){
+      selecting.Protect(150);selecting.lastTyped=Environment.TickCount64;
+     }else Cut(selecting,reason:RunEnd.Editing);
+    }
+    return CallNextHookEx(0,code,w,l);
+   }
    if(!up&&!modifier&&chatClick is {} click)
     chatClick=AfterChatKey(click,k,Down(17),Down(18)||Down(91)||Down(92),Down(16),injected,
         k==13?GetForegroundWindow():0,unchecked((uint)Environment.TickCount));
@@ -427,7 +455,7 @@ partial class Live:Form{
     win=0;if(ReleaseWin(k))return 1;
    }
    if(!modifier&&session is {} current&&!current.stopped) {
-    if(!up&&(current.Finishing||current.target?.ClawChat==true||(current.target==null||current.target.Fallback)&&k==9||
+    if(!up&&(current.Finishing||current.target?.ClawChat==true&&!current.target.MatchesClick(chatClick)||k==9||
        current.started&&(current.focusGap!=0||GetForegroundWindow()!=current.window||SwitchesWindow(k,Down(18),Down(91)||Down(92))))){
      Cut(current,reason:current.focusGap!=0||GetForegroundWindow()!=current.window||SwitchesWindow(k,Down(18),Down(91)||Down(92))||k==9?RunEnd.Focus:RunEnd.Editing);return CallNextHookEx(0,code,w,l);
     }
@@ -462,6 +490,11 @@ partial class Live:Form{
  }
  bool GuardFocus(Session x){
   if(session!=x||x.stopped)return false;
+  if(x.choosing is {} gesture){
+   if(gesture.Expired(Environment.TickCount64)||GetForegroundWindow()!=x.window||x.mic.IsCancellationRequested)
+    Cut(x,reason:RunEnd.Focus);
+   return false;
+  }
   nint front=GetForegroundWindow();
   nint active=front==x.window?ActiveEditor(x):0;
   switch(RecordingFocus(x,front,active,Environment.TickCount64)){
@@ -732,15 +765,12 @@ partial class Live:Form{
     catch(TimeoutException){}
     if(!StillHere()||!await ConfirmStart(x)){if(session==x&&!x.stopped)EndAfterFocusLoss(x);return;}
    }
-   x.cfg=Lexicon.ForApp(x.cfg,app,x.target.Search);
-   x.collectHistory=x.cfg.KeepHistory&&!Profiles.NoVoiceActions(app)&&!x.target.Fallback&&!x.target.Search&&x.cfg.Profile!=AppProfile.Search&&
-       !EditorTarget.IsConsoleWindow(x.window)&&!EditorTarget.IsConsoleWindow(x.focus)&&practice?.Handle!=x.window;
-   if(x.target.Fallback||Profiles.NoVoiceActions(app)||EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(x.focus))
-    x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
+   x.inputApp=app;x.fieldDefaults=Profiles.InputHabits(x.cfg,app);
+   ApplyFieldPolicy(x,x.target,x.focus);
    x.Command=(action,previous)=>{
     if(exiting||x.stopped||IsDisposed)return;
     int message=x.outputMessage;
-    SafeBeginInvoke(()=>{if(x.IsCurrentMessage(message))ApplyVoiceAction(x,action,previous);});
+    SafeBeginInvoke(()=>{if(x.choosing==null&&x.IsCurrentMessage(message))ApplyVoiceAction(x,action,previous);});
    };
    x.focusMs=x.clock.ElapsedMilliseconds;x.expectedOffset=x.target.Offset;
    ClearFragment();updating?.Cancel();x.started=true;recordingFlag.Set();Connection.BeginCapture();
@@ -754,7 +784,7 @@ partial class Live:Form{
    var run=x.Run((text,id,done)=>{
     if(exiting||IsDisposed)return;
     int message=x.outputMessage;
-    SafeBeginInvoke(()=>{if(x.IsCurrentMessage(message)&&x.Receive(session,text,id,done))Flush(x);});
+    SafeBeginInvoke(()=>{if(x.choosing==null&&x.IsCurrentMessage(message)&&x.Receive(session,text,id,done))Flush(x);});
    });
    tray.Text=title+Language.T(" · 录音中 · Esc 停止");
    if(x.cfg.Theme!=GlassTheme.Hidden){

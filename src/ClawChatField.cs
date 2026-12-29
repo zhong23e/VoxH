@@ -31,6 +31,13 @@ partial class Live {
   if(key==13&&!injected&&!altOrWin&&!shift)return click.AfterSend(front,now);
   return LeavesChat(key,ctrl||altOrWin,shift)?null:click;
  }
+ static bool OnSendArrow(ChatClick click,Point point,nint window,uint now){
+  if(click?.LastWrite is not {} last||last.Dpi<=0||last.Window!=(int)window||
+     unchecked(now-last.Time)>60000||click.Submitted)return false;
+  double scale=last.Dpi/96d;
+  return Math.Abs(last.View.Right-point.X-38*scale)<=10*scale&&
+         Math.Abs(last.View.Bottom-point.Y-30*scale)<=10*scale;
+ }
  internal sealed class ChatPress {
   nint view;
   Point origin;
@@ -48,9 +55,8 @@ partial class Live {
    if(Math.Abs(pt.X-origin.X)>tolerance||Math.Abs(pt.Y-origin.Y)>tolerance)return null;
    if(previous?.LastWrite is {} last&&last.Dpi==dpi){
     // Only the send arrow, never the adjacent menu/emoji buttons.
-    bool OnArrow(Point p)=>Math.Abs(last.View.Right-p.X-38*dpi/96d)<=10*dpi/96d&&
-                          Math.Abs(last.View.Bottom-p.Y-30*dpi/96d)<=10*dpi/96d;
-    if(OnArrow(origin)&&OnArrow(pt))return previous.AfterSend(last.Window,time);
+    if(OnSendArrow(previous,origin,last.Window,time)&&OnSendArrow(previous,pt,last.Window,time))
+     return previous.AfterSend(last.Window,time);
    }
    return new(h,pt,time,beam||text,previous?.LastWrite);
   }
@@ -81,8 +87,10 @@ partial class Live {
     // may arrive after the original window is already active again.
     var active=engine?.session;
     var front=GetForegroundWindow();
-    if(active is {started:true,stopped:false}&&(h!=active.window||front!=active.window))
-     PauseForFocus(active);
+    if(active is {started:true,stopped:false}&&(h!=active.window||front!=active.window)){
+     if(active.choosing!=null)engine.Cut(active,reason:RunEnd.Focus);
+     else PauseForFocus(active);
+    }
     if(ForgetChatWindow(owner,h,front,active)){chatClick=null;press.Clear();owner=0;}
     return;
    }

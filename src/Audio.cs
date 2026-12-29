@@ -90,7 +90,7 @@ static class Audio {
             if(stop.IsCancellationRequested||s.cancel.IsCancellationRequested)return;
             noise?.Process(b);
             s.meter.Observe(b,s.clock.ElapsedMilliseconds);
-            if(!output.TryWrite(b))throw new MicFailure("音频积压过久，已停止听写。",false);
+            if(!s.QueueAudio(output,b))throw new MicFailure("音频积压过久，已停止听写。",false);
             CheckState();
         }
         void Tail(byte[] b){

@@ -68,15 +68,20 @@ static class LocalWorkerChecks {
     if(s.outputMessage==0)first.TrySetResult();
     if(s.outputMessage==2)second.TrySetResult(text);
    });
-   void Say(){
-    foreach(var frame in File.ReadAllBytes("fixture.pcm").Chunk(640))output.TryWrite(frame);
-    for(int i=0;i<60;i++)output.TryWrite(new byte[640]);
+   void Say(bool afterSwitch=false){
+    int i=0;
+    if(afterSwitch)s.HoldAudio();
+    foreach(var frame in File.ReadAllBytes("fixture.pcm").Chunk(640)){
+     if(!s.QueueAudio(output,frame))throw new InvalidOperationException();
+     if(afterSwitch&&++i==15)check(s.NextMessage()&&s.ResumeAudio(),"300 ms of held speech follow the new message boundary");
+    }
+    for(int j=0;j<60;j++)output.TryWrite(new byte[640]);
    }
    try{
     Say();await first.Task.WaitAsync(TimeSpan.FromSeconds(8));
     int id=s.workerId;
-    check(id>0&&s.NextMessage()&&s.NextMessage()&&!s.mic.IsCancellationRequested,"two Enter presses keep microphone open");
-    Say();
+    check(id>0&&s.NextMessage()&&!s.mic.IsCancellationRequested,"Enter keeps microphone open");
+    Say(afterSwitch:true);
     string text=await second.Task.WaitAsync(TimeSpan.FromSeconds(8));
     check(text=="今天测试语音输入"&&s.workerId==id&&!Gone(id)&&s.outputMessage==2&&s.CanWrite(s),
         "same live worker accepts identical speech again without an old prefix");

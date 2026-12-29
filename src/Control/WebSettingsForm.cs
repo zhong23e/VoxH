@@ -56,6 +56,7 @@ sealed partial class WebSettingsForm : Form {
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     TaskCompletionSource<bool> webReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<bool> renderStepDone;
+    TaskCompletionSource<JsonNode> renderSave;
     Indicator previewBar;
     bool playing;
     string uiTheme;
@@ -435,6 +436,8 @@ sealed partial class WebSettingsForm : Form {
         smartApps = o.SmartApps,
         stopOnEnter = o.StopOnEnter,
         stopOnBackspace = o.StopOnBackspace,
+        continueOnSend = o.ContinueOnSend,
+        followFields = o.FollowFields,
         learn = o.Learn,
         gameMode = o.GameMode,
         retryMic = o.RetryMic,
@@ -504,6 +507,8 @@ sealed partial class WebSettingsForm : Form {
             SmartApps: B("smartApps", o.SmartApps),
             StopOnEnter: B("stopOnEnter", o.StopOnEnter),
             StopOnBackspace: B("stopOnBackspace", o.StopOnBackspace),
+            ContinueOnSend: B("continueOnSend", o.ContinueOnSend),
+            FollowFields: B("followFields", o.FollowFields),
             Learn: B("learn", o.Learn),
             GameMode: B("gameMode", o.GameMode),
             RetryMic: B("retryMic", o.RetryMic),
@@ -699,7 +704,10 @@ sealed partial class WebSettingsForm : Form {
     }
 
     void HandleSave(JsonNode root) {
-        if (renderMode) return;
+        if (renderMode) {
+            renderSave?.TrySetResult(root["options"]);
+            return;
+        }
         try {
             bool positionEdited = root["positionEdited"]?.GetValue<bool>() ?? false;
             bool startup = root["startup"]?.GetValue<bool>() ?? Startup.Enabled;
@@ -888,26 +896,31 @@ sealed partial class WebSettingsForm : Form {
         }
         if(await Frame(Language.T("""
             (()=>{
-              const toggle=document.getElementById("sw-stopOnEnter"), hint=document.getElementById("enter-hint");
-              const off=()=>toggle.getAttribute("aria-checked")==="false"&&hint.textContent==="在原输入框继续听写";
-              if(!off()||toggle.getAttribute("aria-label")!=="回车结束听写")return false;
-              toggle.click();
-              if(toggle.getAttribute("aria-checked")!=="true"||hint.textContent!=="停止听写，回车照常生效")return false;
-              toggle.click();
-              return off();
+              const el=id=>document.getElementById(id);
+              for(const [key,label,initial,hint,normal,changed] of [
+                ["stopOnEnter","回车结束听写",false,"enter","在原输入框继续听写","停止听写，回车照常生效"],
+                ["stopOnBackspace","退格结束听写",false,"back","删除并继续听写","删除并停止听写"],
+                ["continueOnSend","点击发送后继续听写",true,"send","确认发送按钮和原输入框后继续","停止听写"],
+                ["followFields","切换输入框后继续听写",true,"field","同窗口内确认新输入框后继续","切换输入框时停止听写"]
+              ]){
+                const toggle=el("sw-"+key);
+                const matches=(on,text)=>toggle.getAttribute("aria-checked")===String(on)&&
+                  el(hint+"-hint").textContent===text&&el("sw-learn").disabled===(key==="stopOnBackspace"&&on);
+                if(toggle.getAttribute("aria-label")!==label||!matches(initial,normal))return false;
+                toggle.click();
+                if(!matches(!initial,changed))return false;
+                toggle.click();
+                if(!matches(initial,normal))return false;
+              }
+              return true;
             })()
-            """))!="true")throw new InvalidDataException("Stop on Enter toggle or shortcut hint");
+            """))!="true")throw new InvalidDataException("Dictation switches, correction availability or shortcut hints");
         if(await Frame("""
          (()=>{
             const el=id=>document.getElementById(id);
             const mode=id=>document.querySelector('[data-style="'+id+'"]');
             const enabled=id=>el("sw-"+id).getAttribute("aria-checked")==="true";
             if(!mode("chat")||!el("sw-periods").getAttribute("aria-label"))return false;
-            if(!enabled("stopOnBackspace")||!el("sw-learn").disabled)return false;
-            el("sw-stopOnBackspace").click();
-            if(enabled("stopOnBackspace")||el("sw-learn").disabled)return false;
-            el("sw-stopOnBackspace").click();
-            if(!enabled("stopOnBackspace"))return false;
             mode("inner").click();
             if(enabled("periods")||!enabled("commas")||enabled("questions")||enabled("exclamations")||mode("inner").getAttribute("aria-pressed")!=="true")return false;
             el("sw-questions").click();el("sw-questions").click();
@@ -1069,8 +1082,18 @@ sealed partial class WebSettingsForm : Form {
           backup.value="0";backup.dispatchEvent(new Event("change"));
           if(!el("del0"))return "backup selection";
           el("new-scope").click();el("scope-name").value="Demo.exe";el("scope-mode").value="strict";
+          if(el("scope-input").value!=="inherit")return "default input mode";
+          const changeInput=value=>{
+            const prior=el("scope-input-note").textContent;
+            el("scope-input").value=value;el("scope-input").dispatchEvent(new Event("change"));
+            return el("scope-input-note").textContent!==prior&&!!el("scope-input-note").textContent;
+          };
+          if(!changeInput("single"))return "single message note";
           el("scope-style").value="code";el("scope-route").value="stream";el("scope-words").value="example=Example";accept();
-          el("scopeEdit0").click();if(el("scope-style").value!=="code"||el("scope-route").value!=="stream")return "scope style or route";accept();
+          el("scopeEdit0").click();
+          if(el("scope-style").value!=="code"||el("scope-route").value!=="stream"||el("scope-input").value!=="single")return "scope style, route or input";
+          if(!changeInput("continuous"))return "continuous note";
+          accept();
           if(!el("scope-list").textContent.includes("Demo"))return "scope";
           el("commands-enable").click(); return !el("commands-body").hidden;
         })()
@@ -1167,7 +1190,9 @@ sealed partial class WebSettingsForm : Form {
         await Capture("Public-API.png","light",1);
         // Validate the embedded sample and both end-of-speech preferences without network or a microphone.
         var oldOptions=JsonSerializer.Deserialize<Options>("{}").Normalize();
-        if(oldOptions.StopOnEnter)throw new InvalidDataException("Stop on Enter must default to off");
+        if(oldOptions.StopOnEnter||oldOptions.StopOnBackspace||!oldOptions.ContinueOnSend||!oldOptions.FollowFields||
+           JsonSerializer.Deserialize<AppRule>("""{"Process":"Legacy"}""").Input!="inherit")
+            throw new InvalidDataException("Continuous dictation defaults");
         if(!oldOptions.Refraction||!oldOptions.LocalFinish||oldOptions.ApiFinish||ProbeWave(true).Length!=87360+44||ProbeWave(false).Length!=32000+44||
            SampleOutcome("今天 测试语音输入。")!="match"||SampleOutcome("  ")!="empty"||SampleOutcome("今天测试")!="different")
             throw new InvalidDataException("Offline finish defaults or sample");
@@ -1176,7 +1201,7 @@ sealed partial class WebSettingsForm : Form {
               const el=id=>document.getElementById(id);
               const checked=id=>el(id).getAttribute("aria-checked")==="true";
               if(!checked("local-finish")||checked("api-finish"))return false;
-              el("sw-stopOnEnter").click();
+              for(const key of ["stopOnEnter","stopOnBackspace","continueOnSend","followFields"])el("sw-"+key).click();
               el("local-finish").click();el("api-finish").click();
               if(checked("local-finish")||!checked("api-finish"))return false;
               el("sample-api").click();
@@ -1186,16 +1211,15 @@ sealed partial class WebSettingsForm : Form {
             })()
             """)!="true")throw new InvalidDataException("Sample consent and finish switches");
         // Reproduce switching from an invalid local draft after an API test. No disk writes or network.
-        var fields=JsonNode.Parse(await Frame("""
-            ({mode:Number(document.querySelector('[data-seg="mode"] .active').dataset.val),
-              apiUrl:document.getElementById("api-url").value,apiModel:document.getElementById("api-model").value,
-              stopOnEnter:document.getElementById("sw-stopOnEnter").getAttribute("aria-checked")==="true",
-              localFinish:document.getElementById("local-finish").getAttribute("aria-checked")==="true",
-              apiFinish:document.getElementById("api-finish").getAttribute("aria-checked")==="true"})
-            """));
+        renderSave=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Frame("document.getElementById('btn-save').click();true");
+        var fields=await renderSave.Task.WaitAsync(TimeSpan.FromSeconds(6));
+        renderSave=null;
         var draft=ParseOptions(fields,false) with{LocalServer=true,ServerUrl="https://example.org/v1",ServerModel=""};
-        if(!draft.StopOnEnter)throw new InvalidDataException("Stop on Enter draft");
-        await Frame("document.getElementById('sw-stopOnEnter').click();true");
+        if(!draft.StopOnEnter||!draft.StopOnBackspace||draft.ContinueOnSend||draft.FollowFields||
+           draft.AppRules is not [{Process:"Demo",Mode:"strict",Input:"continuous",Style:"code",Route:"stream",Words:"example=Example"}])
+            throw new InvalidDataException("Saved dictation switches or app input mode");
+        await Frame("['stopOnEnter','stopOnBackspace','continueOnSend','followFields'].forEach(k=>document.getElementById('sw-'+k).click());true");
         var edits=new Dictionary<string,byte[]>();
         var sample=new JsonObject{["apiKey"]="fixture-only",["serverKey"]="bad draft",["removeServerKey"]=true};
         foreach(bool enabled in new[]{false,true}){
@@ -1222,6 +1246,9 @@ sealed partial class WebSettingsForm : Form {
                 document.getElementById('local-finish').getAttribute('aria-checked')==='false' &&
                 document.getElementById('api-finish').getAttribute('aria-checked')==='true' &&
                 document.getElementById('sw-stopOnEnter').getAttribute('aria-checked')==='true' &&
+                document.getElementById('sw-stopOnBackspace').getAttribute('aria-checked')==='true' &&
+                document.getElementById('sw-continueOnSend').getAttribute('aria-checked')==='false' &&
+                document.getElementById('sw-followFields').getAttribute('aria-checked')==='false' &&
                 !document.getElementById('btn-save').disabled &&
                 document.getElementById('dirty-hint').style.display==='none' &&
                 !document.getElementById('save-success').hidden
@@ -1233,8 +1260,17 @@ sealed partial class WebSettingsForm : Form {
         await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
         if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
             throw new InvalidDataException("Display language switch");
-        if(await Frame(Language.T("document.getElementById('enter-hint').textContent==='停止听写，回车照常生效'"))!="true")
-            throw new InvalidDataException("Stop on Enter after display language switch");
+        if(await Frame(Language.T("""
+            (() => {
+              const el=id=>document.getElementById(id);
+              el("scopeEdit0").click();
+              const input=el("scope-input");
+              return input.value==="continuous"&&input.selectedOptions[0].textContent==="连续模式"&&
+                input.options[2].textContent==="单条模式"&&el("scope-list").textContent.includes("连续模式")&&
+                el("enter-hint").textContent==="停止听写，回车照常生效"&&el("back-hint").textContent==="删除并停止听写"&&
+                el("send-hint").textContent==="停止听写"&&el("field-hint").textContent==="切换输入框时停止听写";
+            })()
+            """))!="true")throw new InvalidDataException("Dictation settings after display language switch");
         File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, finish preferences, public API URL and sample consent, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Enter and Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }

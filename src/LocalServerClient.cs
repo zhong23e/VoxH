@@ -63,7 +63,7 @@ static class LocalServerClient {
                 if(!s.CanWrite(s)||!s.IsCurrentMessage(turn))return;
                 if(s.outputMessage!=turn){
                     prior="";id=0;
-                    stream=new StreamText(cfg){Command=s.Command};
+                    stream=new StreamText(s.cfg){Command=s.Command};
                     s.outputMessage=turn;
                 }
                 using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);

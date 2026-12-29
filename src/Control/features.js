@@ -134,7 +134,7 @@ $v("phrases-map").oninput=e=>{opts().phraseMap=e.target.value;$v("phrase-result"
 $v("phrase-trial").oninput=()=>{$v("phrase-result").textContent="";};
 $v("try-phrase").onclick=()=>post({type:"tryPhrase",word:$v("phrase-trial").value,options:opts()});
 insert(4,box("scope-section","应用词典与输入权限",`
- <div class="row-note">可为每个程序单独设置词典，优先于通用规则。禁用会拦截该应用的听写和文字恢复。</div>
+ <div class="row-note">可单独设置听写方式和词典。应用词典优先于通用规则。禁止听写也会拦截文字恢复。</div>
  <div id="scope-list"></div>`,button("new-scope","＋ 添加应用")));
 insert(2,box("voice-section","语音编辑指令",`
  <div class="row"><div class="row-info"><div class="row-title">识别单独说出的口令</div>
@@ -343,7 +343,14 @@ $v("new-account").onclick=()=>accountForm(null);
 $v("edit-account").onclick=()=>accountForm(opts().accounts.find(x=>x.id===activeId()));
 
 const scopeLabels={auto:"跟随全局",strict:"严格检测",compat:"兼容模式",block:"禁止听写"};
+const scopeInputs={inherit:"跟随全局",continuous:"连续模式",single:"单条模式"};
+const scopeInputNotes={
+ inherit:"使用「输入习惯」中的回车、退格、点击发送和切换输入框设置。",
+ continuous:"退格后继续。回车或点击发送须确认原输入框，同窗口换框须确认新框可编辑。终端等敏感应用仅支持退格后继续。",
+ single:"回车、点击发送或切换输入框时停止。退格跟随全局设置。"
+};
 function drawScopes(){
+ syncLearning(opts());
  const rules=opts().appRules;
  const select=$v("trial-profile"),previous=select.value;
  select.querySelectorAll("[data-scope]").forEach(el=>el.remove());
@@ -366,6 +373,7 @@ function drawScopes(){
  const labels=new Map(appRoutes());
  rules.forEach((r,i)=>{
    const row=$v("scopeEdit"+i).closest(".row").querySelector(".row-note");
+   if(r.input==="continuous"||r.input==="single")row.textContent+=" · "+scopeInputs[r.input];
    if(r.route)row.textContent+=" · "+(labels.get(r.route)||tx("请检查账号","Check account"));
    if(r.process.toLowerCase()==="codex"&&rules.some(x=>x.enabled&&x.process.toLowerCase()==="chatgpt"&&["block","strict"].includes(x.mode)))
     row.textContent+=tx(" · 同时遵守 ChatGPT 的限制"," · ChatGPT restrictions also apply");
@@ -376,7 +384,7 @@ function scopeForm(i){
  const actions=[{label:"取消",ghost:true},{label:"完成",primary:true,close:false,onClick:()=>{
     const p=$v("scope-name").value.trim().replace(/\.exe$/i,"");
     if(!p||/[\\\/:*?"<>|]/.test(p)||all.some((x,j)=>i!==j&&x.process.toLowerCase()===p.toLowerCase())){$v("scope-message").textContent="请使用不重复的进程名，不带路径。";return;}
-    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,route:$v("scope-route").value,words:$v("scope-words").value,enabled:r.enabled};
+    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,input:$v("scope-input").value,route:$v("scope-route").value,words:$v("scope-words").value,enabled:r.enabled};
     if(i<0)all.push(next);else all[i]=next;
     closeModal();drawScopes();updateDirty();
  }}];
@@ -384,11 +392,17 @@ function scopeForm(i){
  openModal("应用规则",`<div class="fx-form"><label>程序名<input id="scope-name" class="input" placeholder="例如 Code.exe、WeChat.exe" maxlength="100" value="${safe(r.process)}"></label>
  <label>输入权限${extraSelect("scope-mode",Object.entries(scopeLabels).map(([k,v])=>opt(k,v,r.mode===k)).join(""))}</label>
  <div id="scope-message" class="row-note">${tx("严格模式只用标准输入框。兼容模式需验证可写，只追加文字。","Strict uses standard fields. Compatibility requires a writable field and only appends.")}</div>
+ ${labelField("听写方式",choices("scope-input",Object.entries(scopeInputs),r.input||"inherit"))}
+ <div id="scope-input-note" class="row-note" aria-live="polite"></div>
  ${labelField(tx("写作习惯","Writing style"),choices("scope-style",appStyles,r.style||"inherit"))}
  ${labelField(tx("识别模型或账号","Model or account"),choices("scope-route",appRoutes(),r.route||""))}
  <div class="row-note">${tx("全局「仅本地」优先。指定云端账号后不会转发到备用云端。Codex 桌面版请填 Codex。","Offline mode takes priority. Explicit accounts skip cloud backups. Use Codex for the desktop app.")}</div>
  <label>此应用的词典<textarea id="scope-words" class="dict-area" placeholder="原词=正确写法，每行一条" maxlength="39000">${safe(r.words)}</textarea></label>
  <div class="row-note">开启千问云端热词时，合规词条可能随识别发送。</div></div>`,actions);
+ const input=$v("scope-input");
+ input.setAttribute("aria-describedby","scope-input-note");
+ input.onchange=()=>{$v("scope-input-note").textContent=scopeInputNotes[input.value];};
+ input.onchange();
 }
 $v("new-scope").onclick=()=>scopeForm(-1);
 $v("commands-enable").onclick=()=>{opts().voiceCommands=!opts().voiceCommands;syncAllUI(true);};
