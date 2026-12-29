@@ -8,6 +8,11 @@ enum ApiStage { Idle, Uploading, Waiting }
 sealed partial class Session {
     internal volatile ApiStage apiStage;
     internal volatile int apiIssue;
+    internal volatile CancellationTokenSource pendingPost;
+    internal void CancelPreviousPost(){
+        // Do not run HTTP cancellation callbacks inside the keyboard hook.
+        try{pendingPost?.CancelAfter(0);}catch(ObjectDisposedException){}
+    }
 }
 
 static class LocalServerClient {
@@ -41,36 +46,48 @@ static class LocalServerClient {
             Timeout=Timeout.InfiniteTimeSpan,MaxResponseContentBufferSize=65536};
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(s.mic.Token,s.cancel.Token);
         var ct=stop.Token;
-        var pending=cfg.PublicApi()?Channel.CreateBounded<byte[]>(new BoundedChannelOptions(MaxPendingCount){
+        var pending=cfg.PublicApi()?Channel.CreateBounded<(byte[] wav,int message)>(new BoundedChannelOptions(MaxPendingCount){
             SingleReader=true,SingleWriter=true,FullMode=BoundedChannelFullMode.Wait
         }):null;
         int pendingBytes=0;
         var stream=new StreamText(cfg){Command=s.Command};
         var audio=new byte[32000*12];
-        int id=0,used=0,voice=0,next=25600;
+        int id=0,used=0,voice=0,next=25600,message=0;
         string prior="";
         // One sender owns all transcript state. It never retries a paid request,
         // submits a preview to the public API, or emits a result after cancellation.
-        async Task Send(byte[] wav,bool final){
+        async Task Send(byte[] wav,bool final,int turn){
             string text;
             try{
                 ct.ThrowIfCancellationRequested();
-                if(!s.CanWrite(s))return;
+                if(!s.CanWrite(s)||!s.IsCurrentMessage(turn))return;
+                if(s.outputMessage!=turn){
+                    prior="";id=0;
+                    stream=new StreamText(cfg){Command=s.Command};
+                    s.outputMessage=turn;
+                }
                 using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 limit.CancelAfter(15000);
                 var token=limit.Token;
+                s.pendingPost=limit;
+                if(!s.IsCurrentMessage(turn))return;
                 if(pending!=null){
                     s.apiStage=ApiStage.Uploading;
                     s.cloudMs+=(wav.Length-44)/32;
                 }
                 void Uploaded(){if(!token.IsCancellationRequested)s.apiStage=ApiStage.Waiting;}
                 text=await LocalEndpoint.Request(http,cfg,key,wav,token,pending==null?null:Uploaded).WaitAsync(token);
+            }catch(Exception error)when(!s.IsCurrentMessage(turn)&&!ct.IsCancellationRequested&&
+                error is OperationCanceledException or HttpRequestException or IOException or InvalidDataException or System.Text.Json.JsonException or TimeoutException){
+                // A discarded request (including a late failure) cannot end a new message.
+                return;
             }finally{
+                s.pendingPost=null;
                 Array.Clear(wav);
                 s.apiStage=ApiStage.Idle;
             }
             ct.ThrowIfCancellationRequested();
-            if(!s.CanWrite(s))return;
+            if(!s.CanWrite(s)||!s.IsCurrentMessage(turn))return;
             if(pending!=null){
                 s.apiIssue=text.Length==0?20:0;
                 s.providerFailed=text.Length==0;
@@ -90,8 +107,8 @@ static class LocalServerClient {
         async ValueTask Segment(bool final){
             if(voice==0||!s.CanWrite(s))return;
             var wav=LocalEndpoint.Wave(audio.AsSpan(0,used));
-            if(pending==null)await Send(wav,final);
-            else if(Interlocked.Add(ref pendingBytes,wav.Length-44)>MaxPendingBytes||!pending.Writer.TryWrite(wav)){
+            if(pending==null)await Send(wav,final,message);
+            else if(Interlocked.Add(ref pendingBytes,wav.Length-44)>MaxPendingBytes||!pending.Writer.TryWrite((wav,message))){
                 Array.Clear(wav);
                 throw new ApiBacklog();
             }
@@ -102,6 +119,11 @@ static class LocalServerClient {
             await foreach(var frame in input.ReadAllAsync(ct)){
                 ct.ThrowIfCancellationRequested();
                 if(!s.CanWrite(s))break;
+                if(ReferenceEquals(frame,Session.MessageBreak)){
+                    Array.Clear(audio,0,used);used=voice=0;next=25600;message++;
+                    continue;
+                }
+                if(!s.IsCurrentMessage(message))continue;
                 if(frame.Length>audio.Length-used)await Segment(true);
                 frame.CopyTo(audio,used);used+=frame.Length;
                 long energy=0;
@@ -119,9 +141,9 @@ static class LocalServerClient {
             pending?.Writer.TryComplete();
         }
         async Task Drain(){
-            await foreach(var wav in pending.Reader.ReadAllAsync(ct)){
+            await foreach(var (wav,turn) in pending.Reader.ReadAllAsync(ct)){
                 Interlocked.Add(ref pendingBytes,44-wav.Length);
-                await Send(wav,true);
+                await Send(wav,true,turn);
             }
         }
         try{
@@ -139,7 +161,7 @@ static class LocalServerClient {
             }
         }finally{
             Array.Clear(audio);
-            if(pending!=null)while(pending.Reader.TryRead(out var rest))Array.Clear(rest);
+            if(pending!=null)while(pending.Reader.TryRead(out var rest))Array.Clear(rest.wav);
         }
     }
 }

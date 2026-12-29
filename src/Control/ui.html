@@ -1679,7 +1679,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
         </button>
       </div>
       <div id="key-help" hidden>
-        <div><kbd>Enter</kbd> <span>停止并交给应用处理</span></div>
+        <div><kbd>Enter</kbd> <span id="enter-hint"></span></div>
         <div><kbd>Esc</kbd> <span>停止听写并保留文字</span></div>
         <div id="back-hint"><kbd>Backspace</kbd> <span>退格删除并停止</span></div>
         <div id="undo-hint"><kbd>Ctrl + Alt + Backspace</kbd> <span>撤销语音片段</span></div>
@@ -1921,6 +1921,13 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
 
       <div class="section">
         <div class="section-head"><span class="section-title">输入习惯</span></div>
+        <div class="row clickable" data-toggle-row="stopOnEnter">
+          <div class="row-info">
+            <div class="row-title">回车结束听写</div>
+            <div class="row-note">回车照常发送或换行。关闭此项时，只有确认焦点仍在原输入框才继续听写。</div>
+          </div>
+          <button class="switch" id="sw-stopOnEnter" role="switch" aria-checked="false"></button>
+        </div>
         <div class="row clickable" data-toggle-row="stopOnBackspace">
           <div class="row-info">
             <div class="row-title">退格结束听写</div>
@@ -2417,7 +2424,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
       localFinish: true, apiFinish: false, saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
       fast: true, warmIdle: false, mode: 0, failoverMs: 2800, quietSeconds: 45,
       speechCapture: true, denoise: false, smartApps: true, learn: true, gameMode: false, retryMic: true,
-      stopOnBackspace: true, undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
+      stopOnEnter: false, stopOnBackspace: true, undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
     },
     metrics: null,
     baselineSnapshot: ""
@@ -2561,7 +2568,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
 
     // Switches
     setSwitchUI("startup", state.startup);
-    ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "stopOnBackspace", "undo",
+    ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "stopOnEnter", "stopOnBackspace", "undo",
      "stable", "polish", "dialect", "periods", "commas",
      "questions", "exclamations", "units", "spacing", "symbols",
      "compact", "motion", "refraction", "builtIn", "sendWords", "saveStats",
@@ -2575,6 +2582,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
     document.getElementById("learn-note").hidden=learn.disabled;
     document.getElementById("learn-paused").hidden=!learn.disabled;
     if(learn.disabled)setSwitchUI("learn",false);
+    document.getElementById("enter-hint").textContent=o.stopOnEnter?"停止听写，回车照常生效":"在原输入框继续听写";
     document.getElementById("back-hint").hidden=!o.stopOnBackspace;
     document.getElementById("undo-hint").hidden=!o.undo;
     // Segmented controls

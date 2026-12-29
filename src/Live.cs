@@ -280,7 +280,28 @@ partial class Live:Form{
   ClearFragment();box.Focus();
  }
  static bool MainClick(int message)=>message is 0x201 or 0x204;
- static bool IsStopKey(int k,bool stopOnBackspace)=>k is 27 or 13 || k==8&&stopOnBackspace;
+ static bool IsStopKey(int k,bool stopOnBackspace,bool stopOnEnter)=>
+    k==27||k==13&&stopOnEnter||k==8&&stopOnBackspace;
+ static bool CanContinueEnter(Session x,bool injected,bool altOrWin)=>
+    !injected&&!altOrWin&&x is {started:true,stopped:false,Finishing:false,target:not null,focusGap:0}
+    &&!x.cfg.StopOnEnter&&x.CanWrite(x);
+ static bool ConfirmMessage(Session x){
+  if(x.Finishing||!x.CanWrite(x))return false;
+  if(x.enterHeld){
+   // Let the app repeat the key, but only split recognition once per press.
+   x.Protect(150);x.requireSameEditor=true;Recheck(x,80);
+   return true;
+  }
+  if(!x.NextMessage())return false;
+  x.enterHeld=true;
+  ForgetCorrection(x);
+  x.ResetImeHint();
+  x.movedAt=x.lastTyped=Environment.TickCount64;
+  x.requireSameEditor=true;
+  x.replacement=null;
+  Recheck(x,80);
+  return true;
+ }
  object queuedStart;
  enum ShortcutAction {Start,CancelPending,Stop}
  static ShortcutAction ShortcutFor(bool queued,Session current)=>current is {stopped:false}?
@@ -327,6 +348,7 @@ partial class Live:Form{
   if(code==0&&!(injected&&(nuint)ReadIntPtr(l,16)==InjectionTag)) {
    int k=ReadInt32(l);bool up=(flags&128)!=0;
    bool modifier=k is 16 or 17 or 18 or 91 or 92 or >=160 and <=165;
+   if(!injected&&up&&k==13&&session!=null)session.enterHeld=false;
    if(!injected&&heldKey!=0&&k==heldKey){if(up)heldKey=0;return 1;}
    if(!up&&k==120&&session is {started:true,stopped:false} finishing&&finishing.cfg.FinishKey&&
       new DictationKey(120,true).Match(k,Down(17),Down(16),Down(18),Down(91)||Down(92),Down(165),injected)){
@@ -345,7 +367,8 @@ partial class Live:Form{
    if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
    // Our own correction events carry InjectionTag and skip this block. Keys injected
    // by other programs still reach here, but they cannot toggle dictation with Win+H.
-   bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace));
+   bool continueEnter=k==13&&!up&&CanContinueEnter(session,injected,Down(18)||Down(91)||Down(92))&&Same(session);
+   bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace),!continueEnter);
    if(stop){
     Interlocked.Increment(ref cancelledStarts);
     ClearFragment();
@@ -369,6 +392,16 @@ partial class Live:Form{
     }
    }
    if(!up&&!modifier&&undo!=null)DropUndo();
+   if(continueEnter){
+    // Keep the original click identity in Flutter. Only a fresh probe of the
+    // same editor may resume writing after the app processes the real key.
+    var activeTurn=session;
+    var previous=activeTurn.historyText;
+    ClearFragment();
+    if(!ConfirmMessage(activeTurn))Cut(activeTurn,reason:RunEnd.Editing);
+    else if(previous!=null&&Local.Current.KeepHistory)history.Add(previous);
+    return CallNextHookEx(0,code,w,l);
+   }
    // A verified Ctrl+Alt+Backspace undo was handled above. Pass normal
    // Backspace through once, after synchronously sealing this session.
    if(stop&&k!=27&&session is {} active)Cut(active,settle:k==13,reason:k==8?RunEnd.Editing:active.written==0?RunEnd.EarlyStop:RunEnd.Written);
@@ -406,7 +439,7 @@ partial class Live:Form{
     current.Protect(navigate?170:150);
     if(!navigate)current.lastTyped=Environment.TickCount64;
     if(!up)current.ResetImeHint();
-    if(up&&!navigate&&(k==32||k is >=49 and <=57)&&current.WaitForIme(current.target))
+    if(up&&(k==13||!navigate&&(k==32||k is >=49 and <=57))&&current.WaitForIme(current.target))
         current.HintCommit(Environment.TickCount64);
     Recheck(current,navigate?60:80);
    }
@@ -706,7 +739,8 @@ partial class Live:Form{
     x.cfg=x.cfg with{VoiceCommands=false,QuickPhrases=false};
    x.Command=(action,previous)=>{
     if(exiting||x.stopped||IsDisposed)return;
-    SafeBeginInvoke(()=>ApplyVoiceAction(x,action,previous));
+    int message=x.outputMessage;
+    SafeBeginInvoke(()=>{if(x.IsCurrentMessage(message))ApplyVoiceAction(x,action,previous);});
    };
    x.focusMs=x.clock.ElapsedMilliseconds;x.expectedOffset=x.target.Offset;
    ClearFragment();updating?.Cancel();x.started=true;recordingFlag.Set();Connection.BeginCapture();
@@ -719,7 +753,8 @@ partial class Live:Form{
    if(x.CanCue)x.CaptureReady(); // The device may have opened before the final focus check.
    var run=x.Run((text,id,done)=>{
     if(exiting||IsDisposed)return;
-    SafeBeginInvoke(()=>{if(x.Receive(session,text,id,done))Flush(x);});
+    int message=x.outputMessage;
+    SafeBeginInvoke(()=>{if(x.IsCurrentMessage(message)&&x.Receive(session,text,id,done))Flush(x);});
    });
    tray.Text=title+Language.T(" · 录音中 · Esc 停止");
    if(x.cfg.Theme!=GlassTheme.Hidden){

@@ -185,6 +185,23 @@ sealed partial class Session:IDisposable {
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
         meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath,cfg.UseServer(),partNumber+1);
     public void Dispose(){ReleasePreparedLocal();mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
+    // A zero-length control frame is ordered with real audio, never sent to a
+    // provider. A result must match both at delivery and after the UI queue.
+    internal static readonly byte[] MessageBreak=new byte[0];
+    internal volatile int inputMessage,outputMessage;
+    internal bool enterHeld;
+    internal bool IsCurrentMessage(int number)=>number==inputMessage;
+    internal bool NextMessage(){
+        var writer=pipe?.Writer;
+        if(!started||Finishing||!CanWrite(this)||writer==null)return false;
+        inputMessage++;
+        CancelPreviousPost();
+        if(!writer.TryWrite(MessageBreak))return false;
+        edit.ExternalEdit(Environment.TickCount64);
+        pending=null;shown="";expectedOffset=-1;
+        historyText=null;deleted.Clear();revision.NextMessage();
+        return true;
+    }
     Channel<byte[]> pipe;
     Task capture;
     internal nint earlyHandle;
@@ -195,7 +212,7 @@ sealed partial class Session:IDisposable {
         if(capture!=null||!CanWrite(this))return;
         earlyHandle=handle;earlyId=id;
         pipe=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(720){
-            SingleReader=true,SingleWriter=true,FullMode=BoundedChannelFullMode.Wait
+            SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait
         });
         // The microphone follows explicit stops and inactivity. Only cloud tasks rotate.
         source??=Audio.Capture;
@@ -274,6 +291,9 @@ sealed partial class Session:IDisposable {
             }
             // The previous send and receive loops have ended. Only this reader now
             // consumes microphone data. No audio is replayed to a remote service.
+            // A cloud failure while acknowledging Enter must not replay the
+            // previous message into the next local stream.
+            if(messageRotation){AdvanceMessage(replay);}
             await LocalRecognition.Run(this,input,replay,emit);
         }
     }
@@ -500,12 +520,15 @@ sealed partial class Session:IDisposable {
             byte[] burst=null;
             while(!discard&&!mic.IsCancellationRequested&&await audio.WaitToReadAsync(ct)){
                 if(discard||mic.IsCancellationRequested||!audio.TryRead(out var chunk))break;
+                if(ReferenceEquals(chunk,MessageBreak)){
+                    messageRotation=rotate=true;rotateAt=clock.ElapsedMilliseconds;break;
+                }
                 // No wait for a second frame. Drain at most 100 ms already buffered.
                 ReadOnlyMemory<byte> packet=chunk;
                 if(chunk.Length==Audio.FrameBytes&&audio.TryPeek(out var more)&&more.Length<=Audio.FrameBytes){
                     burst??=new byte[5*Audio.FrameBytes];
                     chunk.CopyTo(burst,0);int n=chunk.Length;
-                    while(n<=burst.Length-Audio.FrameBytes&&audio.TryPeek(out more)&&more.Length<=Audio.FrameBytes&&audio.TryRead(out more)){
+                    while(n<=burst.Length-Audio.FrameBytes&&audio.TryPeek(out more)&&!ReferenceEquals(more,MessageBreak)&&more.Length<=Audio.FrameBytes&&audio.TryRead(out more)){
                         more.CopyTo(burst,n);n+=more.Length;
                     }
                     packet=burst.AsMemory(0,n);

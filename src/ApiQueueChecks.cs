@@ -49,6 +49,33 @@ static class ApiQueueChecks {
             check(handler.Calls==3&&ids.SequenceEqual([0,1,2])&&s.cloudMs==16520&&s.apiStage==ApiStage.Idle,
                 "API bounded chunks and unsent tail uploaded once in order");
         }
+        foreach(string outcome in new[]{"success","failure","cancel"}){
+            using var s=new Session(api);
+            var audio=Channel.CreateUnbounded<byte[]>();
+            var sent=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var writes=new List<string>();
+            int calls=0;
+            var handler=new Fake(async (_,ct)=>{
+                if(++calls==1){
+                    sent.TrySetResult();await release.Task.WaitAsync(ct);
+                    if(outcome=="failure")throw new HttpRequestException();
+                    return Reply("""{"text":"旧回复"}""");
+                }
+                return Reply("""{"text":"下一条"}""");
+            });
+            var run=LocalServerClient.Run(s,audio.Reader,text=>writes.Add(text),handler);
+            Phrase(audio);await sent.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Phrase(audio);
+            s.inputMessage++;
+            if(outcome=="cancel")s.CancelPreviousPost();
+            audio.Writer.TryWrite(Session.MessageBreak);Phrase(audio);
+            audio.Writer.Complete();
+            if(outcome!="cancel")release.SetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(3));
+            check(calls==2&&writes.SequenceEqual(["下一条"])&&s.outputMessage==1,
+                "Enter discards stale API "+outcome+" and unsent previous segments");
+        }
         foreach(bool overload in new[]{false,true}){
             using var s=new Session(api);
             var audio=Channel.CreateUnbounded<byte[]>();

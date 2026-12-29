@@ -146,7 +146,7 @@ sealed class LocalWorker:IDisposable {
   job.Attach(Process);
   Halt.Token.ThrowIfCancellationRequested();
   var stdin=Process.StandardInput.BaseStream;
-  stdin.WriteByte(0x34);stdin.Flush(); // authorize CPU loading only
+  stdin.WriteByte(0x35);stdin.Flush(); // authorize CPU loading only
  }
  internal Task Open(){
   if(preparation!=null)return preparation;
@@ -195,13 +195,25 @@ static class LocalRecognition {
    // Final editor and app-specific voice rules are known only after focus confirmation.
    stdin.WriteByte(ReviewMode(session,replay));stdin.Flush();
    async Task Pump(){
+    // 0x35 adds a little-endian PCM length. Zero is an ordered message
+    // break, including when review or model startup is still in progress.
+    var frame=new byte[Audio.FrameBytes+2];
+    async ValueTask WritePacket(ReadOnlyMemory<byte> audio){
+     do{
+      int n=Math.Min(Audio.FrameBytes,audio.Length);
+      System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(frame,(ushort)n);
+      audio[..n].CopyTo(frame.AsMemory(2));
+      await stdin.WriteAsync(frame.AsMemory(0,n+2),token);
+      audio=audio[n..];
+     }while(!audio.IsEmpty);
+    }
     try{
-     if(memory.Length>0)await stdin.WriteAsync(memory,token);
+     if(memory.Length>0)await WritePacket(memory);
      await foreach(var chunk in input.ReadAllAsync(token)){
       token.ThrowIfCancellationRequested();
-      await stdin.WriteAsync(chunk,token);
+      if(chunk.Length!=0||ReferenceEquals(chunk,Session.MessageBreak))await WritePacket(chunk);
      }
-    }finally{stdin.Close();}
+    }finally{Array.Clear(frame);stdin.Close();}
    }
    tx=Task.Run(Pump);
    var stdout=proc.StandardOutput;
@@ -213,7 +225,14 @@ static class LocalRecognition {
      continue;
     }
     if(line=="done"){done=true;break;}
+    if(line=="turn"){
+     textState=new StreamText(session.cfg){Command=session.Command};
+     replay=null;
+     session.outputMessage++;
+     continue;
+    }
     if(session.ReviewEvent(line))continue;
+    if(!session.IsCurrentMessage(session.outputMessage))continue;
     var sentence=JsonNode.Parse(line);
     var raw=(string)sentence["text"]??"";
     sentence["text"]=System.Text.RegularExpressions.Regex.Replace(raw,@"(?<=[，。？！、：；]) +(?=[\u4e00-\u9fff])","");

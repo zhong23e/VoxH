@@ -5,7 +5,12 @@ sealed partial class Session {
     const int PartLimit=285000;
     internal int partNumber;
     long segmentStart,rotateAt,waitingSince;
-    volatile bool rotate,finishingPart;
+    volatile bool rotate,finishingPart,messageRotation;
+    void AdvanceMessage(RecoveryAudio replay){
+        messageRotation=false;
+        replay?.NextPart("");
+        outputMessage++;
+    }
     internal volatile bool noTextTimeout;
     internal static bool ShouldRotate(long elapsed,long gap,int limit)=>
         elapsed>=limit||elapsed>=limit-25000&&gap>=650;
@@ -47,12 +52,25 @@ sealed partial class Session {
                 // No next frame means no new task. Preserve the receipt on a stop
                 // or a channel ending exactly at the boundary.
                 if(!rotate||discard||mic.IsCancellationRequested)return;
-                try{if(!await input.WaitToReadAsync(mic.Token))return;}
+                try{
+                    if(messageRotation){
+                        prefix=last="";
+                        AdvanceMessage(replay);
+                        // Several presses can queue while the first receipt is in flight.
+                        // Never open a cloud task for an already abandoned message.
+                        while(!IsCurrentMessage(outputMessage)&&!discard){
+                            if(!await input.WaitToReadAsync(mic.Token))return;
+                            if(input.TryRead(out var old)&&ReferenceEquals(old,MessageBreak))outputMessage++;
+                        }
+                    }else{
+                        prefix=last;replay?.NextPart(prefix);
+                    }
+                    if(!await input.WaitToReadAsync(mic.Token))return;
+                }
                 catch(OperationCanceledException)when(mic.IsCancellationRequested){return;}
                 if(discard||mic.IsCancellationRequested)return;
                 if(partNumber++==0){firstConnected=connected;firstReady=ready;firstReuse=reused;}
                 prior=usage;usage=null;
-                prefix=last;replay?.NextPart(prefix);
                 // Speech captured while draining belongs to this next task.
                 segmentStart=rotateAt;
                 connected=ready=progress=0;

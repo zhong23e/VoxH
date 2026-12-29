@@ -94,7 +94,7 @@ static class Audio {
             CheckState();
         }
         void Tail(byte[] b){
-            // Never submit a buffered tail on Enter, Esc, backspace or lost focus.
+            // Only an explicit finish can submit a buffered tail.
             if(!s.Finishing||s.mic.IsCancellationRequested||s.cancel.IsCancellationRequested)return;
             noise?.Process(b);
             s.meter.Observe(b,s.clock.ElapsedMilliseconds);

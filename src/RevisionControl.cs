@@ -11,6 +11,10 @@ sealed class RevisionControl {
     string preview;
     public int Corrections {get;private set;}
     public RevisionControl(int interval=Gap,int tail=TailWait){gap=interval;tailWait=tail;}
+    public void NextMessage(){
+        sentence=protectedThrough=-1;lastCorrection=-10000;rewriteSince=-1;
+        preview=null;final=false;
+    }
     public bool SameSentence(int id)=>sentence==id;
     public bool Locked=>protectedThrough>=0&&sentence<=protectedThrough;
     public void Protect(string shown){

@@ -221,9 +221,38 @@ partial class Live {
         var writtenClick=msgBox.AfterChatWrite(click,3100);
         var afterEnter=AfterChatKey(writtenClick,13,false,false,false,false,12,3400);
         var nextMessage=Chat(0,0,at:afterEnter,now:3550);
-        Check("ClawChat Enter stops output but keeps a verified location for Win+H without a click",
-            IsStopKey(13,false)&&afterEnter is {Submitted:true}&&nextMessage is {ClawChat:true}&&
+        Check("ClawChat opt-in Enter stop keeps a verified location for Win+H without a click",
+            IsStopKey(13,false,true)&&afterEnter is {Submitted:true}&&nextMessage is {ClawChat:true}&&
             !msgBox.MatchesClick(afterEnter)&&nextMessage.MatchesClick(afterEnter));
+        using(var active=new Session(new()){started=true,target=msgBox,window=12,focus=39}){
+            active.BeginInput(source:(_,_)=>{}); // No device, only the controller's actual bounded channel.
+            active.Receive(active,"已发",1,true);
+            active.Wrote("已发",0,"已发",Environment.TickCount64);
+            active.Receive(active,"已发旧尾字",2);
+            var priorMessage=active.outputMessage;
+            var version=active.checkVersion;
+            Check("Enter accepts real keys only, preserves the original ClawChat binding and waits for a fresh field probe",
+                CanContinueEnter(active,false,false)&&!CanContinueEnter(active,true,false)&&!CanContinueEnter(active,false,true)&&
+                ConfirmMessage(active)&&active.CanWrite(active)&&active.checkVersion!=version&&active.requireSameEditor&&active.verify&&
+                MatchingProbe(active,msgBox,writtenClick)&&!MatchingProbe(active,nextMessage,afterEnter)&&
+                !active.IsCurrentMessage(priorMessage)&&active.pending==null&&active.shown==""&&active.edit.Editable==0);
+            Check("key auto-repeat leaves the microphone and message number intact",
+                ConfirmMessage(active)&&active.inputMessage==1&&!active.mic.IsCancellationRequested);
+            active.enterHeld=false;
+            ProbeSucceeded(active,msgBox);
+            active.outputMessage++;
+            Check("Enter allows a repeated phrase without editing the previous message",
+                active.IsCurrentMessage(active.outputMessage)&&active.Receive(active,"已发",1,true)&&
+                active.PlanOutput(active,Environment.TickCount64+300) is {erase:0,add:"已发"});
+            active.cfg=active.cfg with{StopOnEnter=true};
+            Check("Enter stop preference wins",!CanContinueEnter(active,false,false));
+            active.cfg=active.cfg with{StopOnEnter=false,FinishKey=true};
+            active.focusGap=1;
+            Check("Enter never continues across a focus gap",!CanContinueEnter(active,false,false));
+            active.focusGap=0;
+            Check("Enter still cancels finishing",active.Finish()&&!CanContinueEnter(active,false,false)&&!ConfirmMessage(active));
+            active.Stop(false);await active.EndInput();
+        }
         Check("ClawChat Enter cannot create evidence, use another window or override search",
             AfterChatKey(firstClick,13,false,false,false,false,12,3400)==null&&
             AfterChatKey(writtenClick,13,false,false,false,false,13,3400)==null&&
@@ -405,14 +434,15 @@ partial class Live {
             early.CloseOutput(true);
             Check("stop before editor ready",!early.keepUndo&&!early.CanWrite(early)&&!early.Receive(early,"未开口"));
         }
-        Check("upgrade stops on backspace",old.StopOnBackspace&&IsStopKey(8,old.StopOnBackspace));
+        Check("upgrade stops on backspace",old.StopOnBackspace&&IsStopKey(8,old.StopOnBackspace,old.StopOnEnter));
         var continuing=JsonSerializer.Deserialize<Options>("""{"StopOnBackspace":false}""");
-        Check("optional mixed deletion preserves escape and enter",!IsStopKey(8,continuing.StopOnBackspace)&&IsStopKey(13,false)&&IsStopKey(27,false));
+        Check("Enter continues by default and can stop independently",!old.StopOnEnter&&!IsStopKey(13,true,old.StopOnEnter)&&
+            !IsStopKey(8,continuing.StopOnBackspace,true)&&IsStopKey(13,false,true)&&IsStopKey(27,false,false));
         using(var cut=new Session(old)){
             cut.Receive(cut,"已上屏",1);
             cut.Wrote("已上屏",0,"已上屏",Environment.TickCount64);
             cut.Receive(cut,"已上屏未完成",1);
-            if(IsStopKey(8,cut.cfg.StopOnBackspace))cut.CloseOutput();
+            if(IsStopKey(8,cut.cfg.StopOnBackspace,cut.cfg.StopOnEnter))cut.CloseOutput();
             Check("backspace drops pending text immediately",cut.stopped&&cut.pending==null&&!cut.keepUndo);
             Check("backspace blocks late final and next sentence",!cut.Receive(cut,"意外回改",1,true)&&
                 !cut.Receive(cut,"下一句",2)&&cut.PlanOutput(cut,Environment.TickCount64+5000)==null);
@@ -483,6 +513,24 @@ partial class Live {
         Check("partial result before stop",output.Count>0&&output[0]=="测试意下"&&!work.IsCompleted);
         ch.Writer.Complete();await work.WaitAsync(TimeSpan.FromSeconds(3));
         Check("all queued frames sent exactly once",ws.Frames==4&&ws.Received.SequenceEqual(Enumerable.Range(0,16).SelectMany(i=>Enumerable.Repeat((byte)i,640)))&&ws.Starts==1&&ws.Finishes==1&&output[^1]=="测试一下");
+        using(var split=new Session(new(Fast:false,Mode:RecognitionMode.Cloud)){started=true,inputMessage=3}){
+            var audio=Channel.CreateUnbounded<byte[]>();
+            byte[] a=new byte[640],b=Enumerable.Repeat((byte)3,640).ToArray();
+            audio.Writer.TryWrite(a);audio.Writer.TryWrite(Session.MessageBreak);
+            audio.Writer.TryWrite(Session.MessageBreak);audio.Writer.TryWrite(new byte[640]);
+            audio.Writer.TryWrite(Session.MessageBreak);audio.Writer.TryWrite(b);audio.Writer.Complete();
+            var sockets=new List<ScriptSocket>();
+            var results=new List<string>();
+            await split.Continuous(audio.Reader,(text,_,final)=>{
+                if(final&&split.IsCurrentMessage(split.outputMessage))results.Add(text);
+            },_=>{
+                var conn=new ScriptSocket();sockets.Add(conn);
+                return Task.FromResult<System.Net.WebSockets.WebSocket>(conn);
+            },null).WaitAsync(TimeSpan.FromSeconds(3));
+            Check("Enter separates cloud audio bursts and drops the old final and text prefix",
+                sockets.Count==2&&sockets[0].Received.SequenceEqual(a)&&sockets[1].Received.SequenceEqual(b)&&
+                results.SequenceEqual(["测试一下"])&&split.outputMessage==3);
+        }
         // A provider returns a correction with finish-task even when the editor
         // is still waiting for the key-up. Seal the UI before cleanup runs.
         using var delayed=new Session(new(Fast:false)){started=true};

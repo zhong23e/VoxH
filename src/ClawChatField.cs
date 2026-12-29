@@ -9,7 +9,7 @@ partial class Live {
   public bool Recent(uint now)=>unchecked(now-Time)<=30000;
   public bool Continuing(nint window,int pid,Rectangle view,uint dpi,uint now)=>LastWrite is {} last&&
       last.Window==(int)window&&last.Pid==pid&&last.View==view&&last.Dpi==dpi&&unchecked(now-last.Time)<=60000;
-  // An Enter after a real write ends that session. Carry only the verified
+  // When Enter ends a session after a real write, carry only the verified
   // location into the next probe, never the text or the old session identity.
   public ChatClick AfterSend(nint window,uint now){
    if(LastWrite is not {} last||window==0||last.Window!=(int)window||

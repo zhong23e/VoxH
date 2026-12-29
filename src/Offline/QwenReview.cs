@@ -245,6 +245,13 @@ sealed class QwenReview(bool appendOnly,Action<string> report=null):IDisposable 
   length=first=last=voiced=submitted=0;overflow=false;
   if(reply?.IsCompleted==true)reply=null;
  }
+ public void NextTurn(){
+  // A pending request owns its own PCM copy. Forget its result even when
+  // still running, but keep the server and its idle deadline across Enter.
+  reply=null;
+  Reset();
+  quiet=0;floor=55;
+ }
  public void Release(){
   if(server!=null){server.Dispose();server=null;report?.Invoke("released");QwenServer.Trace("released");}
   reply=null;submitted=noWords=0;announced=false;

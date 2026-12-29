@@ -55,6 +55,33 @@ static class LocalWorkerChecks {
    check(id==s.workerId&&Gone(id)&&s.gpuStarts==0&&last=="今天测试语音输入"&&finals==1,
        "one prepared worker, no duplicated or lost audio, one final result");
   }
+  using(var s=new Session(cfg){started=true}){
+   // Reuse the running model and the same microphone channel. The second
+   // utterance is deliberately identical, and the middle turn is empty.
+   var writer=new TaskCompletionSource<ChannelWriter<byte[]>>(TaskCreationOptions.RunContinuationsAsynchronously);
+   var first=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+   var second=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+   s.BeginInput(source:(w,_)=>writer.SetResult(w));
+   var output=await writer.Task.WaitAsync(TimeSpan.FromSeconds(2));
+   var run=s.Run((text,_,final)=>{
+    if(!final)return;
+    if(s.outputMessage==0)first.TrySetResult();
+    if(s.outputMessage==2)second.TrySetResult(text);
+   });
+   void Say(){
+    foreach(var frame in File.ReadAllBytes("fixture.pcm").Chunk(640))output.TryWrite(frame);
+    for(int i=0;i<60;i++)output.TryWrite(new byte[640]);
+   }
+   try{
+    Say();await first.Task.WaitAsync(TimeSpan.FromSeconds(8));
+    int id=s.workerId;
+    check(id>0&&s.NextMessage()&&s.NextMessage()&&!s.mic.IsCancellationRequested,"two Enter presses keep microphone open");
+    Say();
+    string text=await second.Task.WaitAsync(TimeSpan.FromSeconds(8));
+    check(text=="今天测试语音输入"&&s.workerId==id&&!Gone(id)&&s.outputMessage==2&&s.CanWrite(s),
+        "same live worker accepts identical speech again without an old prefix");
+   }finally{output.TryComplete();await run.WaitAsync(TimeSpan.FromSeconds(6));}
+  }
   using(var s=new Session(cfg)){
    foreach(string name in new[]{"start","ready","accepted","timeout","skipped","rejected","released"})
     check(s.ReviewEvent("gpu:"+name),"worker status event");

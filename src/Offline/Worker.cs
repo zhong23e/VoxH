@@ -13,13 +13,14 @@ internal static class Worker {
   try{
    using var input=Console.OpenStandardInput();
    int grant=input.ReadByte();
-   if(grant is not (0x33 or 0x34))return 3;
+   if(grant is not (0x33 or 0x34 or 0x35))return 3;
    Directory.SetCurrentDirectory(AppContext.BaseDirectory);
    Console.OutputEncoding=new UTF8Encoding(false);
-   return Recognize(input,args[0],silence,grant==0x34);
+   return Recognize(input,args[0],silence,grant);
   }catch{return 4;}
  }
- static int Recognize(Stream input,string model,int silence,bool prepared) {
+ static int Recognize(Stream input,string model,int silence,int grant) {
+  bool prepared=grant!=0x33,framed=grant==0x35;
   var cfg=new OnlineRecognizerConfig();
   cfg.ModelConfig.Transducer.Encoder=model+"/encoder.onnx";
   cfg.ModelConfig.Transducer.Decoder=model+"/decoder.onnx";
@@ -42,13 +43,33 @@ internal static class Worker {
   if(pass is <0 or >2)return 3;
   using var review=pass!=0&&QwenServer.Installed()?
    new QwenReview(pass==2,prepared?status=>Console.WriteLine("gpu:"+status):null):null;
+  // Legacy grants carry an unframed PCM stream. In framed mode, only a
+  // clean EOF ends dictation. A zero length separates two messages.
+  int ReadFrame(Span<byte> pcm){
+   if(!framed)return input.ReadAtLeast(pcm,pcm.Length,false);
+   Span<byte> header=stackalloc byte[2];
+   int n=input.ReadAtLeast(header,2,false);
+   if(n==0)return 0;
+   if(n!=2)throw new EndOfStreamException();
+   int size=header[0]|(header[1]<<8);
+   if(size==0)return -1;
+   if(size>pcm.Length||(size&1)!=0)throw new InvalidDataException();
+   input.ReadExactly(pcm[..size]);
+   return size;
+  }
   // While X-ASR loads, use the initial frames to signal GPU startup.
   // Play them back exactly once through both recognizers, in order.
   byte[] initial=review==null?[]:new byte[640*45];
   int buffered=0,read=0,sound=0;
+  bool initialTurn=false;
   if(review!=null)loading??=Task.Run(()=>new OnlineRecognizer(cfg));
   while(loading!=null&&!loading.IsCompleted&&buffered<initial.Length){
-   int n=input.ReadAtLeast(initial.AsSpan(buffered,640),640,false);
+   int n=ReadFrame(initial.AsSpan(buffered,640));
+   if(n<0){
+    Array.Clear(initial,0,buffered);
+    buffered=0;initialTurn=true;
+    break;
+   }
    buffered+=n;
    if(n<640)break;
    long energy=0;
@@ -57,62 +78,74 @@ internal static class Worker {
    if(energy>=320L*235*235&&++sound==4)review.Prime();
   }
   using var rec=loading==null?new OnlineRecognizer(cfg):loading.GetAwaiter().GetResult();
-  using var stream=rec.CreateStream();
   Console.WriteLine("ready");
-  int id=0;
-  string previous="";
-  void Output(bool end,bool closing=false) {
-   string text=rec.GetResult(stream).Text.Trim();
-   if(text.Length==0)text=previous;
-   if(end&&review!=null)text=review.End(text,previous,closing);
-   if(text.Length!=0&&(text!=previous||end)){
-    if(!end)review?.OnWords();
-    Console.WriteLine(JsonSerializer.Serialize(new{sentence_id=id,text,sentence_end=end}));
-   }
-   previous=text;
-   if(end){id++;previous="";}
+  // Dispose the old stream (including its pending features) without flushing.
+  // The recognizer and its loaded model live across all messages.
+  while(initialTurn||ReadTurn()){
+   initialTurn=false;
+   review?.NextTurn();
+   Console.WriteLine("turn");
   }
-  var pcm=new byte[640];var samples=new float[320];
-  while(true) {
-   int count;
-   if(read<buffered){
-    count=Math.Min(pcm.Length,buffered-read);
-    initial.AsSpan(read,count).CopyTo(pcm);
-    Array.Clear(initial,read,count);
-    read+=count;
-   }else count=input.ReadAtLeast(pcm,pcm.Length,false);
-   bool last=count<pcm.Length;
-   if(count>0){
-    var buffer=count==pcm.Length?samples:new float[count/2];
-    var src=MemoryMarshal.Cast<byte,short>(pcm.AsSpan(0,count));
-    review?.Observe(src,previous.Length!=0);
-    for(int i=0;i<src.Length;i++)buffer[i]=src[i]/32768f;
-    stream.AcceptWaveform(16000,buffer);
+  return 0;
+
+  bool ReadTurn(){
+   using var stream=rec.CreateStream();
+   int id=0;
+   string previous="";
+   void Output(bool end,bool closing=false) {
+    string text=rec.GetResult(stream).Text.Trim();
+    if(text.Length==0)text=previous;
+    if(end&&review!=null)text=review.End(text,previous,closing);
+    if(text.Length!=0&&(text!=previous||end)){
+     if(!end)review?.OnWords();
+     Console.WriteLine(JsonSerializer.Serialize(new{sentence_id=id,text,sentence_end=end}));
+    }
+    previous=text;
+    if(end){id++;previous="";}
    }
-   if(last){
-    // Simulate a natural pause in memory. Stop decoding at the same
-    // endpoint as live audio, before extra silence can change punctuation.
-    // No more microphone data, interim writes or GPU submissions.
-    Array.Clear(samples);
-    bool endpoint=false;
-    for(int frame=0;frame<75&&!endpoint;frame++){
-     stream.AcceptWaveform(16000,samples);
-     while(rec.IsReady(stream)){
-      rec.Decode(stream);
-      if(rec.IsEndpoint(stream)){endpoint=true;break;}
+   var pcm=new byte[640];var samples=new float[320];
+   while(true) {
+    int count;
+    if(read<buffered){
+     count=Math.Min(pcm.Length,buffered-read);
+     initial.AsSpan(read,count).CopyTo(pcm);
+     Array.Clear(initial,read,count);
+     read+=count;
+    }else count=ReadFrame(pcm);
+    if(count<0)return true;
+    bool last=framed?count==0:count<pcm.Length;
+    if(count>0){
+     var buffer=count==pcm.Length?samples:new float[count/2];
+     var src=MemoryMarshal.Cast<byte,short>(pcm.AsSpan(0,count));
+     review?.Observe(src,previous.Length!=0);
+     for(int i=0;i<src.Length;i++)buffer[i]=src[i]/32768f;
+     stream.AcceptWaveform(16000,buffer);
+    }
+    if(last){
+     // Simulate a natural pause in memory. Stop decoding at the same
+     // endpoint as live audio, before extra silence can change punctuation.
+     // No more microphone data, interim writes or GPU submissions.
+     Array.Clear(samples);
+     bool endpoint=false;
+     for(int frame=0;frame<75&&!endpoint;frame++){
+      stream.AcceptWaveform(16000,samples);
+      while(rec.IsReady(stream)){
+       rec.Decode(stream);
+       if(rec.IsEndpoint(stream)){endpoint=true;break;}
+      }
      }
+     if(!endpoint){
+      stream.InputFinished();
+      while(rec.IsReady(stream))rec.Decode(stream);
+     }
+     Output(true,true);review?.Release();Console.WriteLine("done");return false;
     }
-    if(!endpoint){
-     stream.InputFinished();
-     while(rec.IsReady(stream))rec.Decode(stream);
+    while(rec.IsReady(stream)) {
+     rec.Decode(stream);
+     bool endpoint=rec.IsEndpoint(stream);
+     Output(endpoint);
+     if(endpoint)rec.Reset(stream);
     }
-    Output(true,true);review?.Release();Console.WriteLine("done");return 0;
-   }
-   while(rec.IsReady(stream)) {
-    rec.Decode(stream);
-    bool endpoint=rec.IsEndpoint(stream);
-    Output(endpoint);
-    if(endpoint)rec.Reset(stream);
    }
   }
  }

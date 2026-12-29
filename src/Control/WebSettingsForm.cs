@@ -433,6 +433,7 @@ sealed partial class WebSettingsForm : Form {
         captureId=o.CaptureId,
         speechCapture = o.SpeechCapture,
         smartApps = o.SmartApps,
+        stopOnEnter = o.StopOnEnter,
         stopOnBackspace = o.StopOnBackspace,
         learn = o.Learn,
         gameMode = o.GameMode,
@@ -501,6 +502,7 @@ sealed partial class WebSettingsForm : Form {
             CaptureId:S("captureId",o.CaptureId),
             SpeechCapture: B("speechCapture", o.SpeechCapture),
             SmartApps: B("smartApps", o.SmartApps),
+            StopOnEnter: B("stopOnEnter", o.StopOnEnter),
             StopOnBackspace: B("stopOnBackspace", o.StopOnBackspace),
             Learn: B("learn", o.Learn),
             GameMode: B("gameMode", o.GameMode),
@@ -884,6 +886,17 @@ sealed partial class WebSettingsForm : Form {
         for (int i = 0; i < 6; i++) {
             await Capture($"Settings-Dark-{i}.png", "dark", i);
         }
+        if(await Frame(Language.T("""
+            (()=>{
+              const toggle=document.getElementById("sw-stopOnEnter"), hint=document.getElementById("enter-hint");
+              const off=()=>toggle.getAttribute("aria-checked")==="false"&&hint.textContent==="在原输入框继续听写";
+              if(!off()||toggle.getAttribute("aria-label")!=="回车结束听写")return false;
+              toggle.click();
+              if(toggle.getAttribute("aria-checked")!=="true"||hint.textContent!=="停止听写，回车照常生效")return false;
+              toggle.click();
+              return off();
+            })()
+            """))!="true")throw new InvalidDataException("Stop on Enter toggle or shortcut hint");
         if(await Frame("""
          (()=>{
             const el=id=>document.getElementById(id);
@@ -1154,6 +1167,7 @@ sealed partial class WebSettingsForm : Form {
         await Capture("Public-API.png","light",1);
         // Validate the embedded sample and both end-of-speech preferences without network or a microphone.
         var oldOptions=JsonSerializer.Deserialize<Options>("{}").Normalize();
+        if(oldOptions.StopOnEnter)throw new InvalidDataException("Stop on Enter must default to off");
         if(!oldOptions.Refraction||!oldOptions.LocalFinish||oldOptions.ApiFinish||ProbeWave(true).Length!=87360+44||ProbeWave(false).Length!=32000+44||
            SampleOutcome("今天 测试语音输入。")!="match"||SampleOutcome("  ")!="empty"||SampleOutcome("今天测试")!="different")
             throw new InvalidDataException("Offline finish defaults or sample");
@@ -1162,6 +1176,7 @@ sealed partial class WebSettingsForm : Form {
               const el=id=>document.getElementById(id);
               const checked=id=>el(id).getAttribute("aria-checked")==="true";
               if(!checked("local-finish")||checked("api-finish"))return false;
+              el("sw-stopOnEnter").click();
               el("local-finish").click();el("api-finish").click();
               if(checked("local-finish")||!checked("api-finish"))return false;
               el("sample-api").click();
@@ -1174,10 +1189,13 @@ sealed partial class WebSettingsForm : Form {
         var fields=JsonNode.Parse(await Frame("""
             ({mode:Number(document.querySelector('[data-seg="mode"] .active').dataset.val),
               apiUrl:document.getElementById("api-url").value,apiModel:document.getElementById("api-model").value,
+              stopOnEnter:document.getElementById("sw-stopOnEnter").getAttribute("aria-checked")==="true",
               localFinish:document.getElementById("local-finish").getAttribute("aria-checked")==="true",
               apiFinish:document.getElementById("api-finish").getAttribute("aria-checked")==="true"})
             """));
         var draft=ParseOptions(fields,false) with{LocalServer=true,ServerUrl="https://example.org/v1",ServerModel=""};
+        if(!draft.StopOnEnter)throw new InvalidDataException("Stop on Enter draft");
+        await Frame("document.getElementById('sw-stopOnEnter').click();true");
         var edits=new Dictionary<string,byte[]>();
         var sample=new JsonObject{["apiKey"]="fixture-only",["serverKey"]="bad draft",["removeServerKey"]=true};
         foreach(bool enabled in new[]{false,true}){
@@ -1203,6 +1221,7 @@ sealed partial class WebSettingsForm : Form {
                 document.getElementById('api-url').value==='https://example.org/v1' &&
                 document.getElementById('local-finish').getAttribute('aria-checked')==='false' &&
                 document.getElementById('api-finish').getAttribute('aria-checked')==='true' &&
+                document.getElementById('sw-stopOnEnter').getAttribute('aria-checked')==='true' &&
                 !document.getElementById('btn-save').disabled &&
                 document.getElementById('dirty-hint').style.display==='none' &&
                 !document.getElementById('save-success').hidden
@@ -1214,7 +1233,9 @@ sealed partial class WebSettingsForm : Form {
         await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
         if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
             throw new InvalidDataException("Display language switch");
-        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, finish preferences, public API URL and sample consent, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        if(await Frame(Language.T("document.getElementById('enter-hint').textContent==='停止听写，回车照常生效'"))!="true")
+            throw new InvalidDataException("Stop on Enter after display language switch");
+        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, finish preferences, public API URL and sample consent, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Enter and Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }
 
