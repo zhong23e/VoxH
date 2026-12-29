@@ -221,10 +221,10 @@ partial class Live {
         var writtenClick=msgBox.AfterChatWrite(click,3100);
         var afterEnter=AfterChatKey(writtenClick,13,false,false,false,false,12,3400);
         var nextMessage=Chat(0,0,at:afterEnter,now:3550);
-        Check("ClawChat opt-in Enter stop keeps a verified location for Win+H without a click",
+        Check("ClawChat Enter stop keeps a verified location for Win+H without a click",
             IsStopKey(13,false,true)&&afterEnter is {Submitted:true}&&nextMessage is {ClawChat:true}&&
             !msgBox.MatchesClick(afterEnter)&&nextMessage.MatchesClick(afterEnter));
-        using(var active=new Session(new()){started=true,target=msgBox,window=12,focus=39}){
+        using(var active=new Session(new(StopOnEnter:false)){started=true,target=msgBox,window=12,focus=39}){
             active.BeginInput(source:(_,_)=>{}); // No device, only the controller's actual bounded channel.
             active.Receive(active,"已发",1,true);
             active.Wrote("已发",0,"已发",Environment.TickCount64);
@@ -232,7 +232,8 @@ partial class Live {
             var priorMessage=active.outputMessage;
             var version=active.checkVersion;
             Check("Enter accepts real keys only, preserves the original ClawChat binding and waits for a fresh field probe",
-                CanContinueEnter(active,false,false)&&!CanContinueEnter(active,true,false)&&!CanContinueEnter(active,false,true)&&
+                EnterFor(active,false,false)==EnterAction.NextMessage&&EnterFor(active,true,false)==EnterAction.Stop&&
+                EnterFor(active,false,true)==EnterAction.Stop&&
                 ConfirmMessage(active)&&active.CanWrite(active)&&active.checkVersion!=version&&active.requireSameEditor&&active.verify&&
                 MatchingProbe(active,msgBox,writtenClick)&&!MatchingProbe(active,nextMessage,afterEnter)&&
                 !active.IsCurrentMessage(priorMessage)&&active.pending==null&&active.shown==""&&active.edit.Editable==0);
@@ -245,12 +246,12 @@ partial class Live {
                 active.IsCurrentMessage(active.outputMessage)&&active.Receive(active,"已发",1,true)&&
                 active.PlanOutput(active,Environment.TickCount64+300) is {erase:0,add:"已发"});
             active.cfg=active.cfg with{StopOnEnter=true};
-            Check("Enter stop preference wins",!CanContinueEnter(active,false,false));
+            Check("Enter stop preference wins",EnterFor(active,false,false)==EnterAction.Stop);
             active.cfg=active.cfg with{StopOnEnter=false,FinishKey=true};
             active.focusGap=1;
-            Check("Enter never continues across a focus gap",!CanContinueEnter(active,false,false));
+            Check("Enter never continues across a focus gap",EnterFor(active,false,false)==EnterAction.Stop);
             active.focusGap=0;
-            Check("Enter still cancels finishing",active.Finish()&&!CanContinueEnter(active,false,false)&&!ConfirmMessage(active));
+            Check("Enter still cancels finishing",active.Finish()&&EnterFor(active,false,false,shift:true)==EnterAction.Stop&&!ConfirmMessage(active));
             active.Stop(false);await active.EndInput();
         }
         Check("ClawChat Enter cannot create evidence, use another window or override search",
@@ -273,6 +274,28 @@ partial class Live {
             EditorTarget.SendLabel("发送","")&&EditorTarget.SendLabel("Send message","")&&EditorTarget.SendLabel("","send-button")&&
             !EditorTarget.SendLabel("Send feedback","")&&!EditorTarget.SendLabel("Stop","send-button")&&!EditorTarget.SendLabel("发送文件",""));
         var originalBox=new EditorTarget([8,5,1],new(10,40,210,34),Offset:3);
+        using(var edit=new Session(new()){started=true,target=originalBox}){
+            Check("plain and Ctrl+Enter stop by default, Shift+Enter edits the same message",
+                EnterFor(edit,false,false)==EnterAction.Stop&&EnterFor(edit,false,false,ctrl:true)==EnterAction.Stop&&
+                EnterFor(edit,false,false,shift:true)==EnterAction.Edit&&EnterFor(edit,false,false,ctrl:true,shift:true)==EnterAction.Stop);
+            Check("a confirmed send button stops by default even when following fields",
+                CheckSendTarget(edit)&&!MaySend(edit)&&edit.cfg.FollowFields);
+            edit.cfg=edit.cfg with{ContinueOnSend=true};
+            Check("send clicks can opt in independently of Enter",MaySend(edit)&&EnterFor(edit,false,false)==EnterAction.Stop);
+            edit.Wrote("原文",0,"原文",Environment.TickCount64);
+            edit.lastTyped=Environment.TickCount64;edit.target=originalBox with{Composing=true};
+            Check("IME confirmation remains an edit",EnterFor(edit,false,false)==EnterAction.Edit);
+            ConfirmEdit(edit);
+            Check("IME commit protects typed text and another Enter sends despite stale UIA composition",
+                edit.CanWrite(edit)&&edit.verify&&edit.requireSameEditor&&edit.edit.Editable==0&&edit.shown=="原文"&&
+                edit.inputMessage==0&&EnterFor(edit,false,false)==EnterAction.Stop);
+            edit.target=originalBox;
+            Check("active IMM composition can confirm without UIA",EnterFor(edit,false,false,composing:true)==EnterAction.Edit);
+            edit.restrictedInput=true;
+            Check("sensitive hosts cannot bypass stop through Shift, composition or send",
+                !MaySend(edit)&&EnterFor(edit,false,false,shift:true)==EnterAction.Stop&&
+                EnterFor(edit,false,false,composing:true)==EnterAction.Stop);
+        }
         var secondBoxTarget=new EditorTarget([8,5,2],new(10,90,210,34),Offset:0);
         var clickTarget=new Point(36,99);
         Check("new field requires deliberate point or Tab, same field after Send",
@@ -485,11 +508,24 @@ partial class Live {
             early.CloseOutput(true);
             Check("stop before editor ready",!early.keepUndo&&!early.CanWrite(early)&&!early.Receive(early,"未开口"));
         }
-        Check("continuous input defaults on, including backspace",!old.StopOnBackspace&&old.ContinueOnSend&&old.FollowFields&&
+        Check("backspace and field changes continue, sending stops",!old.StopOnBackspace&&!old.ContinueOnSend&&old.FollowFields&&
             !IsStopKey(8,old.StopOnBackspace,old.StopOnEnter));
-        var continuing=JsonSerializer.Deserialize<Options>("""{"StopOnBackspace":false}""");
-        Check("Enter continues by default and can stop independently",!old.StopOnEnter&&!IsStopKey(13,true,old.StopOnEnter)&&
-            !IsStopKey(8,continuing.StopOnBackspace,true)&&IsStopKey(13,false,true)&&IsStopKey(27,false,false));
+        var continuing=JsonSerializer.Deserialize<Options>("""{"StopOnEnter":false,"ContinueOnSend":true}""");
+        Check("Enter stops by default and preserves explicit continuous preferences",old.StopOnEnter&&IsStopKey(13,true,old.StopOnEnter)&&
+            continuing.ContinueOnSend&&!IsStopKey(13,false,continuing.StopOnEnter)&&IsStopKey(27,false,false));
+        using(var slow=new Session(new()){started=true,offline=true,pending="迟到的尾字"})
+        using(var release=new ManualResetEventSlim()){
+            var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration=slow.mic.Token.Register(()=>{entered.TrySetResult();release.Wait(2500);});
+            slow.Stop(true,fromUi:true);
+            var cleanup=slow.EndInput();
+            try{
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                Check("a blocked worker shutdown cannot hold the UI or allow stale words",
+                    !cleanup.IsCompleted&&slow.stopped&&slow.mic.IsCancellationRequested&&slow.cancel.IsCancellationRequested&&
+                    slow.pending==null&&!slow.Receive(slow,"迟到的尾字"));
+            }finally{release.Set();await cleanup.WaitAsync(TimeSpan.FromSeconds(2));}
+        }
         using(var cut=new Session(old with{StopOnBackspace=true})){
             cut.Receive(cut,"已上屏",1);
             cut.Wrote("已上屏",0,"已上屏",Environment.TickCount64);

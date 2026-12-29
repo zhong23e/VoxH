@@ -4,12 +4,14 @@
 
 ## 本机个人版
 
-- **输入与标点 → 输入习惯**　默认关闭「回车结束听写」和「退格结束听写」，开启「点击发送后继续听写」和「切换输入框后继续听写」。退格照常删除。Enter、Shift + Enter 和 Ctrl + Enter 由当前应用处理。回车或点击能识别的发送按钮后，只有确认原输入框仍可用才继续。未写入的字会丢弃，请等文字显示后再发送。
+- **输入与标点 → 输入习惯**　默认按 Enter、Ctrl + Enter 或点击发送按钮时停止听写，退格和切换输入框后继续。已保存的设置仍然有效。按键由当前应用处理，VoxH 不判断消息是否发出。未写入的字会丢弃，请等文字显示后再发送。
+- **回车与选词**　按 Shift + Enter 或 VoxH 确认正在用回车选取输入法候选词时，可在核实原输入框后继续听写。关闭「回车结束听写」或开启「点击发送后继续听写」，可分别在回车或点击可识别的发送按钮后继续，同样需要核实原输入框。
 - **切换输入框**　只在同一窗口内主动点击或按 Tab 切到可确认的普通编辑框时继续。切换窗口、进入密码框或只读框、无法确认目标时停止。已识别的终端、远程桌面和密码管理器在回车、点击发送或换框时停止。达到设定的静音时限也会停止。
-- **个人词典 → 应用词典与输入权限 → 听写方式**　默认跟随全局。「连续模式」允许退格、回车、点击发送和换框后继续听写，仍需通过上述检查。「单条模式」在回车、点击发送或换框时停止，退格沿用全局设置。
-- **Text & punctuation → Typing preferences** defaults to keeping dictation active through Backspace, Enter, clicking Send and changing fields. Backspace deletes as usual. Your app handles Enter, Shift + Enter and Ctrl + Enter. After Enter or a recognized Send button click, VoxH must verify the original field before continuing. Wait for words to appear before sending. Pending words are discarded.
+- **个人词典 → 应用词典与输入权限 → 听写方式**　默认跟随全局。「连续模式」允许退格、回车、点击发送和换框后继续听写，仍需通过上述检查。「单条模式」下，按 Enter 或 Ctrl + Enter、点击发送或换框时停止，Shift + Enter 和选词仍按上述规则处理，退格沿用全局设置。
+- **Text & punctuation → Typing preferences** stops dictation by default when you press Enter or Ctrl + Enter or click Send. Backspace and changing fields keep dictation active. Saved preferences still apply. Your app handles the keys. VoxH cannot tell whether a message was sent. Wait for words to appear before sending. Pending words are discarded.
+- **Enter and IME selections**  Dictation can continue after Shift + Enter or when VoxH confirms that Enter selects an IME candidate. Turn off **Stop on Enter** to continue after Enter or Ctrl + Enter. Turn on **Keep dictating after clicking Send** to continue after clicking a recognized Send button. In each case VoxH must verify the original field.
 - **Changing fields** works only when you click or press Tab to move to a verified text field in the same window. Dictation stops in other windows and in password, read-only or unverified fields. In recognized terminals, remote desktop apps and password managers, Enter, clicking Send and changing fields stop dictation. The configured silence timeout still applies.
-- **Dictionary → App rules & permissions → Dictation mode** uses global settings by default. **Continuous** allows all four actions with the same checks. **Single message** stops dictation on Enter, clicking Send or changing fields. Backspace follows the global setting.
+- **Dictionary → App rules & permissions → Dictation mode** uses global settings by default. **Continuous** allows all four actions with the same checks. **Single message** stops dictation on Enter, Ctrl + Enter, clicking Send or changing fields. The same exceptions apply to Shift + Enter and IME selections. Backspace follows the global setting.
 - **Win + H 停听**　使用内置模型时立即关麦，在原输入框复查通过后补齐尾字，最多等 800 毫秒。可在「听写与快捷键 → 更多听写选项」关闭。收尾时再次按快捷键、按 Esc、回车、退格、继续打字或切换窗口都会中止补写。
 - **托盘 → 听写诊断**　查看最近 20 次尝试的实际识别方式、出字耗时、停止原因和 GPU 复核统计。只在内存保存计数和状态，退出后清空。临时切到仅本地后可从托盘恢复。原来就选了仅本地时，可直接选择已配置的服务。
 - **公网 API**　测试连接发送静音，试转写会先请求确认再发送合成样音，两种请求都可能计费。「停听时提交最后一段」默认关闭，打开后可再等最多 3 秒。之前已提交的音频请求可能会产生费用。
@@ -188,7 +190,7 @@ Windows x64 实时听写。默认优先用千问北京地域的 Qwen Audio 3.1 A
 
 1. 点进输入框，按一次 **Win + H**，听到提示音后说话。文字直接进入光标所在位置，悬浮栏只显示声音和状态。
 2. 说话时可以插入手打文字、移动光标和滚动。光标有选区或输入法正在拼字时暂停写入，等待编辑结束。手打后本句只追加，下一句恢复实时回改。
-3. 听写时按 **Enter** 发送或换行，默认可在原输入框继续听写。再按 **Win + H** 停止收音。豆包、Deepgram 和自定义流式服务会最多等 3 秒写入尾字，继续打字、按回车或按 Esc 可中止。内置模型默认最多等 800 毫秒，公网 API 可单独开启停听时提交。其他模式建议等最后几个字显示后再停。按 **Esc** 或切换窗口会停止，保留已写入的内容，丢弃未上屏的结果。
+3. 听写时默认按 **Enter**、**Ctrl + Enter** 或点击发送即停止收音。按 **Shift + Enter** 或检测到用回车选词时，可在核实原输入框后继续。也可以按 **Win + H** 停止收音。豆包、Deepgram 和自定义流式服务会最多等 3 秒写入尾字，继续打字、按回车或按 Esc 可中止。内置模型默认最多等 800 毫秒，公网 API 可单独开启停听时提交。其他模式建议等最后几个字显示后再停。按 **Esc** 或切换窗口会停止，保留已写入的内容，丢弃未上屏的结果。
 4. **Ctrl + Alt + 退格** 可以在听写中或用 Win + H 停止后 15 秒内撤销最近一段连续语音。程序会核对原窗口、输入框、选区和光标前的文字。手动编辑、位置改变、无法确认或片段超过 160 个字符时会保留原文。
 
 第一次按键时会立即检查焦点。若应用刚切入、控件正在创建或首次查询失败，会在同一窗口内短暂重试，检查预算约为 1.45 秒。已经命中时没有固定等待。部分标准输入框会并行准备采集，最终确认同一输入框后才把音频交给识别服务。听写过程中如果 Windows 短暂返回空焦点，会暂停写入，恢复后再次核对原输入框。同一窗口内主动点击或按 Tab 换框时，按应用规则和「输入习惯」决定是否继续。

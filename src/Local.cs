@@ -54,7 +54,7 @@ sealed record Options(
  string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=false,bool InnerCommas=false,
  MicPreset[] Devices=null,bool PreviewUpdates=false,bool GitHubUpdates=false,bool CorrectionKey=true,
  string Shortcut="",bool FinishKey=false,bool KeepHistory=false,string ApiUrl="",string ApiModel="whisper-1",
- bool LocalFinish=true,bool ApiFinish=false,bool Refraction=true,bool StopOnEnter=false,bool ContinueOnSend=true,bool FollowFields=true){
+ bool LocalFinish=true,bool ApiFinish=false,bool Refraction=true,bool StopOnEnter=true,bool ContinueOnSend=false,bool FollowFields=true){
  [System.Text.Json.Serialization.JsonIgnore]public string RouteApp{get;init;}="";
  [System.Text.Json.Serialization.JsonIgnore]public string AccountWords{get;init;}="";
  public bool English()=>SpeechLanguage==1;

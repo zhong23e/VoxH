@@ -126,7 +126,6 @@ sealed partial class Session:IDisposable {
     internal CapturePath capturePath;
     internal volatile CaptureMode activeDistance;
     public bool keepUndo {get;private set;}
-    public volatile bool transportEnded;
     public string learningAnchor;
     public long correctionAt;
     public int backspaces;
@@ -173,14 +172,22 @@ sealed partial class Session:IDisposable {
     public Session(Options options=null){routing=options??Local.Current;cfg=Profiles.Primary(routing);activeDistance=cfg.MicMode;}
     public void FailMic(Exception e){micError=e;cancel.Cancel();}
     volatile bool sendEnd;
-    public void Stop(bool settle) {
+    Task stopCallbacks=Task.CompletedTask;
+    public void Stop(bool settle,bool fromUi=false) {
         // No transcript survives a stop. Only usage and socket reuse may finish.
         sendEnd=settle&&!offline&&Volatile.Read(ref ready)>0&&!cancel.IsCancellationRequested;
         CloseOutput();
-        mic.Cancel();
-        if(sendEnd) {
-            cancel.CancelAfter(2200);
-        }else cancel.Cancel();
+        // The keyboard hook shares the UI thread. Signal the tokens immediately
+        // but let the worker job and device callbacks finish off that thread.
+        if(fromUi&&started){
+            var stoppedMic=mic.CancelAsync();
+            if(sendEnd){cancel.CancelAfter(2200);stopCallbacks=stoppedMic;}
+            else stopCallbacks=Task.WhenAll(stoppedMic,cancel.CancelAsync());
+        }else{
+            mic.Cancel();
+            if(sendEnd)cancel.CancelAfter(2200);
+            else cancel.Cancel();
+        }
     }
     public bool providerFailed;
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
@@ -221,13 +228,16 @@ sealed partial class Session:IDisposable {
             TaskCreationOptions.LongRunning,TaskScheduler.Default);
     }
     internal async Task EndInput(){
+        await stopCallbacks.ConfigureAwait(false);
         if(capture==null)return;
         if(!Finishing)mic.Cancel();
         await capture.ConfigureAwait(false);
         while(pipe.Reader.TryRead(out var block))Array.Clear(block);
         capture=null;pipe=null;
     }
-    public async Task Run(Action<string,int,bool> emit) {
+    // The caller owns EndInput in its finally block, *after* detaching the UI.
+    // A microphone driver's Stop/Release can outlive the recognition task.
+    internal async Task RunTransport(Action<string,int,bool> emit) {
         BeginInput();
         if(micError!=null)throw micError;
         if(capture==null||!CanWrite(this))return;
@@ -235,10 +245,6 @@ sealed partial class Session:IDisposable {
             // No transport consumes a buffered frame before the editor is confirmed.
             await Task.Run(()=>Dictate(pipe.Reader,emit,ct=>Connection.Connect(cfg,ct),Profiles.Has(cfg),Connection.OfflineLikely)).ConfigureAwait(false);
         }catch when(micError!=null){throw micError;}
-        finally{
-            transportEnded=true;
-            await EndInput().ConfigureAwait(false);
-        }
     }
     internal Task Dictate(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
         Action<string,int,bool> sink=emit==null?null:(text,_,_)=>emit(text);

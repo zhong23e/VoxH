@@ -346,8 +346,8 @@ const scopeLabels={auto:"跟随全局",strict:"严格检测",compat:"兼容模�
 const scopeInputs={inherit:"跟随全局",continuous:"连续模式",single:"单条模式"};
 const scopeInputNotes={
  inherit:"使用「输入习惯」中的回车、退格、点击发送和切换输入框设置。",
- continuous:"退格后继续。回车或点击发送须确认原输入框，同窗口换框须确认新框可编辑。终端等敏感应用仅支持退格后继续。",
- single:"回车、点击发送或切换输入框时停止。退格跟随全局设置。"
+ continuous:"退格后继续。按 Enter、Ctrl + Enter 或点击发送后，须确认原输入框才继续。同窗口换框须确认新框可编辑。终端等敏感应用仅支持退格后继续。",
+ single:"按 Enter 或 Ctrl + Enter、点击发送或切换输入框时停止。按 Shift + Enter 或检测到用回车选词时，可在原输入框继续。终端等敏感窗口仍会停止。退格跟随全局设置。"
 };
 function drawScopes(){
  syncLearning(opts());

@@ -55,15 +55,18 @@ static class LocalWorkerChecks {
    check(id==s.workerId&&Gone(id)&&s.gpuStarts==0&&last=="今天测试语音输入"&&finals==1,
        "one prepared worker, no duplicated or lost audio, one final result");
   }
-  using(var s=new Session(cfg){started=true}){
+  using(var s=new Session(cfg with{StopOnEnter=false}){started=true}){
    // Reuse the running model and the same microphone channel. The second
    // utterance is deliberately identical, and the middle turn is empty.
    var writer=new TaskCompletionSource<ChannelWriter<byte[]>>(TaskCreationOptions.RunContinuationsAsynchronously);
    var first=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
    var second=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-   s.BeginInput(source:(w,_)=>writer.SetResult(w));
+   // Simulate a device that does not return from Stop after it has delivered
+   // the final frame. Recognition must be able to return to the UI first.
+   using var releaseDevice=new ManualResetEventSlim();
+   s.BeginInput(source:(w,_)=>{writer.SetResult(w);releaseDevice.Wait(30000);});
    var output=await writer.Task.WaitAsync(TimeSpan.FromSeconds(2));
-   var run=s.Run((text,_,final)=>{
+   var run=s.RunTransport((text,_,final)=>{
     if(!final)return;
     if(s.outputMessage==0)first.TrySetResult();
     if(s.outputMessage==2)second.TrySetResult(text);
@@ -80,12 +83,19 @@ static class LocalWorkerChecks {
    try{
     Say();await first.Task.WaitAsync(TimeSpan.FromSeconds(8));
     int id=s.workerId;
-    check(id>0&&s.NextMessage()&&!s.mic.IsCancellationRequested,"Enter keeps microphone open");
+    check(id>0&&s.NextMessage()&&!s.mic.IsCancellationRequested,"continuous mode keeps microphone open");
     Say(afterSwitch:true);
     string text=await second.Task.WaitAsync(TimeSpan.FromSeconds(8));
     check(text=="今天测试语音输入"&&s.workerId==id&&!Gone(id)&&s.outputMessage==2&&s.CanWrite(s),
         "same live worker accepts identical speech again without an old prefix");
-   }finally{output.TryComplete();await run.WaitAsync(TimeSpan.FromSeconds(6));}
+   }finally{
+    output.TryComplete();
+    try{
+     await run.WaitAsync(TimeSpan.FromSeconds(6));
+     s.Stop(false,fromUi:true);
+     check(!s.CanWrite(s)&&!releaseDevice.IsSet,"transport ends and output closes before device release");
+    }finally{releaseDevice.Set();await s.EndInput();}
+   }
   }
   using(var s=new Session(cfg)){
    foreach(string name in new[]{"start","ready","accepted","timeout","skipped","rejected","released"})

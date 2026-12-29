@@ -1926,9 +1926,9 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
         <div class="row clickable" data-toggle-row="stopOnEnter">
           <div class="row-info">
             <div class="row-title">回车结束听写</div>
-            <div class="row-note">回车照常发送或换行。关闭时，确认焦点仍在原输入框才继续。未写入的字会丢弃。</div>
+            <div class="row-note">开启时，按 Enter 或 Ctrl + Enter 停止听写。按 Shift + Enter 或检测到用回车选词时，可在原输入框继续。关闭此项后也须核实原输入框。终端等敏感窗口仍会停止。</div>
           </div>
-          <button class="switch" id="sw-stopOnEnter" role="switch" aria-checked="false"></button>
+          <button class="switch" id="sw-stopOnEnter" role="switch" aria-checked="true"></button>
         </div>
         <div class="row clickable" data-toggle-row="stopOnBackspace">
           <div class="row-info">
@@ -1940,9 +1940,9 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
         <div class="row clickable" data-toggle-row="continueOnSend">
           <div class="row-info">
             <div class="row-title">点击发送后继续听写</div>
-            <div class="row-note">仅当能识别发送按钮且原输入框仍可用时继续。未写入的字会丢弃，请等文字出现再发送。</div>
+            <div class="row-note">默认点击发送按钮就停止听写。开启后，仅在识别出按钮且原输入框仍可用时继续。未写入的字会丢弃，请等文字出现再发送。</div>
           </div>
-          <button class="switch" id="sw-continueOnSend" role="switch" aria-checked="true"></button>
+          <button class="switch" id="sw-continueOnSend" role="switch" aria-checked="false"></button>
         </div>
         <div class="row clickable" data-toggle-row="followFields">
           <div class="row-info">
@@ -2440,7 +2440,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
       localFinish: true, apiFinish: false, saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
       fast: true, warmIdle: false, mode: 0, failoverMs: 2800, quietSeconds: 45,
       speechCapture: true, denoise: false, smartApps: true, learn: true, gameMode: false, retryMic: true,
-      stopOnEnter: false, stopOnBackspace: false, continueOnSend: true, followFields: true,
+      stopOnEnter: true, stopOnBackspace: false, continueOnSend: false, followFields: true,
       undo: true, recovery: true, rescue: true, spacing: true, streaming: false, universalInput: true
     },
     metrics: null,

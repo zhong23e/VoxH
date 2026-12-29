@@ -282,9 +282,23 @@ partial class Live:Form{
  static bool MainClick(int message)=>message is 0x201 or 0x204;
  static bool IsStopKey(int k,bool stopOnBackspace,bool stopOnEnter)=>
     k==27||k==13&&stopOnEnter||k==8&&stopOnBackspace;
- static bool CanContinueEnter(Session x,bool injected,bool altOrWin)=>
-    !injected&&!altOrWin&&x is {started:true,stopped:false,Finishing:false,target:not null,focusGap:0}
-    &&!x.cfg.StopOnEnter&&x.CanWrite(x);
+ enum EnterAction { Stop, Edit, NextMessage }
+ static EnterAction EnterFor(Session x,bool injected,bool altOrWin,bool ctrl=false,bool shift=false,bool composing=false){
+  if(injected||altOrWin||x is not {started:true,stopped:false,Finishing:false,target:not null,focusGap:0}
+      ||x.restrictedInput||!x.CanWrite(x))return EnterAction.Stop;
+  // A UIA composition can outlive its commit. Only trust it once, so a
+  // second Enter immediately after picking a candidate can still send.
+  if(!ctrl&&x.choosing==null&&(shift||composing||x.commitHint==0&&x.WaitForIme(x.target)))
+   return EnterAction.Edit;
+  return x.cfg.StopOnEnter?EnterAction.Stop:EnterAction.NextMessage;
+ }
+ static void ConfirmEdit(Session x){
+  x.Protect(150);x.requireSameEditor=true;x.replacement=null;
+  x.movedAt=x.lastTyped=Environment.TickCount64;
+  x.HintCommit(x.lastTyped);ForgetCorrection(x);x.deleted.Clear();
+  Recheck(x,55);
+ }
+ void StopForSend(Session x)=>Cut(x,settle:true,reason:x.written==0?RunEnd.EarlyStop:RunEnd.Written);
  static bool ConfirmMessage(Session x){
   if(x.Finishing||!x.CanWrite(x))return false;
   if(x.enterHeld){
@@ -333,7 +347,7 @@ partial class Live:Form{
     var pt=new Point(ReadInt32(l),ReadInt32(l,4));
     if(x.Finishing||x.target==null||x.focusGap!=0||GetForegroundWindow()!=x.window)Cut(x,reason:RunEnd.Focus);
     else if(message==0x201&&(ReadInt32(l,12)&3)==0&&(x.choosing!=null||x.target.Fallback||x.target.Outside(pt)||
-       MaySend(x)&&x.target.Id[0]!=-19&&x.target.Bounds.Right-pt.X<=64*EditorTarget.ChatDpi(x.window)/96))
+       CheckSendTarget(x)&&x.target.Id[0]!=-19&&x.target.Bounds.Right-pt.X<=64*EditorTarget.ChatDpi(x.window)/96))
      BeginGesture(x,pt);
     else if(x.choosing!=null||x.target.Fallback||x.target.Outside(pt))Cut(x,reason:RunEnd.Focus);
     else{if(x.WaitForIme(x.target))x.HintCommit(Environment.TickCount64);x.Protect(120);Recheck(x,48);}
@@ -375,8 +389,13 @@ partial class Live:Form{
    if(k==8&&undoHeld){if(up)undoHeld=false;return 1;}
    // Our own correction events carry InjectionTag and skip this block. Keys injected
    // by other programs still reach here, but they cannot toggle dictation with Win+H.
-   bool continueEnter=k==13&&!up&&CanContinueEnter(session,injected,Down(18)||Down(91)||Down(92))&&
-       (session.choosing is {Released:true}?session.window==GetForegroundWindow():Same(session));
+   var enter=EnterAction.Stop;
+   if(k==13&&!up&&session is {stopped:false,started:true} typing&&
+      (typing.choosing is {Released:true}?typing.window==GetForegroundWindow():Same(typing))){
+    enter=EnterFor(typing,injected,Down(18)||Down(91)||Down(92),Down(17),Down(16),
+       !injected&&typing.choosing==null&&Composing(typing.focus));
+   }
+   bool continueEnter=enter!=EnterAction.Stop;
    bool stop=!up&&IsStopKey(k,k==8&&(session?.cfg.StopOnBackspace??Local.Current.StopOnBackspace),!continueEnter);
    if(stop){
     Interlocked.Increment(ref cancelledStarts);
@@ -406,6 +425,10 @@ partial class Live:Form{
     BeginGesture(tabbing,null);
     return CallNextHookEx(0,code,w,l);
    }
+   if(enter==EnterAction.Edit){
+    ConfirmEdit(session);
+    return CallNextHookEx(0,code,w,l);
+   }
    if(continueEnter&&session.choosing is {Released:true} transition){
     // The host may already have processed a click/Tab. Never carry audio
     // buffered before this Enter into the newly confirmed field.
@@ -424,7 +447,10 @@ partial class Live:Form{
    }
    // A verified Ctrl+Alt+Backspace undo was handled above. Pass normal
    // Backspace through once, after synchronously sealing this session.
-   if(stop&&k!=27&&session is {} active)Cut(active,settle:k==13,reason:k==8?RunEnd.Editing:active.written==0?RunEnd.EarlyStop:RunEnd.Written);
+   if(stop&&k!=27&&session is {} active){
+    if(k==13)StopForSend(active);
+    else Cut(active,reason:RunEnd.Editing);
+   }
    if(k==27){
     if(escapeHeld){if(up)escapeHeld=false;return 1;}
     if(!up&&session is {} x){escapeHeld=true;Cut(x);return 1;}
@@ -503,6 +529,13 @@ partial class Live:Form{
    default:EndAfterFocusLoss(x);return false;
   }
  }
+ void FinishTimeout(Session x){
+  if(!Same(x)){EndAfterFocusLoss(x);return;}
+  if(x.cfg.PublicApi()){x.apiIssue=17;x.providerFailed=true;}
+  x.EndReason(RunEnd.TimedOut,x.apiIssue);
+  if(!Interrupted(x))Tip(Language.English?"Final words timed out. Check the text.":"收尾超时，请核对最后几个字。");
+  Cancel();
+ }
  void CheckSession(){
   if(session is not {} x||x.stopped)return;
   if(!x.started){
@@ -521,8 +554,10 @@ partial class Live:Form{
   if(!GuardFocus(x))return;
   if(!x.startSound&&x.CanCue&&Same(x)){x.startSound=true;Cue.Play(true,x.cfg);}
   if(Interlocked.Exchange(ref x.notice,null) is {} note)Tip(note);
-  if(x.mic.IsCancellationRequested){
-   if(!x.transportEnded)Cancel(true);
+  if(x.mic.IsCancellationRequested){Cancel(true);return;}
+  if(x.TimedOutFinishing&&x.clock.ElapsedMilliseconds>=x.finishStarted+x.finishBudget+200){
+   // A transport that ignores cancellation cannot keep the capsule on screen.
+   FinishTimeout(x);
    return;
   }
   CheckCorrection(x);
@@ -632,14 +667,14 @@ partial class Live:Form{
   if(session is not {} x)return;
   if(x.target?.ClawChat==true&&chatClick?.View==x.focus&&GetForegroundWindow()!=x.window)chatClick=null;
   session=null;tick.Stop();recordingFlag.Reset();
-  x.Stop(settle);
+  x.Stop(settle,fromUi:true);
+  if(mousehook!=0){UnhookWindowsHookEx(mousehook);mousehook=0;}
+  status?.Dismiss();
   if(!exiting&&!sessionLocked&&!sleeping&&Local.Current.KeepHistory&&x.historyText!=null){
    historyView?.Close();
    history.Add(x.historyText);
   }
   Remember(x);displayed=null;
-  if(mousehook!=0){UnhookWindowsHookEx(mousehook);mousehook=0;}
-  status?.Dismiss();
   if(x.startSound&&!exiting)Cue.Play(false,x.cfg);
   tray.Text=title+" · Win + H";
  }
@@ -781,7 +816,7 @@ partial class Live:Form{
     });
    };
    if(x.CanCue)x.CaptureReady(); // The device may have opened before the final focus check.
-   var run=x.Run((text,id,done)=>{
+   var run=x.RunTransport((text,id,done)=>{
     if(exiting||IsDisposed)return;
     int message=x.outputMessage;
     SafeBeginInvoke(()=>{if(x.choosing==null&&x.IsCurrentMessage(message)&&x.Receive(session,text,id,done))Flush(x);});
@@ -831,12 +866,7 @@ partial class Live:Form{
     _=>"连接中断，已保留写入的内容。请检查网络后重试。"
    });}
   }finally{
-   if(session==x&&x.TimedOutFinishing&&!Same(x))EndAfterFocusLoss(x);
-   if(session==x&&x.TimedOutFinishing){
-    if(x.cfg.PublicApi()){x.apiIssue=17;x.providerFailed=true;}
-    x.EndReason(RunEnd.TimedOut,x.apiIssue);
-    if(!Interrupted(x))Tip(Language.English?"Final words timed out. Check the text.":"收尾超时，请核对最后几个字。");
-   }
+   if(session==x&&x.TimedOutFinishing)FinishTimeout(x);
    if(x.finishStarted>0)x.settledAt=x.clock.ElapsedMilliseconds;
    if(session==x)Cancel();
    await x.EndInput();

@@ -6,6 +6,7 @@ sealed partial class Session {
     internal Live.FieldGesture choosing;
     internal Options fieldDefaults;
     internal string inputApp;
+    internal bool restrictedInput;
     readonly object audioGate=new();
     Queue<byte[]> heldAudio;
     // The capture thread continues to meter locally. During a click or Tab
@@ -98,8 +99,9 @@ partial class Live {
     }
     static bool CanFollow(Session x)=>x is {started:true,stopped:false,Finishing:false,focusGap:0,target:not null}&&
         x.CanWrite(x)&&!Profiles.NoVoiceActions(x.inputApp??"")&&!x.target.KuGouSearch;
-    static bool MaySend(Session x)=>x.cfg.ContinueOnSend&&x.target.ReliableIdentity&&
+    static bool CheckSendTarget(Session x)=>!x.restrictedInput&&x.target.ReliableIdentity&&
         !x.target.Search&&x.cfg.Profile!=AppProfile.Search;
+    static bool MaySend(Session x)=>x.cfg.ContinueOnSend&&CheckSendTarget(x);
     static bool AllowedDestination(EditorTarget from,EditorTarget to,bool follow,bool send,Point? point){
         if(to==null||to.Bounds.IsEmpty||!to.ReliableIdentity)return false;
         if((to.Selected||to.Composing)&&to.Fallback)return false;
@@ -119,7 +121,8 @@ partial class Live {
             if(!EditorTarget.InWindow(x.window,p)){Cut(x,reason:RunEnd.Focus);return;}
             bool local=x.target.Bounds.Contains(p);
             if(x.target.ClawChat){
-                move.Arrow=MaySend(x)&&OnSendArrow(chatClick,p,x.window,unchecked((uint)Environment.TickCount));
+                move.Arrow=OnSendArrow(chatClick,p,x.window,unchecked((uint)Environment.TickCount));
+                if(move.Arrow&&!MaySend(x)){StopForSend(x);return;}
                 if(move.Arrow)move.ArrowClick=chatClick;
                 if(!move.Arrow&&!local){Cut(x,reason:RunEnd.Focus);return;}
             }else if(!local&&!MaySend(x)&&(!x.cfg.FollowFields||x.target.Fallback)){
@@ -129,7 +132,7 @@ partial class Live {
         x.HoldAudio();x.choosing=move;
         x.Protect(120);x.pending=null;x.requireSameEditor=true;x.replacement=null;
         ForgetCorrection(x);x.deleted.Clear();DropUndo();ClearFragment();Recheck(x,60);
-        if(point is {} down&&MaySend(x)&&!x.target.ClawChat)move.Button=CheckButton(x.window,down);
+        if(point is {} down&&CheckSendTarget(x)&&!x.target.ClawChat)move.Button=CheckButton(x.window,down);
         if(point==null){move.Released=true;CompleteGesture(x,move);}
     }
     static async Task<bool> CheckButton(nint window,Point point){
@@ -150,6 +153,7 @@ partial class Live {
         try{
             bool send=move.Arrow||move.Button!=null&&await move.Button;
             if(!Here())return;
+            if(send&&!MaySend(x)){StopForSend(x);return;}
             if(!send&&move.DownAt is {} p&&x.target.Outside(p)&&(!x.cfg.FollowFields||x.target.Fallback))return;
             // Let the receiving app finish its normal mouse-up / Tab handling.
             await Task.Delay(45);
@@ -206,6 +210,7 @@ partial class Live {
         var app=x.inputApp;
         var options=Lexicon.ForApp(x.fieldDefaults,app,editor.Search);
         bool restricted=Profiles.NoVoiceActions(app)||EditorTarget.IsConsoleWindow(x.window)||EditorTarget.IsConsoleWindow(handle);
+        x.restrictedInput=restricted;
         if(restricted)options=options with{StopOnEnter=true,ContinueOnSend=false,FollowFields=false};
         if(editor.Fallback||restricted||editor.Search||options.Profile==AppProfile.Search)
             options=options with{VoiceCommands=false,QuickPhrases=false};
