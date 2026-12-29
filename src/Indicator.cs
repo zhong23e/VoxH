@@ -66,7 +66,7 @@ partial class Indicator:Form {
         return a.IsEmpty?b:Color.FromArgb(Fade(a.R,b.R),Fade(a.G,b.G),Fade(a.B,b.B));
     }
     public static void Content(Graphics g,float s,float volume,double t,Phase mode,GlassTheme theme,
-            float[] smooth=null,Meter mic=null,double dt=.025,Color ink=default,float[] history=null,int seconds=12,bool label=false){
+            float[] smooth=null,Meter mic=null,double dt=.025,Color ink=default,float[] history=null,int seconds=12,bool label=false,bool lightSurface=false){
         if(theme==GlassTheme.Hidden)return;
         Art.Setup(g);g.ScaleTransform(s,s);
         using var fill=new SolidBrush(ink.IsEmpty?Ink(mode,theme):ink);
@@ -74,7 +74,7 @@ partial class Indicator:Form {
             using var pen=new Pen(fill,1.45f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
             float x=X+FaceSize(theme).Width-9,y=Y+H/2;
             if(theme==GlassTheme.Liquid){
-                using var backing=new SolidBrush(Art.C(0x05091a,80));
+                using var backing=new SolidBrush(lightSurface?Art.C(0xffffff,118):Art.C(0x05091a,80));
                 g.FillEllipse(backing,x-6.5f,y-6.5f,13,13);
             }
             if(mode==Phase.Waiting)g.DrawArc(pen,x-3,y-3,6,6,(float)(t*240%360),240);
@@ -112,7 +112,7 @@ partial class Indicator:Form {
             RectangleF bar=new(x,Y+(H-h)/2f,Vp.WAVE_BAR_W,h);
             if(theme==GlassTheme.Liquid){
                 var outline=bar;outline.Inflate(.85f,.85f);outline.Offset(0,.55f);
-                using var shade=new SolidBrush(Art.C(0x080c16,105));
+                using var shade=new SolidBrush(lightSurface?Art.C(0xffffff,140):Art.C(0x080c16,105));
                 using var shape=Art.Pill(outline,outline.Width*.5f);
                 g.FillPath(shade,shape);
             }
@@ -184,12 +184,14 @@ partial class Indicator:Form {
         return cfg.Place==Placement.Custom?p:AvoidPointer(area,p,plate.Size,scale,Cursor.Position,input);
     }
     public void Dismiss(){
+        lens?.Dispose();lens=null;
         EndGrip();
         if(!Visible||canvas==null||!cfg.Motion){Hide();return;}
         closing=true;dismissed=watch.Elapsed.TotalSeconds;resting=false;
         timer.Interval=16;timer.Start();
     }
     void ReleaseSurface() {
+        EndLens();
         grip=null;timer.Stop();watch.Reset();closing=false;meter=null;caption=null;
         ReleaseBacking();
     }
@@ -227,12 +229,19 @@ partial class Indicator:Form {
             bool still=phase is Phase.Finishing or Phase.Error or Phase.Editing;
             bool traceMoving=cfg.Theme==GlassTheme.Track&&cfg.Motion&&AdvanceTrace(elapsed);
             int second=cfg.Theme==GlassTheme.Record?(int)(Volatile.Read(ref meter.Bytes)/32000):0;
-            if(!moving&&!traceMoving&&second==lastSecond&&resting&&(still||level<.038f)&&elapsed-changed>.24)return;
+            bool reframed=false;
+            if(lens!=null&&!closing&&caption==null){
+                try{
+                    reframed=lens.Refresh(at,Environment.TickCount64,resting&&!moving&&!Dragging);
+                    if(lens.Failed){EndLens();reframed=true;}
+                }catch{EndLens();reframed=true;}
+            }
+            if(!reframed&&!moving&&!traceMoving&&second==lastSecond&&resting&&(still||level<.038f)&&elapsed-changed>.24)return;
             lastSecond=second;
             PaintFrame(elapsed,exit,dt);
             resting=!closing&&elapsed>.22&&(still||phase is (Phase.Listening or Phase.Offline)&&
                 heights.All(v=>v==4)&&(cfg.Theme!=GlassTheme.Liquid||glassLevel<.015f));
-            timer.Interval=!cfg.Motion?200:closing||moving||elapsed<.19?16:resting?40:18;
+            timer.Interval=!cfg.Motion?(lens!=null?40:200):closing||moving||Dragging||elapsed<.19?16:resting?40:18;
             var sz=frame.Size;var zero=Point.Empty;
             var blend=new Blend{alpha=cfg.Motion?OpacityAt(elapsed,exit):(byte)255,format=1};
             if(UpdateLayeredWindow(Handle,0,ref at,ref sz,dc,ref zero,0,ref blend,2))Presented++;
@@ -255,28 +264,39 @@ partial class Indicator:Form {
                 canvas.TranslateTransform(cx,cy);
                 canvas.ScaleTransform(factor*(1+.054f*swell),factor*(1-.034f*swell));
                 canvas.TranslateTransform(-cx,-cy);
-                canvas.DrawImage(plate,0,0,plate.Width,plate.Height);
-            }else canvas.DrawImageUnscaled(plate,0,0);
+            }
+            bool refracted=lens is {Visible:true}&&caption==null&&!closing;
+            if(refracted){
+                var offset=lens.Origin(Point.Empty);
+                canvas.DrawImage(lens.Image,offset.X,offset.Y,lens.Image.Width,lens.Image.Height);
+                canvas.CompositingMode=CompositingMode.SourceOver;
+            }
+            if(factor!=1||swell>0)canvas.DrawImage(plate,0,0,plate.Width,plate.Height);
+            else canvas.DrawImageUnscaled(plate,0,0);
             canvas.CompositingMode=CompositingMode.SourceOver;
             double time=phase==Phase.Connecting&&cfg.BuiltInOffline()?0:cfg.Motion?elapsed-changed:.22;
-            ink=Mix(ink,Ink(phase,cfg.Theme),cfg.Motion?1-Math.Exp(-dt/.045):1);
+            bool lightSurface=refracted&&lens.Bright;
+            var color=Ink(phase,lightSurface?GlassTheme.Frost:cfg.Theme);
+            ink=Mix(ink,color,cfg.Motion?1-Math.Exp(-dt/.045):1);
             Content(canvas,scale,cfg.Motion?level:.72f,time,phase,cfg.Theme,cfg.Motion?heights:null,
-                cfg.Motion&&meter.Bytes>0?meter:null,dt,ink,cfg.Motion?trace:null,lastSecond,caption!=null);
+                cfg.Motion&&meter.Bytes>0?meter:null,dt,ink,cfg.Motion?trace:null,lastSecond,caption!=null,lightSurface);
             canvas.Flush(FlushIntention.Sync);
     }
-    public void Start(nint handle,Options options,Meter mic,Rectangle input=default,Rectangle cursor=default) {
+    public void Start(nint handle,Options options,Meter mic,Rectangle input=default,Rectangle cursor=default,bool allowLens=false) {
         ReleaseSurface();
         if(options.Theme==GlassTheme.Hidden)return;
         try{
             cfg=options;meter=mic;phase=Phase.Connecting;
+            this.allowLens=allowLens;
             var (area,dpi)=Display(handle,input,cursor,cfg);
             scale=dpi;workArea=area;lastInput=input;lastCursor=cursor;composingNow=false;
             plate=Base(scale,cfg.Theme);MakeSurface();
             at=destination=Locate(area,input,cursor);ink=Color.Empty;moving=false;lastFrame=0;
             Bounds=new Rectangle(at,plate.Size);
+            StartLens();
             watch.Restart();lastSecond=0;lastSample=0;Array.Clear(trace);glassLevel=0;changed=0;level=0;resting=false;Array.Fill(heights,4f);
             Frame();
-            if(canvas!=null){if(!Visible)Show();if(cfg.Motion||cfg.Theme==GlassTheme.Record)timer.Start();}
+            if(canvas!=null){if(!Visible)Show();if(cfg.Motion||cfg.Theme==GlassTheme.Record||lens!=null)timer.Start();}
         }catch{Hide();ReleaseSurface();}
     }
     // IMEs do not consistently expose their candidate popup. Reserve a
@@ -295,7 +315,7 @@ partial class Indicator:Form {
         var (area,dpi)=Display(handle,input,cursor,cfg);
         if(Math.Abs(scale-dpi)>.02f){
             var current=phase;var text=caption;
-            Start(handle,cfg,meter,input,cursor);composingNow=composing;State(current,text);return;
+            Start(handle,cfg,meter,input,cursor,allowLens);composingNow=composing;State(current,text);return;
         }
         workArea=area;lastInput=input;lastCursor=cursor;composingNow=composing;
         // Keep a stationary target under the pointer so it can be grabbed.
@@ -319,6 +339,8 @@ partial class Indicator:Form {
             try{
                 ReleaseBacking();
                 caption=text;
+                if(caption!=null){lens?.Dispose();lens=null;}
+                else if(excluded){StartLens();if(lens!=null)timer.Start();}
                 plate=Base(scale,cfg.Theme,caption);MakeSurface();
                 at=Locate(workArea,lastInput,lastCursor);
                 if(composingNow)at=AvoidCandidate(workArea,at,plate.Size,scale,lastCursor);

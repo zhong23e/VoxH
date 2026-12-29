@@ -206,6 +206,8 @@ static class Language {
         ["听写时按住胶囊拖动，松手即记住位置。选回「底部避让」可恢复自动定位"]="Drag the overlay while dictating to save its position. Choose Bottom to restore automatic placement.",
         ["胶囊外观"]="Overlay style",
         ["液态玻璃"]="Glass",
+        ["背景折射"]="Background refraction",
+        ["仅在本机读取胶囊下方的小块画面，不保存或上传。部分录屏会隐藏胶囊，关闭折射后保留半透明效果。"]="Samples only the area behind the overlay locally. No images saved or uploaded. Some screen recordings omit the overlay. Turn off for translucency only.",
         ["柔雾白"]="Frost",
         ["石墨黑"]="Graphite",
         ["录音计时"]="Timer",

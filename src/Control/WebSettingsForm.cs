@@ -408,7 +408,7 @@ sealed partial class WebSettingsForm : Form {
         offsetY = o.OffsetY,
         volume = o.Volume,
         softCue = o.SoftCue,
-        motion = o.Motion,
+        motion = o.Motion, refraction = o.Refraction,
         compact = o.Compact,
         innerCommas = o.InnerCommas,
         commas = o.Commas,
@@ -476,7 +476,7 @@ sealed partial class WebSettingsForm : Form {
             OffsetY: I("offsetY", o.OffsetY),
             Volume: I("volume", o.Volume),
             SoftCue: B("softCue", o.SoftCue),
-            Motion: B("motion", o.Motion),
+            Motion: B("motion", o.Motion), Refraction: B("refraction", o.Refraction),
             Compact: B("compact", o.Compact),
             InnerCommas: B("innerCommas",o.InnerCommas),
             Commas: B("commas", o.Commas),
@@ -667,7 +667,7 @@ sealed partial class WebSettingsForm : Form {
             Cue.Play(true, cfg);
             int anchorW = Math.Max(260, ClientSize.Width - 260);
             var anchor = new Rectangle(PointToScreen(new Point(220, Math.Max(120, ClientSize.Height - 136))), new Size(anchorW, 45));
-            view.Start(Handle, cfg, meter, anchor);
+            view.Start(Handle, cfg, meter, anchor, allowLens:!renderMode);
             for (int i = 0; i < 34 && !IsDisposed && playing; i++) {
                 meter.Level = (float)(0.58 + 0.42 * Math.Sin(i * 0.67));
                 if(cfg.Theme==GlassTheme.Record)meter.Bytes=i*78*32;
@@ -983,6 +983,14 @@ sealed partial class WebSettingsForm : Form {
                     const choice=buttons.find(b=>Number(b.dataset.capsule)===i);
                     if(!choice||(i!==3&&!choice.querySelector("img")?.naturalWidth))return false;
                     choice.click();
+                    const toggle=document.getElementById("sw-refraction");
+                    if(document.getElementById("refraction-row").hidden!==(i!==0))return false;
+                    if(i===0){
+                        const on=()=>toggle.getAttribute("aria-checked")==="true";
+                        if(!on())return false;
+                        toggle.click();if(on())return false;
+                        toggle.click();if(!on())return false;
+                    }
                     if(!choice.matches('.active[aria-pressed="true"]')||grid.querySelectorAll('.active').length!==1)return false;
                 }
                 initial.click();
@@ -1146,7 +1154,7 @@ sealed partial class WebSettingsForm : Form {
         await Capture("Public-API.png","light",1);
         // Validate the embedded sample and both end-of-speech preferences without network or a microphone.
         var oldOptions=JsonSerializer.Deserialize<Options>("{}").Normalize();
-        if(!oldOptions.LocalFinish||oldOptions.ApiFinish||ProbeWave(true).Length!=87360+44||ProbeWave(false).Length!=32000+44||
+        if(!oldOptions.Refraction||!oldOptions.LocalFinish||oldOptions.ApiFinish||ProbeWave(true).Length!=87360+44||ProbeWave(false).Length!=32000+44||
            SampleOutcome("今天 测试语音输入。")!="match"||SampleOutcome("  ")!="empty"||SampleOutcome("今天测试")!="different")
             throw new InvalidDataException("Offline finish defaults or sample");
         if(await Frame("""

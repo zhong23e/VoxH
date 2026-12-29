@@ -724,7 +724,7 @@ partial class Live:Form{
    tray.Text=title+Language.T(" · 录音中 · Esc 停止");
    if(x.cfg.Theme!=GlassTheme.Hidden){
     status??=new Indicator{Dropped=RememberCapsule};
-    status.Start(x.window,x.cfg,x.meter,x.target.Bounds,Caret(x));
+    status.Start(x.window,x.cfg,x.meter,x.target.Bounds,Caret(x),allowLens:true);
    }
    await run;
    if(x.Finishing&&x.CanWrite(session)){

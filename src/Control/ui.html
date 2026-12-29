@@ -2030,6 +2030,16 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
           </button>
         </div>
 
+        <div class="row clickable" id="refraction-row" data-toggle-row="refraction" hidden>
+          <div class="row-info">
+            <div class="row-title">背景折射</div>
+            <div class="row-note" id="refraction-note">仅在本机读取胶囊下方的小块画面，不保存或上传。部分录屏会隐藏胶囊，关闭折射后保留半透明效果。</div>
+          </div>
+          <div class="row-control">
+            <button class="switch" type="button" id="sw-refraction" role="switch" aria-checked="true" aria-describedby="refraction-note"></button>
+          </div>
+        </div>
+
         <div class="row">
           <div class="row-info">
             <div class="row-title">显示位置</div>
@@ -2401,7 +2411,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
     dirty: false,
     options: {
       provider: 0, customUrl:"", customModel:"", customProtocol:0, autoUpdate:true, chime: true, periods: false, polish: true, theme: 0, place: 0,
-      offsetX: 50, offsetY: 80, volume: 100, softCue: false, motion: true,
+      offsetX: 50, offsetY: 80, volume: 100, softCue: false, motion: true, refraction: true,
       compact: false, commas: true, questions: true, exclamations: true,
       units: false, symbols: false, builtIn: true, words: "", sendWords: false,
       localFinish: true, apiFinish: false, saveStats: false, micMode: 0, silence: 500, stable: false, dialect: false,
@@ -2554,7 +2564,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
     ["autoUpdate", "fast", "warmIdle", "universalInput", "smartApps", "learn", "stopOnBackspace", "undo",
      "stable", "polish", "dialect", "periods", "commas",
      "questions", "exclamations", "units", "spacing", "symbols",
-     "compact", "motion", "builtIn", "sendWords", "saveStats",
+     "compact", "motion", "refraction", "builtIn", "sendWords", "saveStats",
      "retryMic", "speechCapture", "denoise", "gameMode", "recovery", "rescue"
     ].forEach(k => setSwitchUI(k, o[k]));
 
@@ -2606,6 +2616,7 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
     setSelectUI("quietSeconds", o.quietSeconds);
 
     // Capsule theme cards
+    document.getElementById("refraction-row").hidden = o.theme !== 0;
     document.querySelectorAll(".capsule-opt").forEach(btn => {
       btn.classList.toggle("active", Number(btn.dataset.capsule) === o.theme);
       btn.setAttribute("aria-pressed",String(Number(btn.dataset.capsule)===o.theme));

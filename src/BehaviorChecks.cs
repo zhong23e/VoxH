@@ -8,6 +8,8 @@ static class BehaviorChecks {
         if(config.Chime||!config.Polish||!config.Fast||!config.BuiltIn||config.Volume!=100||
             config.WarmIdle||config.SaveStats||config.SendWords||config.Periods||config.Silence!=500)return 70;
         if(new Options(Theme:(GlassTheme)99,Volume:400,OffsetY:-42).Normalize()!=new Options(OffsetY:0))return 71;
+        if(!config.Refraction||JsonSerializer.Deserialize<Options>("""{"Refraction":false}""").Normalize().Refraction)return 102;
+        if(!CheckRefraction())return 103;
         var s=new StreamText(new Options(Words:"科德克斯=Codex\n问句=问题\n问句子=长句"));
         string Fix(string t)=>s.Format(t,true);
         if(Fix("我在用科德克斯，打开 chat gpt 和 blender。")!="我在用 Codex，打开 ChatGPT 和 Blender")return 72;
@@ -96,6 +98,21 @@ static class BehaviorChecks {
             Connection.MayPrime(false,1,false,false)||Connection.MayPrime(false,0,true,false)||
             Connection.MayPrime(false,0,false,true)||Connection.DelayMs(0)!=50000||Connection.DelayMs(3)!=300000)return 95;
         return 0;
+    }
+    static bool CheckRefraction(){
+        // A synthetic ramp reveals both direction and strength without reading the desktop.
+        const int w=Indicator.W,h=Indicator.H;
+        using var lens=new Indicator.LocalLens(1);
+        var samples=Enumerable.Range(0,w*h).Select(k=>(k%w)*4*0x010101).ToArray();
+        var pixels=new int[samples.Length];
+        int Grey(int x)=>pixels[h/2*w+x]&255;
+        if(lens.Refract(samples,pixels)||pixels[0]!=0||Math.Abs(Grey(w/2)-108)>1||
+            Grey(1)<=16||Grey(w-2)>=192)return false;
+        int centre=Grey(w/2);
+        lens.Refract(samples,pixels,5,0);
+        if(Grey(w/2)!=centre+20)return false;
+        Array.Fill(samples,0xffffff);
+        return lens.Refract(samples,pixels);
     }
     // Compare images from the same run, so antialiasing and fonts need no golden files.
     static int RenderSample(Bitmap plate,float dpi,GlassTheme theme,Phase phase,float volume){

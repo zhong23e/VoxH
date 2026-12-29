@@ -56,7 +56,7 @@ partial class Indicator {
 
  // Signed distance to a rounded lens. Bake the rolled edge, its opposing
  // highlights and the soft contact shadow directly into premultiplied alpha.
- // No desktop pixels are read. Only the cached surface moves with speech.
+ // This optical layer can stand alone or sit over the live refraction layer.
  static void GlassSurface(Bitmap b,RectangleF r,float scale,bool label){
   static float Sat(float v)=>Math.Clamp(v,0,1);
   static float Lobe(float x)=>1/(1+x*x);
@@ -89,7 +89,7 @@ partial class Indicator {
      float bevel=Lobe((d-2.1f)*.88f);
      float focus=Lobe((d-3.6f)*.68f)*Sat(-light);
      float reflection=Sat(edge*(.28f+.8f*spec)+.52f*focus+.11f*Sat(-y/radius));
-     float tint=Sat((label?.65f:.245f)+.31f*bevel+.085f*Sat(y/radius));
+     float tint=Sat((label?.65f:.16f)+.24f*bevel+.06f*Sat(y/radius));
      float a=reflection+tint*(1-reflection);
      float alpha=a*cover+shadow;
      float shine=reflection*cover/Math.Max(.001f,alpha);
