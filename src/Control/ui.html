@@ -867,104 +867,65 @@ input, textarea {
   color: var(--text-muted);
 }
 
-/* Capsule 4-way Picker */
+/* Capsule styles */
 .capsule-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  padding: 14px 0 6px;
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:8px;
+  padding:6px 0 16px;
+  border-bottom:1px solid var(--border-hairline);
 }
-
 .capsule-opt {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border-control);
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 100ms var(--ease-out), border-color 100ms var(--ease-out), transform 90ms var(--ease-out);
+  min-width:0;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:4px;
+  padding:7px 2px 9px;
+  border-radius:10px;
+  border:1px solid transparent;
+  background:var(--bg-subtle);
+  font:500 12px/17px var(--font-sans);
+  color:var(--text-secondary);
+  cursor:pointer;
+  transition:background-color .15s,border-color .15s;
 }
-
 .capsule-opt:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  color:var(--text-primary);
+  background:var(--bg-hover);
 }
-
-.capsule-opt:active {
-  transform: scale(0.98);
-}
-
 .capsule-opt.active {
-  border: 1.5px solid var(--text-primary);
-  background: var(--bg-canvas);
-  color: var(--text-primary);
-  font-weight: 600;
+  border-color:var(--border-focus);
+  color:var(--text-primary);
+  font-weight:600;
 }
-
+.capsule-opt.active::after {
+  content:"";
+  position:absolute;
+  top:9px;
+  right:10px;
+  width:4px;
+  height:8px;
+  border:solid currentColor;
+  border-width:0 1.8px 1.8px 0;
+  transform:rotate(45deg);
+}
 .capsule-stage {
-  width: 72px;
-  height: 34px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display:grid;
+  place-items:center;
+  width:100%;
+  height:48px;
+  position:relative;
+  isolation:isolate;
+  pointer-events:none;
 }
-
-.capsule-stage.s-liquid {
-  background: linear-gradient(135deg, #D8DCE0, #B4BDC7);
+.capsule-stage img {
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-45%);
 }
-.capsule-stage.s-frost {
-  background: #E6E5E1;
-}
-.capsule-stage.s-night {
-  background: #363634;
-}
-.capsule-stage.s-hidden {
-  background: transparent;
-}
-
-.mini-pill {
-  width: 44px;
-  height: 22px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-}
-
-.mini-pill.p-liquid {
-  background: rgba(247, 249, 252, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
-}
-.mini-pill.p-frost {
-  background: #F6F6F7;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
-}
-.mini-pill.p-night {
-  background: #1C1D20;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
-}
-
-.mini-bar {
-  width: 2.5px;
-  border-radius: 99px;
-  background: #252525;
-}
-.mini-pill.p-night .mini-bar {
-  background: #F3F4F6;
-}
-
 /* Slider */
 .slider-wrap {
   display: flex;
@@ -1580,22 +1541,6 @@ html[data-theme="dark"] .face{background:radial-gradient(ellipse at 50% 4%,#3939
 .style-example{font-size:18px;font-weight:500;line-height:1.6;margin:15px 0 5px}
 #writing-style .section-head{display:none}
 #writing-style{padding-bottom:0}
-.capsule-grid{gap:0;border-bottom:1px solid var(--border-hairline);padding-bottom:0}
-.capsule-opt,.capsule-opt.active{background:transparent;border:none;border-radius:0;position:relative;padding:8px 4px 14px}
-.capsule-stage.s-liquid{position:relative;isolation:isolate}
-.s-liquid:before{content:"";width:82px;height:40px;position:absolute;z-index:-1;
-  background:repeating-linear-gradient(125deg,currentColor 0 1px,transparent 1px 4px);
-  mask-image:radial-gradient(ellipse,#000 25%,transparent 71%);opacity:.36}
-.s-liquid .p-liquid{background:#f7f7f7a8;backdrop-filter:blur(2px);box-shadow:0 2px 5px #0002,inset 0 1px 2px #fffe}
-html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
-.capsule-opt.active:after{content:"";height:2px;background:currentColor;position:absolute;bottom:-1px;inset-inline:17%;border-radius:2px}
-.capsule-stage{width:100%;height:43px;border-radius:0}
-.capsule-stage:is(.s-frost,.s-liquid,.s-night,.s-hidden){background:transparent}
-.mini-pill{transition:transform .3s cubic-bezier(.28,1.5,.46,1)}
-.capsule-opt:is(:hover,:focus-visible) .mini-pill{transform:translateY(-3px)}
-.capsule-opt:is(:hover,:focus-visible) .mini-bar{animation:tap-level .48s ease-in-out 2 alternate}
-.mini-bar:nth-child(even){animation-delay:-.24s!important}
-@keyframes tap-level{to{transform:scaleY(.44)}}
 .latency-box,.stats-grid,.stat-box{font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:no-preference){
   #key-help:not([hidden]){animation:arrive .18s .07s backwards}
@@ -1603,9 +1548,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
   @keyframes arrive{from{opacity:.38;transform:translateY(4px)}to{opacity:1;transform:none}}
 }
 @media(prefers-reduced-motion:reduce){
-  .wing svg,.capsule-opt .mini-bar{animation:none!important}
+  .wing svg{animation:none!important}
   .wave-toggle{display:none}
-  .keys .key-cap,.capsule-opt .mini-pill{transform:none!important}
+  .keys .key-cap{transform:none!important}
 }
 @media(max-height:589px){
   .sidebar{padding-block:12px 9px}.brand{padding-bottom:13px}
@@ -2076,41 +2021,9 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
       <div class="section">
         <div class="section-head"><span class="section-title">胶囊外观</span></div>
         <div class="capsule-grid" id="capsule-grid">
-          <button class="capsule-opt" data-capsule="0">
-            <div class="capsule-stage s-liquid">
-              <div class="mini-pill p-liquid">
-                <span class="mini-bar" style="height:6px"></span>
-                <span class="mini-bar" style="height:12px"></span>
-                <span class="mini-bar" style="height:9px"></span>
-                <span class="mini-bar" style="height:5px"></span>
-              </div>
-            </div>
-            <span>液态玻璃</span>
-          </button>
-          <button class="capsule-opt" data-capsule="1">
-            <div class="capsule-stage s-frost">
-              <div class="mini-pill p-frost">
-                <span class="mini-bar" style="height:6px"></span>
-                <span class="mini-bar" style="height:12px"></span>
-                <span class="mini-bar" style="height:9px"></span>
-                <span class="mini-bar" style="height:5px"></span>
-              </div>
-            </div>
-            <span>柔雾白</span>
-          </button>
-          <button class="capsule-opt" data-capsule="2">
-            <div class="capsule-stage s-night">
-              <div class="mini-pill p-night">
-                <span class="mini-bar" style="height:6px"></span>
-                <span class="mini-bar" style="height:12px"></span>
-                <span class="mini-bar" style="height:9px"></span>
-                <span class="mini-bar" style="height:5px"></span>
-              </div>
-            </div>
-            <span>石墨黑</span>
-          </button>
-          <button class="capsule-opt" data-capsule="3">
-            <div class="capsule-stage s-hidden">
+          <!--capsule-options-->
+          <button class="capsule-opt" type="button" data-capsule="3">
+            <div class="capsule-stage" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
             </div>
             <span>隐藏</span>
@@ -2167,7 +2080,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         <div class="row clickable" data-toggle-row="motion">
           <div class="row-info">
             <div class="row-title">波形动画</div>
-            <div class="row-note">四段音柱按实时收音强弱变化，静默时收为四点</div>
+            <div class="row-note">波形跟随说话音量变化，安静时保持静止</div>
           </div>
           <div class="row-control">
             <button class="switch" id="sw-motion" role="switch" aria-checked="false"></button>
@@ -2205,7 +2118,7 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
         </div>
 
         <div class="legend-row">
-          <span class="legend-text">胶囊音柱状态：深色/白（云端）· 蓝（离线）· 紫（等待编辑）· 灰（连接/停止）· 红（异常）</span>
+          <span class="legend-text">显示器图标表示本地识别，紫色表示等待编辑，感叹号表示异常</span>
           <button class="btn btn-secondary" id="btn-preview" type="button">预览胶囊与音效</button>
         </div>
       </div>
@@ -2765,8 +2678,11 @@ html[data-theme="dark"] .s-night .p-night{border:1px solid #ffffff30}
     ];
     document.getElementById("place-note").textContent = placeNotes[o.place] || placeNotes[0];
     document.getElementById("coords-grid").classList.toggle("show", o.place === 3);
-    document.getElementById("compact-note").textContent =
-      o.compact ? "当前尺寸 43 × 32 逻辑像素" : "当前尺寸 54 × 40 逻辑像素";
+    const shape=document.querySelector(".capsule-opt.active")?.dataset;
+    const ratio=o.compact ? .8 : 1;
+    document.getElementById("compact-note").textContent = shape?.width
+      ? "当前尺寸 "+Math.round(shape.width*ratio)+" × "+Math.round(shape.height*ratio)+" 逻辑像素"
+      : "隐藏";
 
     // Footer status
     const isLocal = o.mode === 1 || (state.localAvailable && !state.configured && o.mode === 0);

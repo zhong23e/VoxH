@@ -12,6 +12,27 @@ sealed partial class WebSettingsForm : Form {
     bool guideVisible;
     bool loadingEmbeddedPage;
     string embedded;
+    // Use the native renderer so these always match the actual floating overlay.
+    static string CapsuleOptions(){
+        var buttons=new StringBuilder();
+        foreach(var (theme,label) in Indicator.Styles.OrderByDescending(t=>Indicator.Styled(t.Theme))){
+            const int scale=2;
+            var size=Indicator.FaceSize(theme);
+            using var bitmap=Indicator.Base(scale,theme);
+            using(var g=Graphics.FromImage(bitmap))
+                Indicator.Content(g,scale,1,.24,Phase.Listening,theme);
+            using var png=new MemoryStream();
+            bitmap.Save(png,System.Drawing.Imaging.ImageFormat.Png);
+            string image=Convert.ToBase64String(png.GetBuffer(),0,(int)png.Length);
+            buttons.Append($"""
+                <button class="capsule-opt" type="button" data-capsule="{(int)theme}" data-width="{size.Width}" data-height="{size.Height}">
+                  <span class="capsule-stage" aria-hidden="true"><img alt="" draggable="false" width="{bitmap.Width/scale}" height="{bitmap.Height/scale}" src="data:image/png;base64,{image}"></span>
+                  <span>{label}</span>
+                </button>
+                """);
+        }
+        return buttons.ToString();
+    }
     void LoadPage(){
         loadingEmbeddedPage=true;
         using var code=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH.five.js"),Encoding.UTF8);
@@ -193,7 +214,7 @@ sealed partial class WebSettingsForm : Form {
                 using var a=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH."+name),Encoding.UTF8);
                 return a.ReadToEnd();
             }
-            embedded=reader.ReadToEnd().Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js"));
+            embedded=reader.ReadToEnd().Replace("<!--capsule-options-->",CapsuleOptions()).Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js"));
             LoadPage();
 
             if (renderMode) {
@@ -649,6 +670,7 @@ sealed partial class WebSettingsForm : Form {
             view.Start(Handle, cfg, meter, anchor);
             for (int i = 0; i < 34 && !IsDisposed && playing; i++) {
                 meter.Level = (float)(0.58 + 0.42 * Math.Sin(i * 0.67));
+                if(cfg.Theme==GlassTheme.Record)meter.Bytes=i*78*32;
                 if (i == 5) view.State(Phase.Listening);
                 if (i == 15) view.State(Phase.Offline);
                 if (i == 22) view.State(Phase.Editing);
@@ -950,6 +972,23 @@ sealed partial class WebSettingsForm : Form {
                 })()
                 """)!="true")throw new InvalidDataException("Wave controls");
         }finally{ClientSize=normalSize;}
+        await Capture("Settings-Overlay.png","dark",3);
+        if(await Frame("""
+            (()=>{
+                const grid=document.getElementById("capsule-grid");
+                const buttons=[...grid.querySelectorAll("[data-capsule]")];
+                const initial=grid.querySelector(".active");
+                if(!initial||buttons.length!==8||!grid.offsetWidth)return false;
+                for(let i=0;i<8;i++){
+                    const choice=buttons.find(b=>Number(b.dataset.capsule)===i);
+                    if(!choice||(i!==3&&!choice.querySelector("img")?.naturalWidth))return false;
+                    choice.click();
+                    if(!choice.matches('.active[aria-pressed="true"]')||grid.querySelectorAll('.active').length!==1)return false;
+                }
+                initial.click();
+                return true;
+            })()
+            """)!="true")throw new InvalidDataException("Overlay style selection");
         await Capture("Settings-Modal-Speed.png", "dark", 5, "speed");
         await Capture("Settings-Modal-About.png", "light", 0, "about");
 

@@ -13,7 +13,8 @@ static class Vendor {
 }
 enum RecognitionMode { Auto, Offline, Cloud, Api }
 enum AppProfile { General, Development, Graphics, Chat, Search, Document }
-enum GlassTheme { Liquid, Frost, Night, Hidden }
+// Numeric values are persisted in options.json.
+enum GlassTheme { Liquid=0, Frost=1, Night=2, Hidden=3, Record=4, Level=5, Track=6, Slim=7 }
 enum Placement { Bottom, Above, Caret, Custom }
 enum CaptureMode { Near, Far }
 // The saved spelling is also the settings label. Parse only on settings changes,
