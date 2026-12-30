@@ -18,7 +18,7 @@ static class Audio {
         if(code!=0)throw new MicFailure("麦克风不可用，请检查默认录音设备和麦克风权限。");
     }
     public static void Capture(ChannelWriter<byte[]> output,Session s)=>
-        CaptureWith(output,s,()=>CaptureDevice.Read().Id,CaptureDefault);
+        CaptureWith(output,s,CaptureDevice.DefaultId,CaptureDefault);
     internal static void CaptureWith(ChannelWriter<byte[]> output,Session s,Func<string> current,
         Action<ChannelWriter<byte[]>,Session,bool,MicPreset,string,CancellationToken> open) {
         using var capture=CancellationTokenSource.CreateLinkedTokenSource(s.mic.Token,s.finishCapture.Token);

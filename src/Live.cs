@@ -83,6 +83,7 @@ partial class Live:Form{
   try{using var proc=Process.GetProcessById((int)pid);return proc.ProcessName=="VoxH.Settings";}catch{return false;}
  }
  volatile Session session;
+ readonly NextLocal nextLocal=new();
  nint hook,mousehook;
  bool escapeHeld,installing,exiting,sessionLocked,sleeping;
  DictationKey shortcut=DictationKey.Parse(Local.Current.Shortcut);
@@ -112,6 +113,7 @@ partial class Live:Form{
   catch{Tip("没有找到 VoxH.Settings.exe，听写仍可使用。");}
  }
  void ApplySettings(bool force=false){
+  nextLocal.Clear();
   var previous=Local.Current;
   Local.Reload();Language.Reload();
   shortcut=DictationKey.Parse(Local.Current.Shortcut);
@@ -194,7 +196,7 @@ partial class Live:Form{
    bool changed=false;
    if(m.Msg==0x02B1&&m.WParam is 7 or 8) {sessionLocked=m.WParam==7;changed=true;}
    if(m.Msg==0x218&&m.WParam is 4 or 18) {sleeping=m.WParam==4;changed=true;}
-   if(changed&&(sessionLocked||sleeping)) {Interlocked.Increment(ref cancelledStarts);queuedStart=null;chatClick=null;draftOfferUntil=0;ClearLog();ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
+   if(changed&&(sessionLocked||sleeping)) {nextLocal.Clear();Interlocked.Increment(ref cancelledStarts);queuedStart=null;chatClick=null;draftOfferUntil=0;ClearLog();ClearFragment();DropUndo();candidates.Clear();review.Visible=false;Cancel();ClearHistory();Connection.Suspend();}
    else if(changed||m.Msg==explorerStarted) {
     if(changed)Connection.Resume();
     SafeBeginInvoke(()=>{if(!exiting)InstallShortcut();});
@@ -226,7 +228,7 @@ partial class Live:Form{
  }
  protected override void SetVisibleCore(bool value)=>base.SetVisibleCore(false);
  protected override void OnFormClosed(FormClosedEventArgs e) {
-  exiting=true;updating?.Cancel();Cancel();ClearLog();ClearHistory();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
+  exiting=true;nextLocal.Clear();updating?.Cancel();Cancel();ClearLog();ClearHistory();ClearFragment();forgetFragment.Dispose();repair.Dispose();expireUndo.Dispose();Connection.StopObserving();
   SetupRestart(false);Interlocked.Exchange(ref restarting,1);Connection.Invalidate();WTSUnRegisterSessionNotification(Handle);
   shortcutPump.Dispose();
   if(hook!=0)UnhookWindowsHookEx(hook);
@@ -738,7 +740,9 @@ partial class Live:Form{
   }
   if(x.target?.ClawChat==true&&add.Length>0)
    chatClick=x.target.AfterChatWrite(chatClick,unchecked((uint)Environment.TickCount));
+  bool first=x.written==0;
   x.Wrote(proposal,erase,add,now);
+  if(first&&add.Length>0)nextLocal.AfterWrite(x);
  }
  void RememberCapsule(CapsulePosition pin){
   if(session is {} x)x.cfg=pin.Apply(x.cfg);
@@ -770,14 +774,14 @@ partial class Live:Form{
   if(mousehook==0){Cancel();Refuse(RunEnd.NoField,2);Tip("无法检查鼠标焦点，已停止听写。");return;}
   tick.Start();
   try {
-   x.PrepareLocal();
+   x.PrepareLocal(nextLocal);
    bool hardBlocked=false;
    bool StillHere(){
     nint current=GetForegroundWindow();
     return !hardBlocked&&session==x&&!x.stopped&&!sessionLocked&&!sleeping&&(current==0||current==x.window);
    }
    var profile=x.cfg.Devices is {Length:>0}
-      ?Task.Run(()=>MicPreset.Find(x.routing,x.routing.CaptureId.Length>0?x.routing.CaptureId:CaptureDevice.Read().Id))
+      ?Task.Run(()=>MicPreset.Find(x.routing,x.routing.CaptureId.Length>0?x.routing.CaptureId:CaptureDevice.DefaultId()))
       :null;
    var match=await LocateField(x.window,app,x.cfg.Place==Placement.Caret,StillHere,()=>hardBlocked=true,x.cancel.Token,
        (h,id)=>{

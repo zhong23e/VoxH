@@ -4,6 +4,7 @@ From the project directory run
     ./tools/New-DictationFixtures.ps1 -Destination ../bench1229/synthetic
     python tools/compare_dictation.py --audio ../bench1229/synthetic --mode cpu --limit 6
     python tools/compare_dictation.py --audio ../bench1229/synthetic --mode both --prepared-ms 0 --tail-ms 900
+    python tools/compare_dictation.py --audio ../bench1229/synthetic --framed --mode gpu --prepared-ms 300
 
 Each row runs a fresh worker on the same mono PCM fixture for each mode.
 Use authorized 16 kHz PCM16 WAVs named after the CSV IDs to replace TTS.
@@ -14,6 +15,8 @@ replay changes GPU warm-up and endpoint timing, so use it only for smoke tests.
 Use --prepared-ms only for workers supporting the new two-phase grant. It models
 the delay between CPU preparation and editor confirmation. --tail-ms adds silence
 for endpoint detection before stop. Both modes use the same audio and silence.
+--framed exercises the current desktop packet format including verified-field
+first-character recognition in gpu mode. --append-only checks restricted edits.
 CER ignores case, punctuation and spaces. Numeral spellings remain distinct.
 Term hit rate counts normalized substrings in the worker output. An ending match
 alone cannot prove that the full phrase survived.
@@ -70,7 +73,7 @@ def load_cases(path, audio, limit):
     return cases
 
 
-def transcribe(worker, mode, speed, pcm, prepared_ms):
+def transcribe(worker, mode, speed, pcm, prepared_ms, framed=False, append_only=False):
     env = dict(os.environ, VOXH_GPU_TEST='1', VOXH_QWEN_REVIEW='tail' if mode == 'gpu' else 'off')
     start = time.perf_counter()
     stamps, messages = {}, {}
@@ -92,7 +95,9 @@ def transcribe(worker, mode, speed, pcm, prepared_ms):
                     continue
                 try:
                     part = json.loads(line)
-                    if 'sentence_id' in part and part['text'].strip():
+                    if part.get('withdrawn') and part.get('sentence_end'):
+                        messages.pop(int(part['sentence_id']), None)
+                    elif 'sentence_id' in part and part['text'].strip():
                         messages[int(part['sentence_id'])] = part['text']
                         stamps.setdefault('first', elapsed)
                         if part['sentence_end']:
@@ -114,19 +119,23 @@ def transcribe(worker, mode, speed, pcm, prepared_ms):
             thread.start()
         try:
             with proc.stdin as feed:
-                if prepared_ms is None:
+                if prepared_ms is None and not framed:
                     feed.write(b'\x33')
                 else:
-                    feed.write(b'\x34')
+                    feed.write(b'\x35' if framed else b'\x34')
                     feed.flush()
-                    time.sleep(prepared_ms/1000)
-                    feed.write(b'\x01' if mode == 'gpu' else b'\x00')
+                    time.sleep((prepared_ms or 0)/1000)
+                    feed.write(b'\x00' if mode == 'cpu' else b'\x02' if append_only else b'\x01')
+                    feed.flush()
                 play = time.perf_counter()
                 for i in range(0, len(pcm), 640):
-                    remaining = play + i/32000/speed - time.perf_counter()
+                    block = pcm[i:i+640]
+                    remaining = play + (i + (len(block) if framed else 0))/32000/speed - time.perf_counter()
                     if remaining > 0:
                         time.sleep(remaining)
-                    feed.write(pcm[i:i+640])
+                    if framed:
+                        feed.write(len(block).to_bytes(2, 'little'))
+                    feed.write(block)
                     feed.flush()
                 end_ms = round((time.perf_counter()-start)*1000)
             proc.wait(timeout=12)
@@ -144,10 +153,10 @@ def transcribe(worker, mode, speed, pcm, prepared_ms):
     }, traces
 
 
-def evaluate(worker, mode, speed, cases, prepared_ms, tail_ms):
+def evaluate(worker, mode, speed, cases, prepared_ms, tail_ms, framed=False, append_only=False):
     scores, traces = [], collections.Counter()
     for group, ref, terms, pcm in cases:
-        actual, clocks, events = transcribe(worker, mode, speed, pcm + bytes(32*tail_ms), prepared_ms)
+        actual, clocks, events = transcribe(worker, mode, speed, pcm + bytes(32*tail_ms), prepared_ms, framed, append_only)
         traces.update(events)
         scores.append(dict(group=group, chars=len(ref), errors=distance(ref, actual),
                            term_hits=sum(t in actual for t in terms), terms=len(terms),
@@ -182,8 +191,12 @@ def main():
     parser.add_argument('--limit', type=int)
     parser.add_argument('--speed', type=float, default=1)
     parser.add_argument('--prepared-ms', type=int)
+    parser.add_argument('--framed', action='store_true')
+    parser.add_argument('--append-only', action='store_true')
     parser.add_argument('--tail-ms', type=int, default=0)
     args = parser.parse_args()
+    if args.append_only and (not args.framed or args.mode == 'cpu'):
+        parser.error('--append-only requires --framed and --mode gpu or both')
     if args.limit is not None and args.limit <= 0 or not 0.25 <= args.speed <= 100:
         parser.error('Use a positive --limit and a --speed between 0.25 and 100')
     if not 0 <= args.tail_ms <= 5000 or args.prepared_ms is not None and not 0 <= args.prepared_ms <= 5000:
@@ -197,11 +210,11 @@ def main():
             parser.error('GPU review files missing or disabled beside this worker')
     cases = load_cases(args.cases, args.audio, args.limit)
     report = dict(clock='fresh_worker_from_spawn_ms', speed=args.speed,
-                  prepared_ms=args.prepared_ms, tail_ms=args.tail_ms,
+                  prepared_ms=args.prepared_ms, tail_ms=args.tail_ms, framed=args.framed, append_only=args.append_only,
                   seconds=round(sum(len(c[3]) for c in cases)/32000, 3))
     results = {}
     for mode in modes:
-        scores, traces = evaluate(worker, mode, args.speed, cases, args.prepared_ms, args.tail_ms)
+        scores, traces = evaluate(worker, mode, args.speed, cases, args.prepared_ms, args.tail_ms, args.framed, args.append_only)
         results[mode] = scores
         report[mode] = dict(overall=summary(scores), events=traces,
                             groups={g: summary([r for r in scores if r['group'] == g])

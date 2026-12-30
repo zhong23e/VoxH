@@ -7,6 +7,7 @@ using System.Text.Json;
 // the inherited pipe. Optional second pass uses authenticated loopback only.
 internal static class Worker {
  static int Main(string[] args) {
+  if(args is ["/review-test"])return ReviewChecks.Run();
   if(!Console.IsInputRedirected||!Console.IsOutputRedirected||args.Length!=2||
      args[0]!="Balanced"||
      !int.TryParse(args[1],out int silence)||silence is <300 or >850)return 2;
@@ -90,16 +91,25 @@ internal static class Worker {
 
   bool ReadTurn(){
    using var stream=rec.CreateStream();
+   using var lead=framed&&pass==1?new FirstWords():null;
+   // Give the streaming model a short left context before the first syllable.
+   // This is local to the decoder. No captured frame is dropped or delayed.
+   if(framed)stream.AcceptWaveform(16000,new float[2560]);
    int id=0;
-   string previous="";
+   string previous="",tentative="";
    void Output(bool end,bool closing=false) {
     string text=rec.GetResult(stream).Text.Trim();
     if(text.Length==0)text=previous;
     if(end&&review!=null)text=review.End(text,previous,closing);
-    if(text.Length!=0&&(text!=previous||end)){
+    // The short pass is never proof of speech. Retire it through the normal
+    // guarded edit path if the primary decoder sees an empty sentence.
+    if(end&&text.Length==0&&tentative.Length!=0)
+     Console.WriteLine(JsonSerializer.Serialize(new{sentence_id=id,text="",sentence_end=true,withdrawn=true}));
+    if(text.Length!=0&&(end||text!=previous&&review?.ShowingTail!=true)){
      if(!end)review?.OnWords();
      Console.WriteLine(JsonSerializer.Serialize(new{sentence_id=id,text,sentence_end=end}));
     }
+    if(end||text.Length!=0)tentative="";
     previous=text;
     if(end){id++;previous="";}
    }
@@ -118,8 +128,14 @@ internal static class Worker {
      var buffer=count==pcm.Length?samples:new float[count/2];
      var src=MemoryMarshal.Cast<byte,short>(pcm.AsSpan(0,count));
      review?.Observe(src,previous.Length!=0);
+     if(review?.CompletedTail(previous) is {} tail)
+      Console.WriteLine(JsonSerializer.Serialize(new{sentence_id=id,text=tail,sentence_end=false}));
      for(int i=0;i<src.Length;i++)buffer[i]=src[i]/32768f;
      stream.AcceptWaveform(16000,buffer);
+     if(lead!=null&&id==0&&previous.Length==0&&lead.Observe(rec,buffer) is {Length:>0} early){
+      tentative=early;
+      Console.WriteLine(JsonSerializer.Serialize(new{sentence_id=id,text=early,sentence_end=false}));
+     }
     }
     if(last){
      // Simulate a natural pause in memory. Stop decoding at the same

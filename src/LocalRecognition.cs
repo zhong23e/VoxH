@@ -98,9 +98,10 @@ sealed partial class Session {
  LocalWorker prepared;
  internal int gpuStarts,gpuAccepted,gpuTimeouts,gpuSkipped,gpuRejected,gpuReleases;
  internal volatile bool gpuReady;
- internal void PrepareLocal(){
-  if(prepared!=null||cfg.Mode!=RecognitionMode.Offline||cfg.UseServer()||!CanWrite(this))return;
-  prepared=new LocalWorker(this,true);
+ internal void PrepareLocal(NextLocal next=null){
+  if(prepared!=null||!CanWrite(this))return;
+  if(cfg.Mode!=RecognitionMode.Offline||cfg.UseServer()){next?.Clear();return;}
+  prepared=next?.Take(this)??new LocalWorker(this,true);
  }
  internal LocalWorker TakePreparedLocal()=>Interlocked.Exchange(ref prepared,null);
  internal void ReleasePreparedLocal()=>TakePreparedLocal()?.Abandon();
@@ -123,26 +124,40 @@ sealed class LocalWorker:IDisposable {
  readonly ModelJob job=new();
  readonly CancellationTokenRegistration kill;
  readonly Task preparation;
- readonly Session owner;
+ CancellationTokenRegistration stopMic,stopSession;
+ Session owner;
  internal readonly Process Process;
- internal readonly CancellationTokenSource Halt;
- internal LocalWorker(Session session,bool prepare=false){
-  owner=session;
-  Halt=CancellationTokenSource.CreateLinkedTokenSource(session.cancel.Token,session.mic.Token);
+ internal readonly CancellationTokenSource Halt=new();
+ internal LocalWorker(Session session,bool prepare=false):this(session.cfg.Silence,session,prepare){}
+ internal LocalWorker(int silence,Session session=null,bool prepare=true){
   kill=Halt.Token.Register(job.Dispose);
-  Process=new(){StartInfo=new(Local.Worker,$"Balanced {session.cfg.Silence}"){
+  Process=new(){StartInfo=new(Local.Worker,$"Balanced {silence}"){
    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
    StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=Local.OfflineDir
   }};
   Process.StartInfo.Environment.Remove("VOXH_QWEN_REVIEW");
   Process.StartInfo.Environment.Remove("VOXH_GPU_TEST");
+  if(session!=null)Bind(session);
   if(prepare)preparation=Task.Run(Start);
+ }
+ void Bind(Session session){
+  owner=session;
+  stopSession=session.cancel.Token.Register(Halt.Cancel);
+  stopMic=session.mic.Token.Register(Halt.Cancel);
+  Halt.CancelAfter(6000);
+ }
+ internal bool Claim(Session session){
+  // The initial grant has been sent. Model loading itself may still be
+  // running. No stdout reader or microphone existed in the standby slot.
+  if(owner!=null||!preparation.IsCompletedSuccessfully||Process.HasExited)return false;
+  Bind(session);
+  session.workerId=Process.Id;
+  return true;
  }
  void Start(){
   Halt.Token.ThrowIfCancellationRequested();
-  Halt.CancelAfter(6000);
   if(!Process.Start())throw new IOException();
-  owner.workerId=Process.Id;
+  if(owner!=null)owner.workerId=Process.Id;
   job.Attach(Process);
   Halt.Token.ThrowIfCancellationRequested();
   var stdin=Process.StandardInput.BaseStream;
@@ -159,23 +174,27 @@ sealed class LocalWorker:IDisposable {
  }
  public void Dispose(){
   Halt.Cancel();
+  stopMic.Dispose();stopSession.Dispose();
   kill.Dispose();job.Dispose();
   try{
    if(!Process.HasExited)Process.Kill();
    // Hard stops close the entire job before the child can send its last status.
-   if(Process.WaitForExit(750))owner.gpuReleases=owner.gpuStarts;
+   if(Process.WaitForExit(750)&&owner!=null)owner.gpuReleases=owner.gpuStarts;
   }catch{}
   Process.Dispose();Halt.Dispose();
  }
 }
 
 static class LocalRecognition {
- internal static byte ReviewMode(Session session,RecoveryAudio replay){
-  var t=session.target;
+ internal static byte ReviewMode(Session session,RecoveryAudio replay,EditorTarget destination=null){
+  var t=destination??session.target;
   if(replay!=null||session.cfg.Mode!=RecognitionMode.Offline||session.cfg.UseServer()||t==null||
-    session.cfg.VoiceCommands||session.cfg.QuickPhrases)return 0;
-  return (byte)(t.Fallback||t.Search||t.ClawChat?2:1);
+    session.cfg.VoiceCommands||session.cfg.QuickPhrases||session.restrictedInput)return 0;
+  return (byte)(t.Fallback||t.Search||t.ClawChat||session.cfg.Profile==AppProfile.Search?2:1);
  }
+ internal static bool Deliverable(string result,JsonNode sentence,bool replay)=>
+    !string.IsNullOrEmpty(result)||!replay&&result==""&&(bool?)sentence["sentence_end"]==true&&
+    (bool?)sentence["withdrawn"]==true;
  public static async Task Run(Session session,ChannelReader<byte[]> input,RecoveryAudio replay,Action<string,int,bool> emit){
   var ct=session.cancel.Token;
   ct.ThrowIfCancellationRequested();
@@ -240,7 +259,7 @@ static class LocalRecognition {
     if(local==null)continue;
     bool final=(bool?)sentence["sentence_end"]==true;
     string result=replay==null?local:replay.Merge(local,final||local.Length>=replay.Latest.Length-replay.Confirmed.Length+2);
-    if(!string.IsNullOrEmpty(result)&&!token.IsCancellationRequested&&!session.mic.IsCancellationRequested){
+    if(Deliverable(result,sentence,replay!=null)&&!token.IsCancellationRequested&&!session.mic.IsCancellationRequested){
      if(session.heard==0)session.heard=Math.Max(1,session.clock.ElapsedMilliseconds);
      emit(result,1_000_000+((int?)sentence["sentence_id"]??0),final);
     }

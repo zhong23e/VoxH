@@ -97,7 +97,7 @@ sealed partial class Session:IDisposable {
         bool newSentence=!revision.SameSentence(sentence);
         if(newSentence)deleted.Clear();
         if(text!=pending||final||newSentence)revision.Accept(text,shown,sentence,final,Environment.TickCount64,cfg.Stable);
-        if(collectHistory&&text.Length>0)historyText=text;
+        if(collectHistory&&(text.Length>0||final))historyText=text.Length==0?null:text;
         pending=text;return true;
     }
     public bool stopped,checking,verify,started;

@@ -89,6 +89,7 @@ partial class Live {
   if(!CanUseRoute(EffectiveRoute(saved,local))){
    Tip(Language.English?"Service unavailable. Check settings.":"目标服务未配置或不可用，请先检查设置。");return;
   }
+  nextLocal.Clear();
   temporaryLocal=local;
   updating?.Cancel();Connection.Invalidate();
   if(!local)Connection.Prepare();

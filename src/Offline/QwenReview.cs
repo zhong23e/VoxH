@@ -198,6 +198,24 @@ sealed class QwenReview(bool appendOnly,Action<string> report=null):IDisposable 
   submitted=last;
   reply=server.Review(audio[start..Math.Min(length,last+6400)]);
  }
+ static string Fold(string x)=>string.Concat(x.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+ int shownAt;
+ // For a clear pause, let a completed second pass fill a short missing
+ // suffix without waiting for the next 480 ms streaming decoder boundary.
+ // Never wait here, start a GPU job, or use the result after another word.
+ public bool ShowingTail=>shownAt!=0&&shownAt==last;
+ internal string CompletedTail(string partial){
+  if(appendOnly||quiet<30||ShowingTail||overflow||partial.Length<2||
+     submitted!=last||reply is not {IsCompletedSuccessfully:true})return null;
+  var text=reply.Result;
+  if(!Accept(partial,text,"",partial))return null;
+  var a=Fold(partial);var b=Fold(text);
+  if(!CanShowTail(a,b))return null;
+  shownAt=last;
+  return text;
+ }
+ internal static bool CanShowTail(string a,string b)=>a.Length>=2&&b.Length>a.Length&&b.Length-a.Length<=3&&
+     b.StartsWith(a,StringComparison.Ordinal)&&b.Skip(a.Length).All(c=>c is >= '\u4e00' and <= '\u9fff');
  public string End(string cpu,string published,bool closing){
   try{
    if(cpu.Length<2||overflow||server==null)return cpu;
@@ -211,7 +229,7 @@ sealed class QwenReview(bool appendOnly,Action<string> report=null):IDisposable 
     return cpu;
    }
    string text=reply.Result;
-   if(!Accept(cpu,text,appendOnly?published:"")){
+   if(!Accept(cpu,text,appendOnly?published:"",published,!appendOnly)){
     report?.Invoke("rejected");QwenServer.Trace("cpu");return cpu;
    }
    report?.Invoke("accepted");QwenServer.Trace("accepted");
@@ -222,12 +240,19 @@ sealed class QwenReview(bool appendOnly,Action<string> report=null):IDisposable 
  // Never invent a sentence from silence or replace a divergent transcript.
  // For append-only editors, even a single changed character in the published
  // prefix disqualifies a second pass.
- internal static bool Accept(string cpu,string text,string prefix){
+ internal static bool Accept(string cpu,string text,string prefix,string prior="",bool canRevise=true){
   if(text.Length is <2 or >180||cpu.Length>180||text.Any(char.IsControl)||
      text.Contains('<')||text.Contains('>')||!text.StartsWith(prefix,StringComparison.Ordinal))return false;
-  static string Fold(string x)=>string.Concat(x.Where(char.IsLetterOrDigit)).ToLowerInvariant();
   string a=Fold(cpu),b=Fold(text);
-  if(a.Length<2||b.Length<2||Math.Abs(a.Length-b.Length)>Math.Max(1,a.Length/5))return false;
+  if(a.Length<2||b.Length<2)return false;
+  // Don't let a clipped review audio window eat a confirmed last word.
+  if(a.Length>b.Length&&a.StartsWith(b,StringComparison.Ordinal)&&Fold(prior)==a)return false;
+  if(canRevise&&prefix.Length==0&&MandarinMatch.AnchoredAcronym(a,b))return true;
+  // A long sentence must not give an unrelated acronym enough edit budget
+  // to replace Chinese text. Keep the separate rule for anchored file types.
+  if(a.All(c=>c is >= '\u4e00' and <= '\u9fff')&&b.Count(char.IsAsciiLetter) is >=2 and <=4&&
+     !text.Any(char.IsAsciiLetterLower))return false;
+  if(Math.Abs(a.Length-b.Length)>Math.Max(1,a.Length/5))return false;
   Span<int> dist=stackalloc int[b.Length+1];
   for(int j=0;j<=b.Length;j++)dist[j]=j;
   for(int i=1;i<=a.Length;i++){
@@ -238,11 +263,12 @@ sealed class QwenReview(bool appendOnly,Action<string> report=null):IDisposable 
     prev=old;
    }
   }
-  return dist[b.Length]<=Math.Min(10,a.Length/3);
+  return dist[b.Length]<=Math.Min(10,a.Length/3)||
+      canRevise&&prefix.Length==0&&dist[b.Length]<=3&&MandarinMatch.SoundAlike(a,b);
  }
  void Reset(){
   Array.Clear(audio,0,length);
-  length=first=last=voiced=submitted=0;overflow=false;
+  length=first=last=voiced=submitted=shownAt=0;overflow=false;
   if(reply?.IsCompleted==true)reply=null;
  }
  public void NextTurn(){

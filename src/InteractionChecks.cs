@@ -11,6 +11,29 @@ partial class Live {
         if(!ok)fails++;
     }
     try{
+        foreach(bool edited in new[]{false,true}){
+            var leadText=new StreamText();
+            using var turn=new Session(new(Mode:RecognitionMode.Offline)){started=true,collectHistory=true};
+            string first=leadText.Update(new System.Text.Json.Nodes.JsonObject{
+                ["sentence_id"]=0,["text"]="我",["sentence_end"]=false});
+            turn.Receive(turn,first,1);turn.Wrote(first,0,first,Environment.TickCount64);
+            if(edited)turn.Protect();
+            var empty=new System.Text.Json.Nodes.JsonObject{
+                ["sentence_id"]=0,["text"]="",["sentence_end"]=true,["withdrawn"]=true};
+            var cleared=leadText.Update(empty);
+            Check("explicit withdrawal reaches the owning message only",
+                cleared==""&&LocalRecognition.Deliverable(cleared,empty,false)&&!LocalRecognition.Deliverable(cleared,empty,true)&&
+                !LocalRecognition.Deliverable("",new System.Text.Json.Nodes.JsonObject{["sentence_end"]=true},false));
+            turn.Receive(turn,cleared,1,true);
+            var removal=turn.PlanOutput(turn,Environment.TickCount64+500);
+            Check("withdrawal cannot erase manual text or enter history",turn.historyText==null&&
+                  (edited?removal==null:removal is {erase:1,add:""}));
+            if(removal is {} change)turn.Wrote(change.text,change.erase,change.add,Environment.TickCount64+500);
+            var nextText=leadText.Update(new System.Text.Json.Nodes.JsonObject{
+                ["sentence_id"]=1,["text"]="明天",["sentence_end"]=true});
+            Check("no stale first character in the following sentence",nextText=="明天"&&turn.Receive(turn,nextText,2,true)&&
+                  turn.PlanOutput(turn,Environment.TickCount64+1000) is {erase:0,add:"明天"});
+        }
         // Check the routed dictionary that the engine builds after acquiring focus.
         foreach(string app in new[]{"Antigravity","Codex","Code","Cursor","Blender","WeChat","WINWORD","notepad","msedge"}){
             var settings=Lexicon.ForApp(new Options(),app,app=="msedge");

@@ -187,7 +187,13 @@ partial class Live {
                 bool changed=!x.target.SameBinding(next)||focus!=x.focus;
                 if(changed||send||move.DownAt==null||move.Confirms>0){
                     var previous=x.historyText;
-                    if(changed)ApplyFieldPolicy(x,next,focus);
+                    if(changed){
+                        // The worker's write policy is fixed for its lifetime.
+                        // Never carry a provisional-write grant into a search box.
+                        byte before=LocalRecognition.ReviewMode(x,null);
+                        ApplyFieldPolicy(x,next,focus);
+                        if(x.cfg.BuiltInOffline()&&before!=LocalRecognition.ReviewMode(x,null,next))return;
+                    }
                     if(!x.NextMessage())return;
                     if(previous!=null&&Local.Current.KeepHistory)history.Add(previous);
                 }
