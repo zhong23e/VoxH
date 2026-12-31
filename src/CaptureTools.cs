@@ -78,6 +78,19 @@ internal readonly record struct CaptureDevice(string Id,bool Muted) {
   finally{if(devices!=null)Marshal.ReleaseComObject(devices);}
   return inputs.ToArray();
  }
+ // Opening a capture endpoint below already verifies the actual device.
+ // Do not also activate its volume interface just to resolve a preset.
+ internal static string DefaultId(){
+  IDevices devices=null;IDevice mic=null;
+  try{
+   devices=Enumerator();devices.GetDefaultAudioEndpoint(1,0,out mic);
+   mic.GetId(out var id);return id;
+  }catch{return null;}
+  finally{
+   if(mic!=null)Marshal.ReleaseComObject(mic);
+   if(devices!=null)Marshal.ReleaseComObject(devices);
+  }
+ }
  internal static object ActivateCapture(Guid iid,out string id,string preferred){
   IDevices devices=null;IDevice mic=null;
   try{

@@ -52,11 +52,29 @@ partial class Indicator {
             }
             Check(true,"1000 negative-origin and resized desktop positions");
             foreach(float factor in new[]{.8f,1f,1.25f,1.5f,1.75f,2f,3f}){
-                using var plate=Base(factor);
-                var loc=CapsulePosition.Capture("d",area,size,new Point(area.Right,area.Bottom));
-                var corner=loc.Restore(area,plate.Size);
-                var body=corner+new Size((int)((X+W/2f)*factor),(int)((Y+H/2f)*factor));
-                Check(area.Contains(new Rectangle(corner,plate.Size))&&OnPill(body,corner,factor)&&!OnPill(corner,corner,factor),"scaled hit test and placement "+factor);
+                foreach(var (theme,_) in Styles){
+                    using var plate=Base(factor,theme);
+                    var loc=CapsulePosition.Capture("d",area,size,new Point(area.Right,area.Bottom));
+                    var corner=loc.Restore(area,plate.Size);
+                    var face=FaceSize(theme);
+                    bool Hit(float x,float y)=>OnPill(corner+new Size((int)((X+x)*factor),(int)((Y+H/2f+y)*factor)),
+                        corner,factor,face.Width,theme);
+                    Check(area.Contains(new Rectangle(corner,plate.Size))&&Hit(face.Width/2f,0)&&Hit(face.Width-3,0)&&
+                        !Hit(face.Width+3,0)&&!Hit(face.Width/2f,face.Height/2+3),"scaled hit test and placement "+factor+" "+theme);
+                }
+            }
+            foreach(var (theme,_) in Styles){
+                Open(opt with{Theme=theme,Motion=true});
+                int first=ui.Presented;
+                ui.meter.Level=.92f;ui.meter.Bytes=64000;
+                ui.State(Phase.Offline);ui.Frame();
+                Check(ui.Visible&&ui.Presented>first&&
+                      (theme!=GlassTheme.Record||ui.lastSecond==2)&&
+                      (theme!=GlassTheme.Track||ui.trace[^1]>0)&&
+                      (theme!=GlassTheme.Liquid||ui.glassLevel>0),"voice update "+theme);
+                ui.State(Phase.Finishing,"已停麦，正在收尾");
+                Check(ui.Visible&&ui.plate.Width>FaceSize(theme).Width*ui.scale,"caption "+theme);
+                ui.Hide();
             }
             Open(opt);
             var start=ui.at;

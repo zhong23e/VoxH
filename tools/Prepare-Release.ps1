@@ -37,7 +37,7 @@ try {
     $zip=[IO.Compression.ZipFile]::Open($source,'Create')
     try {
         foreach ($path in $paths) {
-            if ($path -notmatch '^((README(\.en)?|SECURITY|CHANGELOG|CONTRIBUTING|AGENTS)\.md|LICENSE|\.gitignore|\.gitattributes|build\.ps1|\.github/[\w./-]+\.(yml|md)|Notices/[\w.-]+\.txt|src/(Control/|Offline/)?[\w.-]+\.(cs|csproj|css|html|js|md|conf|ico|txt)|src/(start|end)\.wav|validation/([\w.-]+\.(cs|csproj)|fixture\.pcm)|tools/(Icon/)?[\w.-]+\.(cs|csproj|py|svg|ps1|sha256)|docs/[\w.-]+\.md|docs/record\.html|docs/(brand|assets)/[\w.-]+\.png|docs/assets/voxh-mixed\.gif)$') {
+            if ($path -notmatch '^((README(\.en)?|SECURITY|CHANGELOG|CONTRIBUTING|AGENTS)\.md|LICENSE|\.gitignore|\.gitattributes|build\.ps1|\.github/[\w./-]+\.(yml|md)|Notices/[\w.-]+\.txt|src/(Control/|Offline/)?[\w.-]+\.(cs|csproj|css|html|js|md|conf|ico|txt)|src/(start|end)\.wav|validation/([\w.-]+\.(cs|csproj)|fixture\.pcm)|tools/(Icon/)?[\w.-]+\.(cs|csproj|py|svg|ps1|sha256|csv)|docs/[\w.-]+\.md|docs/record\.html|docs/(brand|assets)/[\w.-]+\.png|docs/assets/voxh-mixed\.gif)$') {
                 throw "Unexpected file, review before publishing: $path"
             }
             $item=Get-Item -LiteralPath $path -Force

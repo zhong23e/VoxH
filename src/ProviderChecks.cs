@@ -11,6 +11,20 @@ static class ProviderChecks {
     internal sealed class Mock(CloudVendor vendor,bool reject=false):ScriptSocket {
         readonly Channel<(byte[] bytes,bool end)> replies=Channel.CreateUnbounded<(byte[],bool)>();
         int seq;
+        public string ClosingText;
+        public bool IgnoreClose;
+        void CloseReply(){
+            Finishes++;
+            if(IgnoreClose)return;
+            if(vendor==CloudVendor.Doubao){
+                if(ClosingText==null)Reply(new{},true);
+                else Reply(new{result=new{utterances=new[]{new{text=ClosingText,definite=true}}}},true);
+            }else{
+                if(ClosingText!=null)Reply(new{type="Results",start=0,duration=1,is_final=true,
+                    channel=new{alternatives=new[]{new{transcript=ClosingText}}}});
+                Reply(new{type="Metadata"});
+            }
+        }
         void Reply(object obj,bool last=false){
             var json=JsonSerializer.SerializeToUtf8Bytes(obj);
             if(vendor==CloudVendor.Doubao)json=DoubaoStream.Packet(9,last?-4:2,json);
@@ -40,13 +54,13 @@ static class ProviderChecks {
                 }
                 if(data[1]!=(number<0?35:33))throw new Exception("sequence");
                 Received.AddRange(data[12..].ToArray());
-                if(number<0){Finishes++;Reply(new{},true);return Task.CompletedTask;}
+                if(number<0){CloseReply();return Task.CompletedTask;}
                 Frames++;
                 if(Frames==1)Reply(new{result=new{utterances=new[]{new{text="你好",definite=false}}}});
                 if(Frames==2)Reply(new{result=new{utterances=new[]{new{text="你好",definite=true},new{text="世界。",definite=true}}}});
             }else if(type==WebSocketMessageType.Text){
                 if(JsonNode.Parse(data)?["type"]?.ToString()!="CloseStream")throw new Exception("close");
-                Finishes++;Reply(new{type="Metadata"});
+                CloseReply();
             }else{
                 if(reject)throw new WebSocketException();
                 Received.AddRange(data.ToArray());Frames++;
@@ -54,6 +68,42 @@ static class ProviderChecks {
                     channel=new{alternatives=new[]{new{transcript=Frames==3?"世界。":"你好"}}}});
             }
             return Task.CompletedTask;
+        }
+    }
+    static async Task CheckToggle(Action<bool,string> check){
+        foreach(var (provider,protocol) in new[]{(CloudVendor.Doubao,0),(CloudVendor.Deepgram,0),
+                (CloudVendor.Custom,1),(CloudVendor.Custom,2)}){
+            foreach(var outcome in new[]{"final","empty","cancel","timeout"}){
+                if(outcome=="timeout"&&provider!=CloudVendor.Deepgram)continue;
+                var wire=protocol==2?CloudVendor.Doubao:provider;
+                var socket=new Mock(wire){ClosingText=outcome=="empty"?"":"你好世界",IgnoreClose=outcome=="timeout"};
+                using var s=new Session(new(Mode:RecognitionMode.Cloud,Provider:provider,CustomProtocol:protocol)){started=true};
+                var ch=Channel.CreateUnbounded<byte[]>();
+                var partial=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var task=s.Dictate(ch.Reader,(text,id,final)=>{
+                    s.Receive(s,text,id,final);
+                    if(!final)partial.TrySetResult();
+                },_=>Task.FromResult<WebSocket>(socket),true,false);
+                ch.Writer.TryWrite(new byte[3200]);
+                await partial.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                check(s.pending=="你好"&&s.FinishOnToggle()&&!s.FinishOnToggle()&&s.Finishing,
+                    $"{provider}/{protocol} stop capture before {outcome}");
+                if(outcome=="cancel")s.Stop(true);
+                ch.Writer.Complete();
+                await task.WaitAsync(TimeSpan.FromSeconds(4));
+                bool success=outcome switch{
+                    "final"=>s.CanWrite(s)&&s.pending=="你好世界"&&s.notice==null,
+                    "cancel"=>!s.CanWrite(s)&&s.pending==null,
+                    _=>s.CanWrite(s)&&s.pending=="你好"&&s.notice!=null
+                };
+                check(success&&socket.Finishes==1&&socket.Received.Count==3200,
+                    $"{provider}/{protocol} {outcome} after stop");
+            }
+        }
+        foreach(var opt in new Options[]{new(),new(Mode:RecognitionMode.Api,Provider:CloudVendor.Custom),
+            new(Mode:RecognitionMode.Offline,Provider:CloudVendor.Doubao,LocalFinish:false)}){
+            using var s=new Session(opt){started=true};
+            check(!s.FinishOnToggle(),"other routes keep immediate stop: "+opt.Mode);
         }
     }
     public static async Task<int> Run(){
@@ -91,6 +141,7 @@ static class ProviderChecks {
             Check(!Updates.Trusted("http://example.org")&&!Updates.Trusted("https://key@example.org")&&
                 Updates.Trusted("https://example.org/releases/"),"only trusted HTTPS build source");
             await ReleaseChecks.Run(dir,Check);
+            await CheckToggle(Check);
             var old=new ScriptSocket();
             Connection.Return(old,Connection.Generation);
             foreach(var v in new[]{CloudVendor.Doubao,CloudVendor.Deepgram,CloudVendor.Custom}){

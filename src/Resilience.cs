@@ -42,15 +42,62 @@ partial class Live {
   if(session!=null||exiting||sessionLocked||sleeping||Mod()||Down(72)||Down(27)||heldKey!=0&&Down(heldKey))return;
   InstallShortcut();
  }
- void SetRoute(RecognitionMode mode){
-  if(session!=null||Bridge.Check(Bridge.Settings)){Tip("请先结束听写并关闭设置，再切换模式。");return;}
-  if(mode==RecognitionMode.Offline&&!Local.Current.LocalServer&&!Local.Available()){Tip("未找到离线模型，请检查 Offline 文件夹。");return;}
-  try{Local.Save(Local.Current with{Mode=mode});ApplySettings(true);}
-  catch{Tip("切换失败，请检查设置。");}
+ bool temporaryLocal {
+  get=>Connection.LocalOverride;
+  set=>Connection.LocalOverride=value;
+ }
+ internal static Options EffectiveRoute(Options saved,bool local)=>local?saved with{
+    Mode=RecognitionMode.Offline,Fast=false,WarmIdle=false,CloudFallback=false}:saved;
+ static string ModeName(RecognitionMode mode)=>mode switch{
+  RecognitionMode.Api=>Language.English?"Public API":"公网 API",
+  RecognitionMode.Cloud=>Language.English?"Cloud only":"仅云端",
+  RecognitionMode.Offline=>Language.English?"Local only":"仅本地",
+  _=>Language.English?"Automatic":"自动切换"
+ };
+ string RouteAction()=>temporaryLocal?(Language.English?"Restore ":"恢复")+ModeName(Local.Current.Mode):
+    Local.Current.Mode==RecognitionMode.Offline?(Language.English?"Switch recognition mode…":"切换识别方式…"):
+    Language.English?"Local until restart":"临时仅本地 · 重启恢复";
+ static bool CanUseRoute(Options next){
+  if(next.UseServer()){
+   try{LocalEndpoint.Validate(next);return true;}catch{return false;}
+  }
+  if(next.Mode==RecognitionMode.Offline)return Local.Available();
+  return Profiles.Has(Profiles.Primary(next))||next.Mode==RecognitionMode.Auto&&Local.Available();
+ }
+ bool RouteIdle()=>session==null&&!exiting&&!sessionLocked&&!sleeping&&!Bridge.Check(Bridge.Settings);
+ void ToggleLocal(){
+  if(!RouteIdle()){Tip("请先结束听写并关闭设置，再切换模式。");return;}
+  var saved=Local.Current;
+  if(!temporaryLocal&&saved.Mode==RecognitionMode.Offline){
+   // An explicitly saved local preference has no previous service. Only
+   // change it after a direct choice, never by unchecking a privacy switch.
+   var picker=new ContextMenuStrip{ShowImageMargin=false};
+   foreach(var mode in new[]{RecognitionMode.Api,RecognitionMode.Cloud,RecognitionMode.Auto}){
+    var next=saved with{Mode=mode};
+    if(!CanUseRoute(next))continue;
+    picker.Items.Add(ModeName(mode),null,(_,_)=>{
+     if(!RouteIdle()||Local.Current!=saved||!CanUseRoute(next))return;
+     try{Local.Save(next);ApplySettings(true);Tip(ModeName(mode));}
+     catch{Tip("切换失败，请检查设置。");}
+    });
+   }
+   picker.Items.Add(Language.English?"Settings…":"听写设置…",null,(_,_)=>Settings());
+   picker.Closed+=(_,_)=>picker.Dispose();picker.Show(Cursor.Position);
+   return;
+  }
+  bool local=!temporaryLocal;
+  if(!CanUseRoute(EffectiveRoute(saved,local))){
+   Tip(Language.English?"Service unavailable. Check settings.":"目标服务未配置或不可用，请先检查设置。");return;
+  }
+  nextLocal.Clear();
+  temporaryLocal=local;
+  updating?.Cancel();Connection.Invalidate();
+  if(!local)Connection.Prepare();
+  RouteLabel();Tip(local?(Language.English?"Local until restart":"临时仅本地，重启后恢复原设置。"):ModeName(saved.Mode));
  }
  readonly ToolStripMenuItem privacy=new("仅本地识别");
  void RouteLabel(){
-  privacy.Checked=Local.Current.Mode==RecognitionMode.Offline;
-  privacy.Text=privacy.Checked?"仅本地识别  ·  点击恢复自动":"仅本地识别";
+  privacy.Checked=temporaryLocal||Local.Current.Mode==RecognitionMode.Offline;
+  privacy.Text=RouteAction();
  }
 }

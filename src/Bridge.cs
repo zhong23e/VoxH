@@ -7,8 +7,8 @@ using System.Runtime.InteropServices;
 sealed class Bridge:IDisposable {
     const string Prefix=@"Local\ZhongVoice_2_";
     public const string Reload="Reload",Clear="Clear",Settings="Settings",Activate="Activate",Changed="Changed",Ready="Ready",Active="Active";
-    const string Counters=Prefix+"Counters50";
-    const int IssueOffset=49+7*5,HealthOffset=IssueOffset+4,CaptureOffset=HealthOffset+7*2,Count=CaptureOffset+3;
+    const string Counters=Prefix+"Counters51";
+    const int IssueOffset=49+Routes.Count*5,HealthOffset=IssueOffset+4,CaptureOffset=HealthOffset+Routes.Count*2,Count=CaptureOffset+3;
     const int MapBytes=65536,MaxRows=(MapBytes/8-Count-2)/3;
     public static int Issue;
     internal static (string title,string advice) Diagnosis(int code,bool en)=>(code,en) switch{
@@ -38,6 +38,22 @@ sealed class Bridge:IDisposable {
         (12,false)=>("E12 · 本地识别异常","检查离线模型文件或本机服务是否已启动。"),
         (13,true)=>("E13 · Protected input","Use an enabled, writable, non-password field."),
         (13,false)=>("E13 · 输入受保护","请选择已启用、可编辑的非密码输入框。"),
+        (14,true)=>("E14 · API access denied","Check the API key and model permissions."),
+        (14,false)=>("E14 · 公网 API 拒绝访问","检查 API Key 和模型权限。"),
+        (15,true)=>("E15 · API rate limit","Check quota or wait before retrying."),
+        (15,false)=>("E15 · 公网 API 限流","检查额度或稍后重试。"),
+        (16,true)=>("E16 · API connection","Check the network and HTTPS address."),
+        (16,false)=>("E16 · 公网 API 连接失败","检查网络及 HTTPS 地址。"),
+        (17,true)=>("E17 · API timeout","Check latency or use local recognition."),
+        (17,false)=>("E17 · 公网 API 超时","检查响应速度或切换到本地识别。"),
+        (18,true)=>("E18 · API request rejected","Check the model name and transcription URL."),
+        (18,false)=>("E18 · 公网 API 请求被拒绝","检查模型和转写地址。"),
+        (19,true)=>("E19 · Invalid API response","Check the transcription response format."),
+        (19,false)=>("E19 · 公网 API 返回格式异常","检查是否返回带 text 字段的 JSON。"),
+        (20,true)=>("E20 · Empty API response","Check the model and language."),
+        (20,false)=>("E20 · 公网 API 没有返回文字","检查模型和识别语言。"),
+        (21,true)=>("E21 · API backlog","Check network latency. Text already written was kept."),
+        (21,false)=>("E21 · 公网 API 积压","请检查网络延迟，已保留写入的文字。"),
         _=>(en?"No issue this run":"本次运行未记录异常","")
     };
     public static string LastIssue=>Diagnosis(Issue,Language.English).title;

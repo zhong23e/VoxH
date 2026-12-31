@@ -13,7 +13,8 @@ static class Vendor {
 }
 enum RecognitionMode { Auto, Offline, Cloud, Api }
 enum AppProfile { General, Development, Graphics, Chat, Search, Document }
-enum GlassTheme { Liquid, Frost, Night, Hidden }
+// Numeric values are persisted in options.json.
+enum GlassTheme { Liquid=0, Frost=1, Night=2, Hidden=3, Record=4, Level=5, Track=6, Slim=7 }
 enum Placement { Bottom, Above, Caret, Custom }
 enum CaptureMode { Near, Far }
 // The saved spelling is also the settings label. Parse only on settings changes,
@@ -50,12 +51,14 @@ sealed record Options(
  string CustomUrl="",string CustomModel="",int CustomProtocol=0,bool AutoUpdate=true,
  VoiceAccount[] Accounts=null,string AccountId="",bool CloudFallback=false,string[] Backups=null,
  AppRule[] AppRules=null,bool VoiceCommands=false,string CommandMap="",bool Guided=false,bool QuickPhrases=false,string PhraseMap="", int SpeechLanguage=0,bool LocalServer=false,
- string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=true,bool InnerCommas=false,
+ string ServerUrl="http://127.0.0.1:8000/v1/audio/transcriptions",string ServerModel="whisper-1",bool SpeechCapture=true,string CaptureId="",bool StopOnBackspace=false,bool InnerCommas=false,
  MicPreset[] Devices=null,bool PreviewUpdates=false,bool GitHubUpdates=false,bool CorrectionKey=true,
- string Shortcut="",bool FinishKey=false,bool KeepHistory=false,string ApiUrl="",string ApiModel="whisper-1"){
+ string Shortcut="",bool FinishKey=false,bool KeepHistory=false,string ApiUrl="",string ApiModel="whisper-1",
+ bool LocalFinish=true,bool ApiFinish=false,bool Refraction=true,bool StopOnEnter=true,bool ContinueOnSend=false,bool FollowFields=true){
  [System.Text.Json.Serialization.JsonIgnore]public string RouteApp{get;init;}="";
  [System.Text.Json.Serialization.JsonIgnore]public string AccountWords{get;init;}="";
  public bool English()=>SpeechLanguage==1;
+ public bool BuiltInOffline()=>Mode==RecognitionMode.Offline&&!LocalServer;
  public bool PublicApi()=>Mode==RecognitionMode.Api;
  public bool UseServer()=>PublicApi()||Mode==RecognitionMode.Offline&&LocalServer;
  public bool UsesCloudAccounts()=>Mode is RecognitionMode.Auto or RecognitionMode.Cloud;

@@ -38,6 +38,7 @@ partial class Live {
   if(args.Contains("/compare-sample"))return ModelTrial.Start().GetAwaiter().GetResult();
   if(args.Contains("/v5-test")||args.Contains("/soak-test"))return FiveChecks.Run(args.Contains("/soak-test")).GetAwaiter().GetResult();
   if(args.Contains("/interaction-test"))return InteractionChecks().GetAwaiter().GetResult();
+  if(args.Contains("/finish-playback"))return FinishPlayback.Run().GetAwaiter().GetResult();
   if(args.Contains("/hybrid-test"))return HybridChecks.Run().GetAwaiter().GetResult();
   if(args.Contains("/motion-preview")){ApplicationConfiguration.Initialize();return Indicator.Preview();}
   if(args.Contains("/art"))return Sheet();
@@ -84,7 +85,7 @@ partial class Live {
   Application.Run();listener.Unregister(null);return 0;
  }
  static int Sheet() {
-  using var sample=new Bitmap(1096,590);using var g=Graphics.FromImage(sample);Setup(g);
+  using var sample=new Bitmap(1360,158+144*Indicator.Styles.Length);using var g=Graphics.FromImage(sample);Setup(g);
   g.Clear(C(0x18191b));
   using var logo=Logo(76,true);g.DrawImage(logo,42,30,42,42);
   Art.Text(g,"VoxH",27,new(90,28,88,43),Color.White,true,"Segoe UI");
@@ -92,19 +93,19 @@ partial class Live {
   Art.Text(g,"悬浮栏  /  2 倍预览",17,new(828,27,225,47),C(0xb1b5bd),false,"Microsoft YaHei UI",StringAlignment.Far);
   string[] titles={"连接中","千问云端","本地离线","等你编辑","停止听写","设备异常"};
   Phase[] phases=[Phase.Connecting,Phase.Listening,Phase.Offline,Phase.Editing,Phase.Finishing,Phase.Error];
-  string[] names={"液态玻璃","柔雾白","石墨黑"};
-  for(int k=0;k<6;k++)Art.Text(g,titles[k],17,new(174+k*144,82,144,42),C(0xbec1c8));
-  for(int row=0;row<3;row++){
+  for(int k=0;k<6;k++)Art.Text(g,titles[k],17,new(178+k*190,82,190,42),C(0xbec1c8));
+  for(int row=0;row<Indicator.Styles.Length;row++){
+   var (theme,name)=Indicator.Styles[row];
    int y=132+row*144;
-   using var card=Pill(new(40,y,1016,132),23f);
-   using var backdrop=new LinearGradientBrush(new Rectangle(40,y,1016,132),
+   using var card=Pill(new(40,y,1280,132),23f);
+   using var backdrop=new LinearGradientBrush(new Rectangle(40,y,1280,132),
         C(row==0?0xbad9d1:row==1?0xf5e4db:0x31373f),C(row==0?0x8ca4bf:row==1?0xc3cedb:0x222328),12f);
    g.FillPath(backdrop,card);
-   Art.Text(g,names[row],19,new(44,y,151,132),C(row==2?0xe8ebf0:0x1b252d),true);
+   Art.Text(g,name,19,new(44,y,151,132),C(row>=2?0xe8ebf0:0x1b252d),true);
    for(int k=0;k<6;k++){
-    using var plate=Indicator.Base(2,(GlassTheme)row);
-    using(var f=Graphics.FromImage(plate))Indicator.Content(f,2,1,k==4?.36:.24,phases[k],(GlassTheme)row);
-    g.DrawImageUnscaled(plate,246+k*144-plate.Width/2,y+66-72);
+    using var plate=Indicator.Base(2,theme);
+    using(var f=Graphics.FromImage(plate))Indicator.Content(f,2,1,k==4?.36:.24,phases[k],theme);
+    g.DrawImageUnscaled(plate,273+k*190-plate.Width/2,y+66-72);
    }
   }
   sample.Save("Glass.png",ImageFormat.Png);return 0;

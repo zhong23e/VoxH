@@ -113,15 +113,19 @@ partial class Live {
     if(exiting||sessionLocked||sleeping||epoch!=cancelledStarts||
        active!=null&&(session!=active||active.stopped)||!edges.Accept(pressed,72,stamp))return;
     physicalAction++;DropUndo();
-    Toggle(pressed);
+    Toggle(pressed,stamp);
    }finally{Interlocked.Decrement(ref pendingToggles);}
   });
  }
- void Toggle(nint pressed){
+ void Toggle(nint pressed,uint stamp){
   var action=ShortcutFor(queuedStart!=null,session);
   if(action!=ShortcutAction.Start){
    queuedStart=null;
-   if(session is {stopped:false} currentRun)Cut(currentRun,settle:true,allowUndo:true);
+   if(session is {stopped:false} currentRun){
+    if(action==ShortcutAction.Stop&&pressed==currentRun.window&&currentRun.FinishOnToggle())
+     Recheck(currentRun,0);
+    else Cut(currentRun,settle:true,allowUndo:true);
+   }
    if(action==ShortcutAction.CancelPending)NotifyCancelledStart();
    return;
   }
@@ -129,7 +133,7 @@ partial class Live {
   SafeBeginInvoke(()=>{
    if(queuedStart!=ticket)return;
    queuedStart=null;
-   StartListening(pressed);
+   StartListening(pressed,Math.Min(5000u,unchecked((uint)Environment.TickCount-stamp)));
   });
  }
 }

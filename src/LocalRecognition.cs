@@ -92,43 +92,147 @@ sealed class RecoveryAudio(Options options=null):IDisposable {
  public void Dispose()=>Array.Clear(ring);
 }
 
+// A prepared worker belongs to exactly one dictation. It can load the CPU model
+// before focus is confirmed but has no audio reader, editor or GPU permission.
+sealed partial class Session {
+ LocalWorker prepared;
+ internal int gpuStarts,gpuAccepted,gpuTimeouts,gpuSkipped,gpuRejected,gpuReleases;
+ internal volatile bool gpuReady;
+ internal void PrepareLocal(NextLocal next=null){
+  if(prepared!=null||!CanWrite(this))return;
+  if(cfg.Mode!=RecognitionMode.Offline||cfg.UseServer()){next?.Clear();return;}
+  prepared=next?.Take(this)??new LocalWorker(this,true);
+ }
+ internal LocalWorker TakePreparedLocal()=>Interlocked.Exchange(ref prepared,null);
+ internal void ReleasePreparedLocal()=>TakePreparedLocal()?.Abandon();
+ internal bool ReviewEvent(string line){
+  switch(line){
+   case "gpu:start":gpuStarts++;break;
+   case "gpu:ready":gpuReady=true;break;
+   case "gpu:accepted":gpuAccepted++;break;
+   case "gpu:timeout":gpuTimeouts++;break;
+   case "gpu:skipped":gpuSkipped++;break;
+   case "gpu:rejected":gpuRejected++;break;
+   case "gpu:released":gpuReleases++;break;
+   default:return false;
+  }
+  return true;
+ }
+}
+
+sealed class LocalWorker:IDisposable {
+ readonly ModelJob job=new();
+ readonly CancellationTokenRegistration kill;
+ readonly Task preparation;
+ CancellationTokenRegistration stopMic,stopSession;
+ Session owner;
+ internal readonly Process Process;
+ internal readonly CancellationTokenSource Halt=new();
+ internal LocalWorker(Session session,bool prepare=false):this(session.cfg.Silence,session,prepare){}
+ internal LocalWorker(int silence,Session session=null,bool prepare=true){
+  kill=Halt.Token.Register(job.Dispose);
+  Process=new(){StartInfo=new(Local.Worker,$"Balanced {silence}"){
+   UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
+   StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=Local.OfflineDir
+  }};
+  Process.StartInfo.Environment.Remove("VOXH_QWEN_REVIEW");
+  Process.StartInfo.Environment.Remove("VOXH_GPU_TEST");
+  if(session!=null)Bind(session);
+  if(prepare)preparation=Task.Run(Start);
+ }
+ void Bind(Session session){
+  owner=session;
+  stopSession=session.cancel.Token.Register(Halt.Cancel);
+  stopMic=session.mic.Token.Register(Halt.Cancel);
+  Halt.CancelAfter(6000);
+ }
+ internal bool Claim(Session session){
+  // The initial grant has been sent. Model loading itself may still be
+  // running. No stdout reader or microphone existed in the standby slot.
+  if(owner!=null||!preparation.IsCompletedSuccessfully||Process.HasExited)return false;
+  Bind(session);
+  session.workerId=Process.Id;
+  return true;
+ }
+ void Start(){
+  Halt.Token.ThrowIfCancellationRequested();
+  if(!Process.Start())throw new IOException();
+  if(owner!=null)owner.workerId=Process.Id;
+  job.Attach(Process);
+  Halt.Token.ThrowIfCancellationRequested();
+  var stdin=Process.StandardInput.BaseStream;
+  stdin.WriteByte(0x35);stdin.Flush(); // authorize CPU loading only
+ }
+ internal Task Open(){
+  if(preparation!=null)return preparation;
+  Start();return Task.CompletedTask;
+ }
+ internal void Abandon(){
+  Halt.Cancel();
+  // Do not block the UI while Windows is still starting the process.
+  _=preparation.ContinueWith(t=>{_=t.Exception;Dispose();},TaskScheduler.Default);
+ }
+ public void Dispose(){
+  Halt.Cancel();
+  stopMic.Dispose();stopSession.Dispose();
+  kill.Dispose();job.Dispose();
+  try{
+   if(!Process.HasExited)Process.Kill();
+   // Hard stops close the entire job before the child can send its last status.
+   if(Process.WaitForExit(750)&&owner!=null)owner.gpuReleases=owner.gpuStarts;
+  }catch{}
+  Process.Dispose();Halt.Dispose();
+ }
+}
+
 static class LocalRecognition {
+ internal static byte ReviewMode(Session session,RecoveryAudio replay,EditorTarget destination=null){
+  var t=destination??session.target;
+  if(replay!=null||session.cfg.Mode!=RecognitionMode.Offline||session.cfg.UseServer()||t==null||
+    session.cfg.VoiceCommands||session.cfg.QuickPhrases||session.restrictedInput)return 0;
+  return (byte)(t.Fallback||t.Search||t.ClawChat||session.cfg.Profile==AppProfile.Search?2:1);
+ }
+ internal static bool Deliverable(string result,JsonNode sentence,bool replay)=>
+    !string.IsNullOrEmpty(result)||!replay&&result==""&&(bool?)sentence["sentence_end"]==true&&
+    (bool?)sentence["withdrawn"]==true;
  public static async Task Run(Session session,ChannelReader<byte[]> input,RecoveryAudio replay,Action<string,int,bool> emit){
   var ct=session.cancel.Token;
   ct.ThrowIfCancellationRequested();
   if(!Local.Available())throw new LocalFailure("离线模型缺失，请检查程序目录下的 Offline 文件夹。");
-  using var job=new ModelJob();
-  using var proc=new Process{StartInfo=new(Local.Worker,$"Balanced {session.cfg.Silence}"){
-   UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,
-   StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=Local.OfflineDir
-  }};
+  using var worker=session.TakePreparedLocal()??new LocalWorker(session);
+  var proc=worker.Process;
+  var halt=worker.Halt;
+  var token=halt.Token;
   session.offline=true;
   var memory=replay?.Remaining()??Array.Empty<byte>();
   var textState=new StreamText(session.cfg){Command=session.Command};
-  using var halt=CancellationTokenSource.CreateLinkedTokenSource(ct);
-  var token=halt.Token;
-  bool started=false;
   Task tx=null;
   try{
-   if(!proc.Start())throw new IOException();
-   started=true;
-   session.workerId=proc.Id;
-   job.Attach(proc);
-   using var kill=token.Register(job.Dispose);
-   // Closing capture ends inference immediately, including during model load.
-   using var end=session.mic.Token.Register(halt.Cancel);
-   halt.CancelAfter(6000);
+   await worker.Open().ConfigureAwait(false);
    var stdin=proc.StandardInput.BaseStream;
    token.ThrowIfCancellationRequested();
-   stdin.WriteByte(0x33);stdin.Flush();
+   // Final editor and app-specific voice rules are known only after focus confirmation.
+   stdin.WriteByte(ReviewMode(session,replay));stdin.Flush();
    async Task Pump(){
+    // 0x35 adds a little-endian PCM length. Zero is an ordered message
+    // break, including when review or model startup is still in progress.
+    var frame=new byte[Audio.FrameBytes+2];
+    async ValueTask WritePacket(ReadOnlyMemory<byte> audio){
+     do{
+      int n=Math.Min(Audio.FrameBytes,audio.Length);
+      System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(frame,(ushort)n);
+      audio[..n].CopyTo(frame.AsMemory(2));
+      await stdin.WriteAsync(frame.AsMemory(0,n+2),token);
+      audio=audio[n..];
+     }while(!audio.IsEmpty);
+    }
     try{
-     if(memory.Length>0)await stdin.WriteAsync(memory,token);
+     if(memory.Length>0)await WritePacket(memory);
      await foreach(var chunk in input.ReadAllAsync(token)){
       token.ThrowIfCancellationRequested();
-      await stdin.WriteAsync(chunk,token);
+      if(chunk.Length!=0||ReferenceEquals(chunk,Session.MessageBreak))await WritePacket(chunk);
      }
-    }finally{stdin.Close();}
+    }finally{Array.Clear(frame);stdin.Close();}
    }
    tx=Task.Run(Pump);
    var stdout=proc.StandardOutput;
@@ -140,6 +244,14 @@ static class LocalRecognition {
      continue;
     }
     if(line=="done"){done=true;break;}
+    if(line=="turn"){
+     textState=new StreamText(session.cfg){Command=session.Command};
+     replay=null;
+     session.outputMessage++;
+     continue;
+    }
+    if(session.ReviewEvent(line))continue;
+    if(!session.IsCurrentMessage(session.outputMessage))continue;
     var sentence=JsonNode.Parse(line);
     var raw=(string)sentence["text"]??"";
     sentence["text"]=System.Text.RegularExpressions.Regex.Replace(raw,@"(?<=[，。？！、：；]) +(?=[\u4e00-\u9fff])","");
@@ -147,7 +259,7 @@ static class LocalRecognition {
     if(local==null)continue;
     bool final=(bool?)sentence["sentence_end"]==true;
     string result=replay==null?local:replay.Merge(local,final||local.Length>=replay.Latest.Length-replay.Confirmed.Length+2);
-    if(!string.IsNullOrEmpty(result)&&!token.IsCancellationRequested&&!session.mic.IsCancellationRequested){
+    if(Deliverable(result,sentence,replay!=null)&&!token.IsCancellationRequested&&!session.mic.IsCancellationRequested){
      if(session.heard==0)session.heard=Math.Max(1,session.clock.ElapsedMilliseconds);
      emit(result,1_000_000+((int?)sentence["sentence_id"]??0),final);
     }
@@ -159,10 +271,7 @@ static class LocalRecognition {
   }catch(LocalFailure){throw;}
    catch{throw new LocalFailure("离线模型未能完成识别，已保留写入的文字。");}
   finally{
-   halt.Cancel();job.Dispose();
-   if(started) {
-    try{if(!proc.HasExited)proc.Kill();proc.WaitForExit(750);}catch{}
-   }
+   halt.Cancel();
    if(tx!=null)try{await tx;}catch{}
    Array.Clear(memory);
   }

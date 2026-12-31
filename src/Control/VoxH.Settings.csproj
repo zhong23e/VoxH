@@ -32,7 +32,8 @@
     <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
-    <Compile Include="../GitHubReleases.cs;../Language.cs;../LocalEndpoint.cs;../Profiles.cs;../ServiceSpec.cs;../VoiceActions.cs;../CaptureTools.cs;../SpeechCapture.cs;../MicSample.cs;../Art.cs;../Capsule.cs;../Bridge.cs;../Cue.cs;../DictationText.cs;../Indicator.cs;../Lens.cs;../Local.cs;../Meter.cs;../Metrics.cs;../Startup.cs;../Vp.cs"/>
+    <Compile Include="../GitHubReleases.cs;../Language.cs;../LocalEndpoint.cs;../Profiles.cs;../ServiceSpec.cs;../VoiceActions.cs;../CaptureTools.cs;../SpeechCapture.cs;../MicSample.cs;../Art.cs;../Capsule.cs;../CapsuleStyles.cs;../Bridge.cs;../Cue.cs;../DictationText.cs;../Indicator.cs;../Lens.cs;../Refraction.cs;../Local.cs;../Meter.cs;../Metrics.cs;../Startup.cs;../Vp.cs"/>
+    <EmbeddedResource Include="../../validation/fixture.pcm" LogicalName="VoxH.sample"/>
     <EmbeddedResource Include="soundfield.js" LogicalName="VoxH.soundfield.js"/>
     <EmbeddedResource Include="five.js" LogicalName="VoxH.five.js"/>
     <EmbeddedResource Include="features.js" LogicalName="VoxH.features.js"/>

@@ -55,6 +55,43 @@ static class PlaybackChecks {
             deleting.Receive(deleting,"做一下测试测试然后",1,true);
             check("two manual backspaces ignore late same-sentence echo",deleting.PlanOutput(deleting,Environment.TickCount64+1800) is {erase:0,add:"然后"});
         }
+        Session ReplaceWord(){
+            var host=new Session(options with{StopOnBackspace=false}){target=imeField with{Composing=false}};
+            host.Receive(host,"做测试",1);
+            host.Wrote("做测试",0,"做测试",Environment.TickCount64);
+            foreach(int key in new[]{8,8,65,66}){host.BeforeKey(key,false);host.Protect();}
+            return host;
+        }
+        using(var typed=ReplaceWord()){
+            typed.Receive(typed,"做测试测试继序",1,true);
+            var plan=typed.PlanOutput(typed,Environment.TickCount64+350);
+            check("typed replacement keeps backspace echo protection",plan is {erase:0,add:"继序"});
+            if(plan is {} append)typed.Wrote(append.text,append.erase,append.add,Environment.TickCount64);
+            typed.Receive(typed,"做测试测试继续",1,true);
+            check("only new dictation after the typed replacement can be corrected",
+                typed.edit.Editable==2&&typed.PlanOutput(typed,Environment.TickCount64+700) is {erase:1,add:"续"});
+        }
+        using(var shrink=ReplaceWord()){
+            bool quiet=true;
+            foreach(string packet in new[]{"做测","做","做测"}){
+                shrink.Receive(shrink,packet,1,true);
+                quiet&=shrink.PlanOutput(shrink,Environment.TickCount64+350)==null;
+            }
+            shrink.Receive(shrink,"做测试然后",1,true);
+            check("retracted deleted word stays suppressed across partial restoration",
+                quiet&&shrink.PlanOutput(shrink,Environment.TickCount64+700) is {erase:0,add:"然后"});
+        }
+        using(var spoken=ReplaceWord()){
+            spoken.meter.LastVoice=200;
+            spoken.Receive(spoken,"做测试测试",1,true);
+            check("fresh speech may repeat the corrected word in the same sentence",
+                spoken.PlanOutput(spoken,Environment.TickCount64+350) is {erase:0,add:"测试"});
+        }
+        using(var expired=ReplaceWord()){
+            expired.Receive(expired,"做测试测试",1,true);
+            check("deletion protection expires without another key",
+                expired.PlanOutput(expired,Environment.TickCount64+4000) is {erase:0,add:"测试"});
+        }
         using(var repeat=new Session(options){target=imeField with{Composing=false}}){
             repeat.Receive(repeat,"非常好",1,true);
             repeat.Wrote("非常好",0,"非常好",Environment.TickCount64);

@@ -9,7 +9,7 @@ partial class Live {
   public bool Recent(uint now)=>unchecked(now-Time)<=30000;
   public bool Continuing(nint window,int pid,Rectangle view,uint dpi,uint now)=>LastWrite is {} last&&
       last.Window==(int)window&&last.Pid==pid&&last.View==view&&last.Dpi==dpi&&unchecked(now-last.Time)<=60000;
-  // An Enter after a real write ends that session. Carry only the verified
+  // When Enter ends a session after a real write, carry only the verified
   // location into the next probe, never the text or the old session identity.
   public ChatClick AfterSend(nint window,uint now){
    if(LastWrite is not {} last||window==0||last.Window!=(int)window||
@@ -31,6 +31,13 @@ partial class Live {
   if(key==13&&!injected&&!altOrWin&&!shift)return click.AfterSend(front,now);
   return LeavesChat(key,ctrl||altOrWin,shift)?null:click;
  }
+ static bool OnSendArrow(ChatClick click,Point point,nint window,uint now){
+  if(click?.LastWrite is not {} last||last.Dpi<=0||last.Window!=(int)window||
+     unchecked(now-last.Time)>60000||click.Submitted)return false;
+  double scale=last.Dpi/96d;
+  return Math.Abs(last.View.Right-point.X-38*scale)<=10*scale&&
+         Math.Abs(last.View.Bottom-point.Y-30*scale)<=10*scale;
+ }
  internal sealed class ChatPress {
   nint view;
   Point origin;
@@ -48,9 +55,8 @@ partial class Live {
    if(Math.Abs(pt.X-origin.X)>tolerance||Math.Abs(pt.Y-origin.Y)>tolerance)return null;
    if(previous?.LastWrite is {} last&&last.Dpi==dpi){
     // Only the send arrow, never the adjacent menu/emoji buttons.
-    bool OnArrow(Point p)=>Math.Abs(last.View.Right-p.X-38*dpi/96d)<=10*dpi/96d&&
-                          Math.Abs(last.View.Bottom-p.Y-30*dpi/96d)<=10*dpi/96d;
-    if(OnArrow(origin)&&OnArrow(pt))return previous.AfterSend(last.Window,time);
+    if(OnSendArrow(previous,origin,last.Window,time)&&OnSendArrow(previous,pt,last.Window,time))
+     return previous.AfterSend(last.Window,time);
    }
    return new(h,pt,time,beam||text,previous?.LastWrite);
   }
@@ -81,8 +87,10 @@ partial class Live {
     // may arrive after the original window is already active again.
     var active=engine?.session;
     var front=GetForegroundWindow();
-    if(active is {started:true,stopped:false}&&(h!=active.window||front!=active.window))
-     PauseForFocus(active);
+    if(active is {started:true,stopped:false}&&(h!=active.window||front!=active.window)){
+     if(active.choosing!=null)engine.Cut(active,reason:RunEnd.Focus);
+     else PauseForFocus(active);
+    }
     if(ForgetChatWindow(owner,h,front,active)){chatClick=null;press.Clear();owner=0;}
     return;
    }
@@ -148,12 +156,24 @@ sealed partial record EditorTarget {
  internal static EditorTarget ReadChat(nint window,nint focus,int pid,Point caret,Live.ChatClick click,bool starting){
   if(!FlutterView(focus)||WindowClass(window)!="FLUTTER_RUNNER_WIN32_WINDOW"||
      GetAncestor(focus,2)!=window||NativeBlocked(window,focus)||!GetWindowRect(focus,out var rect))return null;
-  var el=Client.GetFocusedElementBuildCache(Cache);
-  if(UnsafeElement(el)||el.CachedControlType!=UIA_PaneControlTypeId||el.CurrentProcessId!=pid||
-     Available(el,UIA_IsValuePatternAvailablePropertyId))return null;
+  var view=Rect(rect);
+  var el=SharedEditor(Client.GetFocusedElementBuildCache(Cache),focus);
+  if(el==null||el.CurrentProcessId!=pid)return null;
   var native=el.CurrentNativeWindowHandle;
-  if(native!=0?native!=focus:Rect(el.CachedBoundingRectangle)!=Rect(rect))return null;
-  return ChatIdentity(window,pid,Rect(rect),GetDpiForWindow(focus),caret,click,starting,unchecked((uint)Environment.TickCount));
+  if(native!=0&&native!=focus)return null;
+  var editor=FromCached(el);
+  if(editor==null)return null;
+  return ChatIdentity(window,pid,view,GetDpiForWindow(focus),caret,click,starting,unchecked((uint)Environment.TickCount),editor);
+ }
+ // A click identifies the message area, not an editable control. Rebind a
+ // verified UIA editor on each check, retaining its runtime ID across multiline
+ // expansion. A replacement at the same location must stop the old session.
+ internal static EditorTarget BindChatEditor(EditorTarget region,Rectangle view,Live.ChatClick click,EditorTarget editor){
+  if(region is not {ClawChat:true}||!region.MatchesClick(click)||
+     editor is not {Selected:false,Composing:false,Search:false,Fallback:false,Id.Length:>0}||
+     editor.Bounds==view||!view.Contains(editor.Bounds)||!editor.Bounds.Contains(click.Point)||
+     !region.Bounds.IntersectsWith(editor.Bounds))return null;
+  return region with{Id=[..region.Id,..editor.Id],Bounds=editor.Bounds};
  }
  // Relative to FLUTTERVIEW in device-independent pixels. Keep the search
  // field, conversation list and right-hand action buttons out of the box.
@@ -164,7 +184,8 @@ sealed partial record EditorTarget {
   int bottom=view.Bottom-pt.Y;
   return view.Height>=Px(300)&&pt.X>=view.Left+Px(398)&&pt.X<view.Right-Px(142)&&bottom>=Px(8)&&bottom<=Px(52);
  }
- internal static EditorTarget ChatIdentity(nint window,int pid,Rectangle view,uint dpi,Point caret,Live.ChatClick click,bool starting,uint now){
+ internal static EditorTarget ChatIdentity(nint window,int pid,Rectangle view,uint dpi,Point caret,Live.ChatClick click,bool starting,uint now,
+    EditorTarget editor=null){
   if(window==0||pid<=0||click==null||click.View==0||!InChatRow(view,dpi,click.Point))return null;
   int Px(int n)=>(int)Math.Round(n*dpi/96d);
   var box=Rectangle.FromLTRB(view.Left+Px(398),view.Bottom-Px(145),view.Right-Px(142),view.Bottom-Px(4));
@@ -175,9 +196,12 @@ sealed partial record EditorTarget {
   bool continuing=click.Continuing(window,pid,view,dpi,now);
   if(click.Submitted&&!continuing)return null;
   if(caret.IsEmpty){
-   if(fromBottom<Px(12)||fromBottom>Px(48)||!continuing&&(!click.TextCursor||starting&&!click.Recent(now)))return null;
+   // Flutter sometimes supplies neither an IME marker nor an I-beam. The same
+   // recent click must then be inside the verified focused control itself.
+   if(fromBottom<Px(12)||fromBottom>Px(48)||!continuing&&((!click.TextCursor&&editor==null)||starting&&!click.Recent(now)))return null;
   }else if(!box.Contains(position)||starting&&!continuing&&view.Bottom-position.Y>Px(80))return null;
-  return new([-26,pid,(int)window,(int)click.View,(int)click.Time,view.X,view.Y,view.Width,view.Height,(int)dpi],
+  var region=new EditorTarget([-26,pid,(int)window,(int)click.View,(int)click.Time,view.X,view.Y,view.Width,view.Height,(int)dpi],
      box,Fallback:true);
+  return editor==null?region:BindChatEditor(region,view,click,editor);
  }
 }

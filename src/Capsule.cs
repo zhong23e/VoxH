@@ -47,12 +47,13 @@ partial class Indicator {
     Grip grip;
     public bool Dragging=>grip!=null;
     internal Action<CapsulePosition> Dropped {get;set;}
-    internal static bool OnPill(Point pt,Point top,float s){
-        double x=(pt.X-top.X)/s-X,y=(pt.Y-top.Y)/s-Y,r=H/2d;
-        double dx=x-Math.Clamp(x,r,W-r),dy=y-r;
+    internal static bool OnPill(Point pt,Point top,float s,float width=W,GlassTheme theme=GlassTheme.Liquid,bool label=false){
+        float height=BodyHeight(theme,label);
+        double x=(pt.X-top.X)/s-X,y=(pt.Y-top.Y)/s-Y-(H-height)*.5,r=Radius(theme,height);
+        double dx=x-Math.Clamp(x,r,width-r),dy=y-Math.Clamp(y,r,height-r);
         return dx*dx+dy*dy<=r*r;
     }
-    bool Hover(Point p)=>plate!=null&&!closing&&OnPill(p,at,scale);
+    bool Hover(Point p)=>plate!=null&&!closing&&OnPill(p,at,scale,plate.Width/scale-2*X,cfg.Theme,caption!=null);
     internal bool DragMessage(int msg,Point pt){
         if(msg==0x201){
             if(!Visible||!Hover(pt)||Dropped==null)return false;
@@ -75,7 +76,7 @@ partial class Indicator {
         if(drag.Released)grip=null;
         if(!drag.Moved)return;
         var screen=Screen.FromPoint(drag.Last);
-        var area=screen.WorkingArea;
+        var area=workArea=screen.WorkingArea;
         at=destination=Within(area,drag.Proposed,plate.Size);
         moving=false;resting=false;
         if(drag.Released){

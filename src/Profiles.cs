@@ -14,7 +14,7 @@ sealed record VoiceAccount(string Id,string Name,CloudVendor Vendor,bool Streami
     public bool SameTarget(VoiceAccount other)=>other!=null&&Id==other.Id&&Vendor==other.Vendor&&
         (Vendor!=CloudVendor.Custom||Apply(new()).Binding()==other.Apply(new()).Binding());
 }
-sealed record AppRule(string Process,string Mode="auto",string Words="",bool Enabled=true,string Style="inherit",string Route="");
+sealed record AppRule(string Process,string Mode="auto",string Words="",bool Enabled=true,string Style="inherit",string Route="",string Input="inherit");
 static class Profiles {
     public static VoiceAccount[] List(Options o)=>o.Accounts??[];
     public static string Id(Options o)=>string.IsNullOrEmpty(o.AccountId)?((int)o.Provider).ToString():o.AccountId;
@@ -111,6 +111,14 @@ static class Profiles {
     // which also turns off universal input, so dictation itself keeps working there.
     static bool TerminalHost(string app)=>app.ToLowerInvariant() is "alacritty" or "wezterm-gui" or "putty" or "mintty" or "openconsole";
     public static bool NoVoiceActions(string app)=>SensitiveHost(app)||TerminalHost(app);
+    internal static Options InputHabits(Options cfg,string app){
+        var habits=Rule(cfg,app)?.Input switch{
+            "single"=>cfg with{StopOnEnter=true,ContinueOnSend=false,FollowFields=false},
+            "continuous"=>cfg with{StopOnEnter=false,StopOnBackspace=false,ContinueOnSend=true,FollowFields=true},
+            _=>cfg
+        };
+        return NoVoiceActions(app)?habits with{StopOnEnter=true,ContinueOnSend=false,FollowFields=false}:habits;
+    }
     static bool Shaped(AppRule r)=>r!=null&&!string.IsNullOrWhiteSpace(r.Process)&&r.Process.Length<=100&&r.Process.Trim()==r.Process&&
         !r.Process.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)&&
         r.Process.IndexOfAny(Path.GetInvalidFileNameChars())<0&&r.Style is ("inherit" or "plain" or "chat" or "code" or "document" or "search")&&r.Mode is "block" or "auto" or "strict" or "compat";
@@ -119,7 +127,7 @@ static class Profiles {
         MicPreset.Validate(o.Devices);
         var apps=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var r in o.AppRules??[]){
-            if(!Shaped(r)||!apps.Add(r.Process)||!RouteExists(o,r.Route)||r.Words==null)throw new FormatException("应用名重复、账号不存在或模式无效。请检查应用规则。");
+            if(!Shaped(r)||r.Input is not ("inherit" or "single" or "continuous")||!apps.Add(r.Process)||!RouteExists(o,r.Route)||r.Words==null)throw new FormatException("应用名重复、账号不存在或模式无效。请检查应用规则。");
             _=new Lexicon(new(Words:r.Words??""));
         }
     }
@@ -131,6 +139,7 @@ static class Profiles {
             var r=original with{Process=original.Process?.Trim(),Words=original.Words??""};
             if(r.Process?.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)==true)r=r with{Process=r.Process[..^4]};
             if(!Shaped(r with{Style="inherit",Mode="auto"}))continue;
+            if(r.Input is not ("inherit" or "single" or "continuous"))r=r with{Input="inherit"};
             if(!Shaped(r with{Style="inherit"}))r=r with{Mode="block"};
             if(!Shaped(r))r=r with{Style="inherit"};
             if(!RouteExists(o,r.Route))r=r with{Route="",Mode="block"};

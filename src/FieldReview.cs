@@ -47,27 +47,36 @@ partial class Live {
   bool universal=Profiles.Compatible(Local.Current,app)&&(!sensitive||compat);
   return FocusAcquisition.Find(valid,
     ()=>GetForegroundWindow()==window?(universal?TargetFocusOrWindow(window):TargetFocus()):0,
-    (h,n)=>{
+    (h,n,reject)=>{
      if(kugou&&universal&&window==h&&EditorTarget.IsKuGouWindow(h))return KuGouField(window,h);
      // Probe the clicked Flutter view before a generic UIA descendant
      // search can exhaust the budget during a composer redraw.
-     if(universal&&ClawHost(app)&&chatClick?.View==h&&ChatField(window,h,true) is {} chat)return chat;
+     if(universal&&ClawHost(app)&&chatClick is {} click&&click.View==h&&EditorTarget.InChatRow(h,click.Point)){
+      // During a Flutter redraw the HWND can persist while the actual message
+      // field vanishes. Never silently turn a clicked composer into generic input.
+      var chat=ChatField(window,h,true);
+      if(chat==null&&n>=5&&timer.ElapsedMilliseconds>=800&&EditorTarget.IsHardBlocked(window,h))reject();
+      return chat;
+     }
      Action<int[]> hint=prepare!=null&&n==1&&!sensitive&&!compat?id=>prepare(h,id):null;
      var exact=EditorTarget.Read(caret,h,n,writableHint:hint);
      if(exact!=null||!universal)return exact;
-     if(ClawHost(app)||kugou)return null;
+     if(ClawHost(app)||kugou){
+      if(n>=5&&timer.ElapsedMilliseconds>=350&&EditorTarget.IsHardBlocked(window,h))reject();
+      return null;
+     }
      // A newly activated Chromium window can still report the old document
      // or a toolbar button. Retry without starting capture on that element.
      if(codex)return n>=3&&timer.ElapsedMilliseconds>=320?ComposerField(window,h):null;
      if(compat||KnownEditor(app)||EditorTarget.IsFastFallback(window,h)){
       if(n>=(previousCompat?2:3)&&timer.ElapsedMilliseconds>=(previousCompat?12:60)){
        var target=EditorTarget.TryFallback(window,h);
-       if(target==null&&n>=5&&timer.ElapsedMilliseconds>=350&&EditorTarget.IsHardBlocked(window,h))denied();
+       if(target==null&&n>=5&&timer.ElapsedMilliseconds>=350&&EditorTarget.IsHardBlocked(window,h))reject();
        return target;
       }
      }
      return null;
-    },token,FieldBudget(app));
+    },token,FieldBudget(app),denied);
  }
  // Pump WinEvents during the switch to the target. No recognition session,
  // test keystrokes, low-level input hooks or saved report.

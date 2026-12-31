@@ -3,7 +3,17 @@ using System.Text.Json.Nodes;
 using System.Security.Cryptography;
 using System.Text;
 
+sealed class ApiBacklog : IOException {}
+
 static class LocalEndpoint {
+    // Notify the recorder only after the entire multipart body has been handed
+    // to the transport. A response can arrive much later than the upload.
+    sealed class Upload(Action uploaded):MultipartFormDataContent {
+        protected override async Task SerializeToStreamAsync(Stream stream,System.Net.TransportContext context,CancellationToken ct){
+            await base.SerializeToStreamAsync(stream,context,ct);
+            uploaded();
+        }
+    }
     internal static byte[] Wave(ReadOnlySpan<byte> pcm){
         using var data=new MemoryStream(pcm.Length+44);
         using var w=new BinaryWriter(data);
@@ -11,13 +21,14 @@ static class LocalEndpoint {
         w.Write((short)1);w.Write((short)1);w.Write(16000);w.Write(32000);w.Write((short)2);w.Write((short)16);
         w.Write("data"u8);w.Write(pcm.Length);w.Write(pcm);return data.ToArray();
     }
-    internal static async Task<string> Request(HttpClient client,Options o,string key,byte[] wav,CancellationToken ct){
+    internal static async Task<string> Request(HttpClient client,Options o,string key,byte[] wav,CancellationToken ct,Action uploaded=null){
+        ct.ThrowIfCancellationRequested();
         using var req=new HttpRequestMessage(HttpMethod.Post,Validate(o));
         if(!string.IsNullOrEmpty(key)){
             CheckKey(o,key);
             req.Headers.Authorization=new("Bearer",key);
         }
-        var data=new MultipartFormDataContent();req.Content=data;
+        var data=uploaded==null?new MultipartFormDataContent():new Upload(uploaded);req.Content=data;
         var file=new ByteArrayContent(wav);file.Headers.ContentType=new("audio/wav");
         data.Add(file,"file","speech.wav");
         data.Add(new StringContent(Model(o)),"model");
@@ -31,11 +42,12 @@ static class LocalEndpoint {
         return text.Trim();
     }
     internal static string Failure(Exception error,bool api=false)=>api?error switch {
+        ApiBacklog=>"公网 API 处理积压，已停止听写并保留已写入的文字。",
         CryptographicException=>"公网地址或模型已变更，请重新填写或移除 API Key。",
         HttpRequestException{StatusCode:System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden}=>"公网 API 拒绝访问，请检查 API Key 和权限。",
         HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests}=>"公网 API 限流或额度不足。",
         HttpRequestException{StatusCode:null}=>"无法连接公网 API，请检查网络、地址和证书。",
-        OperationCanceledException=>"公网 API 请求超时。",
+        OperationCanceledException or TimeoutException or HttpRequestException{StatusCode:System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.GatewayTimeout}=>"公网 API 请求超时。",
         ArgumentException e=>e.Message,
         HttpRequestException=>"公网 API 拒绝转写，请检查端点、模型和额度。",
         _=>"请使用兼容音频转写的 API，返回 JSON 的 text 字段。"

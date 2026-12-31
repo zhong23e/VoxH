@@ -3,6 +3,7 @@ static class UiaIds {
     public const int UIA_AutomationIdPropertyId=30011;
     public const int UIA_AriaRolePropertyId=30101;
     public const int UIA_BoundingRectanglePropertyId=30001;
+    public const int UIA_ButtonControlTypeId=50000;
     public const int UIA_ComboBoxControlTypeId=50003;
     public const int UIA_ControlTypePropertyId=30003;
     public const int UIA_CustomControlTypeId=50025;

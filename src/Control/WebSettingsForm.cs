@@ -12,6 +12,27 @@ sealed partial class WebSettingsForm : Form {
     bool guideVisible;
     bool loadingEmbeddedPage;
     string embedded;
+    // Use the native renderer so these always match the actual floating overlay.
+    static string CapsuleOptions(){
+        var buttons=new StringBuilder();
+        foreach(var (theme,label) in Indicator.Styles.OrderByDescending(t=>Indicator.Styled(t.Theme))){
+            const int scale=2;
+            var size=Indicator.FaceSize(theme);
+            using var bitmap=Indicator.Base(scale,theme);
+            using(var g=Graphics.FromImage(bitmap))
+                Indicator.Content(g,scale,1,.24,Phase.Listening,theme);
+            using var png=new MemoryStream();
+            bitmap.Save(png,System.Drawing.Imaging.ImageFormat.Png);
+            string image=Convert.ToBase64String(png.GetBuffer(),0,(int)png.Length);
+            buttons.Append($"""
+                <button class="capsule-opt" type="button" data-capsule="{(int)theme}" data-width="{size.Width}" data-height="{size.Height}">
+                  <span class="capsule-stage" aria-hidden="true"><img alt="" draggable="false" width="{bitmap.Width/scale}" height="{bitmap.Height/scale}" src="data:image/png;base64,{image}"></span>
+                  <span>{label}</span>
+                </button>
+                """);
+        }
+        return buttons.ToString();
+    }
     void LoadPage(){
         loadingEmbeddedPage=true;
         using var code=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH.five.js"),Encoding.UTF8);
@@ -35,6 +56,7 @@ sealed partial class WebSettingsForm : Form {
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     TaskCompletionSource<bool> webReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<bool> renderStepDone;
+    TaskCompletionSource<JsonNode> renderSave;
     Indicator previewBar;
     bool playing;
     string uiTheme;
@@ -193,7 +215,7 @@ sealed partial class WebSettingsForm : Form {
                 using var a=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("VoxH."+name),Encoding.UTF8);
                 return a.ReadToEnd();
             }
-            embedded=reader.ReadToEnd().Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js"));
+            embedded=reader.ReadToEnd().Replace("<!--capsule-options-->",CapsuleOptions()).Replace("/*welcome-styles*/",Asset("welcome.css")).Replace("/*features*/",Asset("soundfield.js")+"\n"+Asset("features.js"));
             LoadPage();
 
             if (renderMode) {
@@ -374,6 +396,7 @@ sealed partial class WebSettingsForm : Form {
     static object ToOptionsDto(Options o) => new {
         devices=o.Devices??[],previewUpdates=o.PreviewUpdates,gitHubUpdates=o.GitHubUpdates,correctionKey=o.CorrectionKey,
         shortcut=o.Shortcut,finishKey=o.FinishKey,keepHistory=o.KeepHistory,
+        localFinish=o.LocalFinish,apiFinish=o.ApiFinish,
         accounts=Profiles.List(o),accountId=o.AccountId,backups=o.Backups??[],cloudFallback=o.CloudFallback,
         appRules=o.AppRules??[],voiceCommands=o.VoiceCommands,commandMap=o.CommandMap,quickPhrases=o.QuickPhrases,phraseMap=o.PhraseMap,
         speechLanguage=o.SpeechLanguage,localServer=o.LocalServer,serverUrl=o.ServerUrl,serverModel=o.ServerModel,apiUrl=o.ApiUrl,apiModel=o.ApiModel,
@@ -386,7 +409,7 @@ sealed partial class WebSettingsForm : Form {
         offsetY = o.OffsetY,
         volume = o.Volume,
         softCue = o.SoftCue,
-        motion = o.Motion,
+        motion = o.Motion, refraction = o.Refraction,
         compact = o.Compact,
         innerCommas = o.InnerCommas,
         commas = o.Commas,
@@ -411,7 +434,10 @@ sealed partial class WebSettingsForm : Form {
         captureId=o.CaptureId,
         speechCapture = o.SpeechCapture,
         smartApps = o.SmartApps,
+        stopOnEnter = o.StopOnEnter,
         stopOnBackspace = o.StopOnBackspace,
+        continueOnSend = o.ContinueOnSend,
+        followFields = o.FollowFields,
         learn = o.Learn,
         gameMode = o.GameMode,
         retryMic = o.RetryMic,
@@ -435,6 +461,7 @@ sealed partial class WebSettingsForm : Form {
         return new Options(
             SpeechLanguage:I("speechLanguage",o.SpeechLanguage),LocalServer:B("localServer",o.LocalServer),
             ApiUrl:S("apiUrl",o.ApiUrl),ApiModel:S("apiModel",o.ApiModel),
+            LocalFinish:B("localFinish",o.LocalFinish),ApiFinish:B("apiFinish",o.ApiFinish),
             ServerUrl:S("serverUrl",o.ServerUrl),ServerModel:S("serverModel",o.ServerModel),
             Devices:node?["devices"]?.Deserialize<MicPreset[]>(JsonOpts)??o.Devices,
             PreviewUpdates:B("previewUpdates",o.PreviewUpdates),GitHubUpdates:B("gitHubUpdates",o.GitHubUpdates),CorrectionKey:B("correctionKey",o.CorrectionKey),
@@ -453,7 +480,7 @@ sealed partial class WebSettingsForm : Form {
             OffsetY: I("offsetY", o.OffsetY),
             Volume: I("volume", o.Volume),
             SoftCue: B("softCue", o.SoftCue),
-            Motion: B("motion", o.Motion),
+            Motion: B("motion", o.Motion), Refraction: B("refraction", o.Refraction),
             Compact: B("compact", o.Compact),
             InnerCommas: B("innerCommas",o.InnerCommas),
             Commas: B("commas", o.Commas),
@@ -478,7 +505,10 @@ sealed partial class WebSettingsForm : Form {
             CaptureId:S("captureId",o.CaptureId),
             SpeechCapture: B("speechCapture", o.SpeechCapture),
             SmartApps: B("smartApps", o.SmartApps),
+            StopOnEnter: B("stopOnEnter", o.StopOnEnter),
             StopOnBackspace: B("stopOnBackspace", o.StopOnBackspace),
+            ContinueOnSend: B("continueOnSend", o.ContinueOnSend),
+            FollowFields: B("followFields", o.FollowFields),
             Learn: B("learn", o.Learn),
             GameMode: B("gameMode", o.GameMode),
             RetryMic: B("retryMic", o.RetryMic),
@@ -644,9 +674,10 @@ sealed partial class WebSettingsForm : Form {
             Cue.Play(true, cfg);
             int anchorW = Math.Max(260, ClientSize.Width - 260);
             var anchor = new Rectangle(PointToScreen(new Point(220, Math.Max(120, ClientSize.Height - 136))), new Size(anchorW, 45));
-            view.Start(Handle, cfg, meter, anchor);
+            view.Start(Handle, cfg, meter, anchor, allowLens:!renderMode);
             for (int i = 0; i < 34 && !IsDisposed && playing; i++) {
                 meter.Level = (float)(0.58 + 0.42 * Math.Sin(i * 0.67));
+                if(cfg.Theme==GlassTheme.Record)meter.Bytes=i*78*32;
                 if (i == 5) view.State(Phase.Listening);
                 if (i == 15) view.State(Phase.Offline);
                 if (i == 22) view.State(Phase.Editing);
@@ -673,7 +704,10 @@ sealed partial class WebSettingsForm : Form {
     }
 
     void HandleSave(JsonNode root) {
-        if (renderMode) return;
+        if (renderMode) {
+            renderSave?.TrySetResult(root["options"]);
+            return;
+        }
         try {
             bool positionEdited = root["positionEdited"]?.GetValue<bool>() ?? false;
             bool startup = root["startup"]?.GetValue<bool>() ?? Startup.Enabled;
@@ -860,17 +894,33 @@ sealed partial class WebSettingsForm : Form {
         for (int i = 0; i < 6; i++) {
             await Capture($"Settings-Dark-{i}.png", "dark", i);
         }
+        if(await Frame(Language.T("""
+            (()=>{
+              const el=id=>document.getElementById(id);
+              for(const [key,label,initial,hint,normal,changed] of [
+                ["stopOnEnter","回车结束听写",true,"enter","停止听写，回车照常生效","在原输入框继续听写"],
+                ["stopOnBackspace","退格结束听写",false,"back","删除并继续听写","删除并停止听写"],
+                ["continueOnSend","点击发送后继续听写",false,"send","停止听写","确认发送按钮和原输入框后继续"],
+                ["followFields","切换输入框后继续听写",true,"field","同窗口内确认新输入框后继续","切换输入框时停止听写"]
+              ]){
+                const toggle=el("sw-"+key);
+                const matches=(on,text)=>toggle.getAttribute("aria-checked")===String(on)&&
+                  el(hint+"-hint").textContent===text&&el("sw-learn").disabled===(key==="stopOnBackspace"&&on);
+                if(toggle.getAttribute("aria-label")!==label||!matches(initial,normal))return false;
+                toggle.click();
+                if(!matches(!initial,changed))return false;
+                toggle.click();
+                if(!matches(initial,normal))return false;
+              }
+              return true;
+            })()
+            """))!="true")throw new InvalidDataException("Dictation switches, correction availability or shortcut hints");
         if(await Frame("""
          (()=>{
             const el=id=>document.getElementById(id);
             const mode=id=>document.querySelector('[data-style="'+id+'"]');
             const enabled=id=>el("sw-"+id).getAttribute("aria-checked")==="true";
             if(!mode("chat")||!el("sw-periods").getAttribute("aria-label"))return false;
-            if(!enabled("stopOnBackspace")||!el("sw-learn").disabled)return false;
-            el("sw-stopOnBackspace").click();
-            if(enabled("stopOnBackspace")||el("sw-learn").disabled)return false;
-            el("sw-stopOnBackspace").click();
-            if(!enabled("stopOnBackspace"))return false;
             mode("inner").click();
             if(enabled("periods")||!enabled("commas")||enabled("questions")||enabled("exclamations")||mode("inner").getAttribute("aria-pressed")!=="true")return false;
             el("sw-questions").click();el("sw-questions").click();
@@ -948,6 +998,31 @@ sealed partial class WebSettingsForm : Form {
                 })()
                 """)!="true")throw new InvalidDataException("Wave controls");
         }finally{ClientSize=normalSize;}
+        await Capture("Settings-Overlay.png","dark",3);
+        if(await Frame("""
+            (()=>{
+                const grid=document.getElementById("capsule-grid");
+                const buttons=[...grid.querySelectorAll("[data-capsule]")];
+                const initial=grid.querySelector(".active");
+                if(!initial||buttons.length!==8||!grid.offsetWidth)return false;
+                for(let i=0;i<8;i++){
+                    const choice=buttons.find(b=>Number(b.dataset.capsule)===i);
+                    if(!choice||(i!==3&&!choice.querySelector("img")?.naturalWidth))return false;
+                    choice.click();
+                    const toggle=document.getElementById("sw-refraction");
+                    if(document.getElementById("refraction-row").hidden!==(i!==0))return false;
+                    if(i===0){
+                        const on=()=>toggle.getAttribute("aria-checked")==="true";
+                        if(!on())return false;
+                        toggle.click();if(on())return false;
+                        toggle.click();if(!on())return false;
+                    }
+                    if(!choice.matches('.active[aria-pressed="true"]')||grid.querySelectorAll('.active').length!==1)return false;
+                }
+                initial.click();
+                return true;
+            })()
+            """)!="true")throw new InvalidDataException("Overlay style selection");
         await Capture("Settings-Modal-Speed.png", "dark", 5, "speed");
         await Capture("Settings-Modal-About.png", "light", 0, "about");
 
@@ -976,7 +1051,8 @@ sealed partial class WebSettingsForm : Form {
              if(input.value || el("custom-row").style.display==="none")return false;
              input.value="test-no-secret";input.dispatchEvent(new Event("input"));
              pick("customProtocol",1);
-             if(input.value||el("route-rows").rows.length!==7)return false;
+             const rows=el("route-rows").rows;
+             if(input.value||rows.length!==8||rows[6].cells[0].textContent===rows[7].cells[0].textContent)return false;
              pick("customProtocol",0); return true;
           })()
           """);
@@ -1006,8 +1082,18 @@ sealed partial class WebSettingsForm : Form {
           backup.value="0";backup.dispatchEvent(new Event("change"));
           if(!el("del0"))return "backup selection";
           el("new-scope").click();el("scope-name").value="Demo.exe";el("scope-mode").value="strict";
+          if(el("scope-input").value!=="inherit")return "default input mode";
+          const changeInput=value=>{
+            const prior=el("scope-input-note").textContent;
+            el("scope-input").value=value;el("scope-input").dispatchEvent(new Event("change"));
+            return el("scope-input-note").textContent!==prior&&!!el("scope-input-note").textContent;
+          };
+          if(!changeInput("single"))return "single message note";
           el("scope-style").value="code";el("scope-route").value="stream";el("scope-words").value="example=Example";accept();
-          el("scopeEdit0").click();if(el("scope-style").value!=="code"||el("scope-route").value!=="stream")return "scope style or route";accept();
+          el("scopeEdit0").click();
+          if(el("scope-style").value!=="code"||el("scope-route").value!=="stream"||el("scope-input").value!=="single")return "scope style, route or input";
+          if(!changeInput("continuous"))return "continuous note";
+          accept();
           if(!el("scope-list").textContent.includes("Demo"))return "scope";
           el("commands-enable").click(); return !el("commands-body").hidden;
         })()
@@ -1087,7 +1173,8 @@ sealed partial class WebSettingsForm : Form {
               const endpoint=document.getElementById("api-url");
               endpoint.value="https://example.org/v1";endpoint.dispatchEvent(new Event("input"));
               if(document.getElementById("api-target").textContent.indexOf("https://example.org/v1/audio/transcriptions")<0)return false;
-              pick("mode",1);
+              // A Lite build must leave API mode before it can select a loopback server.
+              pick("mode",document.querySelector('[data-seg="mode"] [data-val="1"]').disabled?0:1);
               if(!document.getElementById("api-fields").hidden)return false;
               pick("speechLanguage",1);pick("localServer",1);
               pick("mode",0);
@@ -1101,19 +1188,48 @@ sealed partial class WebSettingsForm : Form {
         await Capture("Local-Server.png","light",1);
         await Frame("document.querySelector('[data-seg=mode] [data-val=\"3\"]').click();true");
         await Capture("Public-API.png","light",1);
+        // Validate the embedded sample and both end-of-speech preferences without network or a microphone.
+        var oldOptions=JsonSerializer.Deserialize<Options>("{}").Normalize();
+        if(!oldOptions.StopOnEnter||oldOptions.StopOnBackspace||oldOptions.ContinueOnSend||!oldOptions.FollowFields||
+           JsonSerializer.Deserialize<AppRule>("""{"Process":"Legacy"}""").Input!="inherit")
+            throw new InvalidDataException("Dictation defaults");
+        var savedOptions=JsonSerializer.Deserialize<Options>("""{"StopOnEnter":false,"ContinueOnSend":true}""").Normalize();
+        if(savedOptions.StopOnEnter||!savedOptions.ContinueOnSend)
+            throw new InvalidDataException("Explicit dictation preferences");
+        if(!oldOptions.Refraction||!oldOptions.LocalFinish||oldOptions.ApiFinish||ProbeWave(true).Length!=87360+44||ProbeWave(false).Length!=32000+44||
+           SampleOutcome("今天 测试语音输入。")!="match"||SampleOutcome("  ")!="empty"||SampleOutcome("今天测试")!="different")
+            throw new InvalidDataException("Offline finish defaults or sample");
+        if(await Frame("""
+            (()=>{
+              const el=id=>document.getElementById(id);
+              const checked=id=>el(id).getAttribute("aria-checked")==="true";
+              if(!checked("local-finish")||checked("api-finish"))return false;
+              for(const key of ["stopOnEnter","stopOnBackspace","continueOnSend","followFields"])el("sw-"+key).click();
+              el("local-finish").click();el("api-finish").click();
+              if(checked("local-finish")||!checked("api-finish"))return false;
+              el("sample-api").click();
+              if(!el("modal-body").textContent.includes("example.org")||!el("modal-body").textContent.includes("2.73"))return false;
+              document.querySelector("#modal-foot .btn-secondary").click();
+              return !el("modal-backdrop").classList.contains("open")&&!el("sample-api").disabled;
+            })()
+            """)!="true")throw new InvalidDataException("Sample consent and finish switches");
         // Reproduce switching from an invalid local draft after an API test. No disk writes or network.
-        var fields=JsonNode.Parse(await Frame("""
-            ({mode:Number(document.querySelector('[data-seg="mode"] .active').dataset.val),
-              apiUrl:document.getElementById("api-url").value,apiModel:document.getElementById("api-model").value})
-            """));
+        renderSave=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Frame("document.getElementById('btn-save').click();true");
+        var fields=await renderSave.Task.WaitAsync(TimeSpan.FromSeconds(6));
+        renderSave=null;
         var draft=ParseOptions(fields,false) with{LocalServer=true,ServerUrl="https://example.org/v1",ServerModel=""};
+        if(draft.StopOnEnter||!draft.StopOnBackspace||!draft.ContinueOnSend||draft.FollowFields||
+           draft.AppRules is not [{Process:"Demo",Mode:"strict",Input:"continuous",Style:"code",Route:"stream",Words:"example=Example"}])
+            throw new InvalidDataException("Saved dictation switches or app input mode");
+        await Frame("['stopOnEnter','stopOnBackspace','continueOnSend','followFields'].forEach(k=>document.getElementById('sw-'+k).click());true");
         var edits=new Dictionary<string,byte[]>();
         var sample=new JsonObject{["apiKey"]="fixture-only",["serverKey"]="bad draft",["removeServerKey"]=true};
         foreach(bool enabled in new[]{false,true}){
             var original=initial with{LocalServer=enabled};
             var prepared=PrepareEndpoint(original,draft,sample,edits);
             if(!prepared.PublicApi()||prepared.LocalServer!=enabled||prepared.ServerUrl!=original.ServerUrl||
-               prepared.ServerModel!=original.ServerModel||prepared.ApiUrl!="https://example.org/v1"||
+               prepared.ServerModel!=original.ServerModel||prepared.ApiUrl!="https://example.org/v1"||prepared.LocalFinish||!prepared.ApiFinish||
                edits.Count!=1||edits["api-asr.bin"] is not {Length:>0})throw new InvalidDataException("Hidden server draft");
             edits.Clear();
         }
@@ -1130,6 +1246,12 @@ sealed partial class WebSettingsForm : Form {
                 document.querySelector('.page.active').dataset.page==='1' &&
                 document.getElementById('api-key').value==='' &&
                 document.getElementById('api-url').value==='https://example.org/v1' &&
+                document.getElementById('local-finish').getAttribute('aria-checked')==='false' &&
+                document.getElementById('api-finish').getAttribute('aria-checked')==='true' &&
+                document.getElementById('sw-stopOnEnter').getAttribute('aria-checked')==='false' &&
+                document.getElementById('sw-stopOnBackspace').getAttribute('aria-checked')==='true' &&
+                document.getElementById('sw-continueOnSend').getAttribute('aria-checked')==='true' &&
+                document.getElementById('sw-followFields').getAttribute('aria-checked')==='false' &&
                 !document.getElementById('btn-save').disabled &&
                 document.getElementById('dirty-hint').style.display==='none' &&
                 !document.getElementById('save-success').hidden
@@ -1141,7 +1263,18 @@ sealed partial class WebSettingsForm : Form {
         await webReady.Task.WaitAsync(TimeSpan.FromSeconds(6));
         if(Language.English==before||await Frame("document.documentElement.lang")!=(before?"\"zh-CN\"":"\"en\""))
             throw new InvalidDataException("Display language switch");
-        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, public API URL, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
+        if(await Frame(Language.T("""
+            (() => {
+              const el=id=>document.getElementById(id);
+              el("scopeEdit0").click();
+              const input=el("scope-input");
+              return input.value==="continuous"&&input.selectedOptions[0].textContent==="连续模式"&&
+                input.options[2].textContent==="单条模式"&&el("scope-list").textContent.includes("连续模式")&&
+                el("enter-hint").textContent==="在原输入框继续听写"&&el("back-hint").textContent==="删除并停止听写"&&
+                el("send-hint").textContent==="确认发送按钮和原输入框后继续"&&el("field-hint").textContent==="切换输入框时停止听写";
+            })()
+            """))!="true")throw new InvalidDataException("Dictation settings after display language switch");
+        File.WriteAllText("ui-state.txt","PASS settings render, isolated endpoint saves, repeated in-place save, finish preferences, public API URL and sample consent, account history, comparison guards, cancel/retry, report preview, device profiles, app styles, account overrides, correction and GitHub toggles, navigation, shortcut help, compact layout, motion control, Enter and Backspace stop, microphone selection, keyboard, punctuation, isolated drafts, custom, routes, accounts, backup, rules, commands, quick phrases, guide (light/dark/system), caption and cleanup. Motion="+motion);
         Close();
     }
 

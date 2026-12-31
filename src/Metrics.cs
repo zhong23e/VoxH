@@ -66,17 +66,20 @@ sealed record Sample(long Focus,long Mic,long Connected,long Ready,long Heard,lo
 // A switch counts against the attempted cloud, never as a slow local sample.
 sealed record RouteRow(long Count,long Median,long P90,long Failed,long Spread,long LastSuccess=0,int Streak=0);
 static class Routes {
-    public static readonly string[] Names={"千问 Message","千问 Streaming","豆包","Deepgram","自定义","本地","转写服务"};
+    public const int Count=8;
+    public static readonly string[] Names={"千问 Message","千问 Streaming","豆包","Deepgram","自定义","本地","本机服务","公网 API"};
+    // Old slot 6 combined loopback with public endpoints and cannot be split.
+    static int[] Row(int[][] rows,int i)=>i>=6&&rows?.Length==7?[]:rows?.ElementAtOrDefault(i)??[];
     public static int[][] Add(int[][] previous,Sample s){
-        int[][] rows=Names.Select((_,i)=>(previous?.ElementAtOrDefault(i)??[]).TakeLast(30).ToArray()).ToArray();
-        int at=s.Server?6:!s.Cloud?5:s.Provider==CloudVendor.Qwen?(s.Streaming?1:0):(int)s.Provider+1;
+        int[][] rows=Names.Select((_,i)=>Row(previous,i).TakeLast(30).ToArray()).ToArray();
+        int at=s.Server?(s.Cloud?7:6):!s.Cloud?5:s.Provider==CloudVendor.Qwen?(s.Streaming?1:0):(int)s.Provider+1;
         if(Outcome(s) is int value)rows[at]=Append(rows[at],value);
         return rows;
     }
     internal static int? Outcome(Sample s)=>s.Failed||s.Cloud&&s.Offline?0:
         s.Blocked||s.FromSpeech<=0?null:(int)Math.Min(s.FromSpeech,int.MaxValue);
     internal static int[] Append(int[] row,int value)=>(row??[]).Append(value).TakeLast(30).ToArray();
-    public static RouteRow[] Summary(int[][] rows)=>Names.Select((_,i)=>Summarize(rows?.ElementAtOrDefault(i))).ToArray();
+    public static RouteRow[] Summary(int[][] rows)=>Names.Select((_,i)=>Summarize(Row(rows,i))).ToArray();
     internal static RouteRow Summarize(int[] values){
         var r=values?.TakeLast(30).ToArray()??[];
         var ok=r.Where(v=>v>0).Order().ToArray();
@@ -123,7 +126,7 @@ sealed record Totals(long Sessions=0,long Characters=0,long AudioMs=0,long Token
     public decimal Price=>new Usage(TokensIn,TokensOut).Price;
     public Totals Add(Sample s)=>new(Sessions+1,Characters+s.Characters,AudioMs+s.AudioMs,
         TokensIn+(s.Bill?.Input??0), TokensOut+(s.Bill?.Output??0), Billed+(s.Bill==null?0:1),
-        Offline+(s.Offline&&!s.Cloud?1:0),Switched+(s.Offline&&s.Cloud?1:0),RemoteMs+s.CloudMs,Restarts+s.Reopens,OtherCloud+(s.Cloud&&s.Provider!=CloudVendor.Qwen?1:0),Routes.Add(Outcomes,s),AccountOutcomes);
+        Offline+(s.Offline&&!s.Cloud?1:0),Switched+(s.Offline&&s.Cloud?1:0),RemoteMs+s.CloudMs,Restarts+s.Reopens,OtherCloud+(s.Cloud&&(s.Server||s.Provider!=CloudVendor.Qwen)?1:0),Routes.Add(Outcomes,s),AccountOutcomes);
 }
 sealed record Latency(long Count=0,long Median=0,long P90=0,long Worst=0,long Second=0,long Third=0,
     long Silent=0,long Missing=0,long Blocked=0,long Cold=0,long Reused=0,long ColdP90=0,long ReusedP90=0);

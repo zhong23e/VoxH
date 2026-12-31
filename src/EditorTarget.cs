@@ -73,15 +73,18 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         cls.Equals("Shell_SecondaryTrayWnd",StringComparison.OrdinalIgnoreCase)||cls.Equals("NotifyIconOverflowWindow",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("DV2ControlHost",StringComparison.OrdinalIgnoreCase)||cls.Equals("TaskListThumbnailWnd",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("#32768",StringComparison.OrdinalIgnoreCase);
-    static bool IsSelfDrawnClass(string cls)=>
+    static bool SharedEditorHost(string cls)=>
         cls.StartsWith("FLUTTER_",StringComparison.OrdinalIgnoreCase)||
-        cls.Equals("CASCADIA_HOSTING_WINDOW_CLASS",StringComparison.OrdinalIgnoreCase)||
-        cls.Equals("ConsoleWindowClass",StringComparison.OrdinalIgnoreCase)||
-        cls.Equals("GHOST_WindowClass",StringComparison.OrdinalIgnoreCase)||
+        cls.Equals("FLUTTERVIEW",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("WeChatMainWndForPC",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("ChatWnd",StringComparison.OrdinalIgnoreCase)||
         cls.StartsWith("Qt5",StringComparison.OrdinalIgnoreCase)||
-        cls.StartsWith("Qt6",StringComparison.OrdinalIgnoreCase)||
+        cls.StartsWith("Qt6",StringComparison.OrdinalIgnoreCase);
+    static bool IsSelfDrawnClass(string cls)=>
+        SharedEditorHost(cls)||
+        cls.Equals("CASCADIA_HOSTING_WINDOW_CLASS",StringComparison.OrdinalIgnoreCase)||
+        cls.Equals("ConsoleWindowClass",StringComparison.OrdinalIgnoreCase)||
+        cls.Equals("GHOST_WindowClass",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("SunAwtFrame",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("TscShellContainerClass",StringComparison.OrdinalIgnoreCase)||
         cls.Equals("OPContainerClass",StringComparison.OrdinalIgnoreCase)||
@@ -101,13 +104,53 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         }
         return false;
     }
-    static bool UnsafeElement(IUIAutomationElement el)=>el==null||el.CachedHasKeyboardFocus==0||
-        el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is not false||el.CachedIsEnabled==0||
+    // CachedIsPassword alone defaults to false when a provider omits the property.
+    // A window, a cursor or a writable Value pattern cannot identify a text field.
+    internal static bool IdentifiedField(int kind,string role,object password,bool legacy)=>
+        password is false&&(kind is UIA_EditControlTypeId or UIA_DocumentControlTypeId or UIA_ComboBoxControlTypeId||
+            role is "textbox" or "searchbox" or "combobox"||legacy);
+    static bool VerifiedField(IUIAutomationElement el){
+        if(el==null||el.CachedIsEnabled==0)return false;
+        bool legacy=Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId);
+        int state=legacy?LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId):0;
+        return (state&0x20400041)==0&&IdentifiedField(el.CachedControlType,el.CachedAriaRole?.Trim().ToLowerInvariant(),
+            el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1),
+            legacy&&CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),state));
+    }
+    static bool UnsafeElement(IUIAutomationElement el)=>!VerifiedField(el)||el.CachedHasKeyboardFocus==0||
         el.CachedControlType is 50000 or 50002 or 50005 or 50007 or 50011 or 50013 or 50019 or 50024||
         Available(el,UIA_IsValuePatternAvailablePropertyId)&&el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is not false||
         Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId)&&(LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId)&0x20400041)!=0;
+    [DllImport("user32")]static extern uint GetWindowThreadProcessId(nint hwnd,out uint process);
+    internal static bool UniqueFocusedChild(int count,int host,int provider,bool focused)=>
+        count==1&&host>0&&provider==host&&focused;
+    // Some Qt and Flutter providers initially return a container, even when a
+    // child reports keyboard focus. Query only that container and never pick
+    // the first Edit found under it. A stale tree can have two focused children.
+    static IUIAutomationElement SharedEditor(IUIAutomationElement el,nint focus){
+        if(el==null||focus==0||GetWindowThreadProcessId(focus,out var owner)==0||
+           el.CurrentProcessId!=(int)owner||el.CachedIsEnabled==0||el.CachedIsPassword!=0||
+           (LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId)&0x20000000)!=0)return null;
+        if(el.CachedControlType is UIA_PaneControlTypeId or UIA_GroupControlTypeId or
+           UIA_CustomControlTypeId or UIA_DocumentControlTypeId){
+            var condition=Client.CreatePropertyCondition(UIA_HasKeyboardFocusPropertyId,true);
+            var matches=el.FindAllBuildCache(TreeScope.TreeScope_Descendants,condition,Cache);
+            if(matches==null||matches.Length>1)return null;
+            if(matches.Length==1){
+                var child=matches.GetElement(0);
+                if(child==null||!UniqueFocusedChild(matches.Length,(int)owner,child.CurrentProcessId,
+                    child.CachedHasKeyboardFocus!=0))return null;
+                el=child;
+            }
+        }
+        return UnsafeElement(el)?null:el;
+    }
     public static bool IsHardBlocked(nint window,nint focus) {
-        try{return NativeBlocked(window,focus)||UnsafeElement(Client.GetFocusedElementBuildCache(Cache));}
+        try{
+            if(NativeBlocked(window,focus))return true;
+            var el=Client.GetFocusedElementBuildCache(Cache);
+            return SharedEditorHost(WindowClass(focus))?SharedEditor(el,focus)==null:UnsafeElement(el);
+        }
         catch{return true;}
     }
     // KuGou exposes a focused Edit with a writable Value pattern, but no HWND or
@@ -123,7 +166,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
     public static EditorTarget ReadKuGou(nint focus,int owner){
         if(!IsKuGouWindow(focus)||!IsWindowEnabled(focus))return null;
         var el=Client.GetFocusedElementBuildCache(Cache);
-        if(el==null||el.CachedControlType!=UIA_EditControlTypeId)return null;
+        if(UnsafeElement(el)||el.CachedControlType!=UIA_EditControlTypeId)return null;
         return SearchIdentity(focus,owner,el.CurrentProcessId,Rect(el.CachedBoundingRectangle),
             el.CachedHasKeyboardFocus!=0,el.CachedIsEnabled!=0,el.CachedIsPassword!=0,
             Available(el,UIA_IsValuePatternAvailablePropertyId)&&
@@ -141,6 +184,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         try{
             if(NativeBlocked(window,focus))return null;
             var el=Client.GetFocusedElementBuildCache(Cache);
+            if(SharedEditorHost(WindowClass(focus)))el=SharedEditor(el,focus);
             if(UnsafeElement(el))return null;
             bool edit=el.CachedControlType==UIA_EditControlTypeId||el.CachedAriaRole is "textbox" or "searchbox";
             bool writable=Available(el,UIA_IsValuePatternAvailablePropertyId)&&(!composer||caret||edit)||
@@ -171,7 +215,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         var el=Client.ElementFromPointBuildCache(new tagPOINT{x=pt.X,y=pt.Y},Cache);
         var walker=Client.RawViewWalker;
         for(int depth=0;depth<5&&el!=null;depth++){
-            if(el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
+            if(el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is not false||el.CachedIsEnabled==0)return null;
             if(el.CachedHasKeyboardFocus!=0){
                 var t=FromCached(el,caret);
                 if(t!=null&&!t.Bounds.IsEmpty&&t.Bounds.Contains(pt))return t;
@@ -204,6 +248,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
         // The native edit style bit guards password and read-only controls independently of UIA.
         string cls=WindowClass(focus);
         bool classic=IsClassic(cls);
+        bool shared=SharedEditorHost(cls);
         if(focus!=0&&(!IsWindowEnabled(focus)||(classic&&(GetWindowLongW(focus,-16)&0x820)!=0)||
            (cls.Contains("COMBOBOX",StringComparison.OrdinalIgnoreCase)&&(GetWindowLongW(focus,-16)&3)==3)))return null;
         if(classic){
@@ -214,18 +259,20 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
             // Some providers create their accessibility tree only upon first
             // contact. Re-fetch directly on retries instead of reusing a wrapper.
             var el=attempt>1&&attempt%2==0?Client.GetFocusedElement()?.BuildUpdatedCache(Cache):Client.GetFocusedElementBuildCache(Cache);
+            if(shared)el=SharedEditor(el,focus);
             if(el!=null) {
                 if(el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
                 // A narrow fast path: focused, enabled, non-password, writable text.
                 // Selection, composition and caret may still need cross-process calls.
-                if(writableHint!=null&&el.CachedHasKeyboardFocus!=0&&
+                if(writableHint!=null&&el.CachedHasKeyboardFocus!=0&&VerifiedField(el)&&
                    (el.CachedControlType==UIA_EditControlTypeId||el.CachedAriaRole is "textbox" or "searchbox")&&
                    Available(el,UIA_IsValuePatternAvailablePropertyId)&&
                    el.GetCachedPropertyValueEx(UIA_ValueIsReadOnlyPropertyId,1) is false&&
                    el.GetCachedPropertyValue(UIA_RuntimeIdPropertyId) is int[] {Length:>0} id)
                     writableHint(id);
-                var target=FromCached(el,caret);
+                var target=el.CachedHasKeyboardFocus!=0?FromCached(el,caret):null;
                 if(target!=null)return previous==null?target:WithAnchor(el,target,previous);
+                if(shared)return null;
                 if(classic) {
                     var fallback=Client.ElementFromHandleBuildCache(focus,Cache);
                     return FromCached(fallback,caret);
@@ -245,7 +292,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
                 return null;
             }
         }catch(COMException){}catch(InvalidCastException){}catch(InvalidOperationException){}
-        if(attempt>=2)try{return FocusedAtPointer(focus,caret);}catch{}
+        if(!shared&&attempt>=2)try{return FocusedAtPointer(focus,caret);}catch{}
         return null;
     }
     static bool Available(IUIAutomationElement el,int id)=>el.GetCachedPropertyValue(id) is true;
@@ -259,7 +306,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
     internal static bool CanProbeTextChild(bool focused,bool text,bool rich,bool editableLegacy)=>
         focused&&(text||rich||editableLegacy);
     static EditorTarget FromCached(IUIAutomationElement el,bool caret=false) {
-        if(el==null||el.CachedIsPassword!=0||el.CachedIsEnabled==0)return null;
+        if(!VerifiedField(el))return null;
         var kind=el.CachedControlType;
         var role=(el.CachedAriaRole??"").Trim().ToLowerInvariant();
         bool edit=kind==UIA_EditControlTypeId,doc=kind==UIA_DocumentControlTypeId;

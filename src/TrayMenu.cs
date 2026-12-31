@@ -34,7 +34,7 @@ sealed class TrayMenu : Form {
 
     public sealed record Entry(string Text, int Icon, Action Run, bool Toggle = false, bool Checked = false, bool Dot = false, bool SeparatorBefore = false);
 
-    const int LogicalWidth = 256, HeaderHeight = 60, ItemHeight = 34, PadX = 6, PadY = 6, SepHeight = 11;
+    const int LogicalWidth = 256, HeaderHeight = 78, ItemHeight = 34, PadX = 6, PadY = 6, SepHeight = 11;
 
     readonly System.Windows.Forms.Timer fade = new() { Interval = 14 };
     List<Entry> entries = new();
@@ -261,7 +261,9 @@ sealed class TrayMenu : Form {
         DrawLabel(g, "Win + H", 186, 10.5f, 56, 19, 10.5f, pal.Secondary, true, "Consolas", StringAlignment.Center);
 
         // Status subtitle
-        DrawLabel(g, status, 14, 34, LogicalWidth - 28, 18, 11.5f, pal.Secondary, false);
+        var lines=status.Split('\n',2);
+        DrawLabel(g, lines[0], 14, 33, LogicalWidth - 28, 18, 11.5f, pal.Text, false);
+        if(lines.Length>1)DrawLabel(g, lines[1], 14, 51, LogicalWidth - 28, 18, 11.5f, pal.Secondary, false);
 
         // Menu items
         for (int i = 0; i < items.Count; i++) {

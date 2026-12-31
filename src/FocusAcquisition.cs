@@ -52,8 +52,11 @@ static class FocusAcquisition {
             finally{concurrentReads.Release();}
         }).WaitAsync(TimeSpan.FromMilliseconds(ms));
     }
+    public static Task<FocusMatch> Find(Func<bool> valid,Func<nint> current,
+            Func<nint,int,EditorTarget> probe,CancellationToken token,int budget=Budget)=>
+        Find(valid,current,(h,n,_)=>probe(h,n),token,budget,()=>{});
     public static async Task<FocusMatch> Find(Func<bool> valid,Func<nint> current,
-            Func<nint,int,EditorTarget> probe,CancellationToken token,int budget=Budget){
+            Func<nint,int,Action,EditorTarget> probe,CancellationToken token,int budget,Action denied){
         var clock=Stopwatch.StartNew();
         int attempts=0,passes=0;
         bool retriedTransition=false;
@@ -68,17 +71,23 @@ static class FocusAcquisition {
                     int count=++attempts;
                     // A stalled provider cannot tie up Win+H. Cap the number of reads
                     // still running after a timeout, and never accept a late answer.
+                    bool rejected=false;
                     Task<EditorTarget> work=Task.Run(()=>{
-                        try{return token.IsCancellationRequested?null:probe(handle,count);}
+                        try{return token.IsCancellationRequested?null:probe(handle,count,()=>rejected=true);}
                         catch{return null;}
                         finally{concurrentReads.Release();}
                     });
                     EditorTarget editor=null;
+                    bool completed=false;
                     try{
                         editor=await work.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(left,count==1?620:430)),token);
+                        completed=true;
                     }catch(TimeoutException){}
                     if(!Live())return End(true);
                     nint after=current();
+                    // A timed-out probe or one from the previous HWND must not
+                    // terminate the new field's retry loop after it wins the race.
+                    if(completed&&after==handle&&rejected){denied();return End(true);}
                     if(editor!=null&&after==handle){
                         if(!Live())return End(true);
                         return new(handle,editor,attempts,false);

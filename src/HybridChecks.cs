@@ -13,6 +13,13 @@ static class HybridChecks {
    return Task.CompletedTask;
   }
  }
+ // A transport may ignore both cancellation and Abort until the OS completes a write.
+ sealed class BlockedWrite:ScriptSocket {
+  readonly TaskCompletionSource release=new(TaskCreationOptions.RunContinuationsAsynchronously);
+  public void Release()=>release.TrySetResult();
+  public override Task SendAsync(ArraySegment<byte> data,WebSocketMessageType type,bool end,CancellationToken ct)=>
+      type==WebSocketMessageType.Binary?release.Task:base.SendAsync(data,type,end,ct);
+ }
  static bool Gone(int id){
   if(id==0)return false;
   try{using var p=Process.GetProcessById(id);return p.HasExited;}catch(ArgumentException){return true;}
@@ -24,6 +31,7 @@ static class HybridChecks {
   if(pcm.Length is <16000 or >160000)return 101;
   var log=new List<object>();
   try{
+   await LocalWorkerChecks.Run((ok,name)=>{if(!ok)throw new Exception(name);});
    using(var ring=new RecoveryAudio()){
     for(int i=0;i<620;i++)ring.Push(Enumerable.Repeat((byte)i,640).ToArray());
     var audio=ring.Remaining();
@@ -51,7 +59,7 @@ static class HybridChecks {
     q.meter.LastVoice=7000;
     if(q.IsQuiet(21000))return 107;
    }
-   foreach(string scenario in new[]{"cloud","private","phrase","noKey","lost","denied","doubaoDenied","deepgramDenied","customDenied","dropped","stalled","silentCloud","invalidJson","stuckSend","abort","duringLoad","quietStop"}){
+   foreach(string scenario in new[]{"cloud","private","phrase","noKey","lost","denied","doubaoDenied","deepgramDenied","customDenied","dropped","stalled","silentCloud","invalidJson","stuckSend","blockedWrite","abort","duringLoad","quietStop"}){
     bool offline=scenario is "private" or "phrase";
     var vendor=scenario switch{"doubaoDenied"=>CloudVendor.Doubao,"deepgramDenied"=>CloudVendor.Deepgram,"customDenied"=>CloudVendor.Custom,_=>CloudVendor.Qwen};
     var cfg=new Options(Provider:vendor,Fast:false,Mode:offline?RecognitionMode.Offline:RecognitionMode.Auto,FailoverMs:1600);
@@ -59,7 +67,10 @@ static class HybridChecks {
     cfg=Lexicon.ForApp(cfg,scenario=="private"?"Codex":"Antigravity",false);
     if(cfg.Profile!=AppProfile.Development)return 117;
     using var session=new Session(cfg);
+    // Synthetic editor exercises the installed local second pass when present.
+    if(scenario=="private")session.target=new EditorTarget([1],new(0,0,80,24),Offset:0);
     var ws=new ScriptSocket{Denied=scenario=="denied",DropAfter=scenario=="dropped"?18:-1,Partial="今天测试"};
+    var blocked=scenario=="blockedWrite"?new BlockedWrite():null;
     if(scenario=="silentCloud"){
      ws=new SilentAfterStart();
      session.meter.Speech=20;session.meter.LastVoice=350;
@@ -71,6 +82,7 @@ static class HybridChecks {
      if(scenario=="silentCloud")await Task.Delay(450,token);
      if(scenario=="stalled")await Task.Delay(Timeout.Infinite,token);
      if(scenario=="invalidJson")return new BrokenResponse("{");
+     if(blocked!=null)return blocked;
      if(scenario=="stuckSend")return new StuckAudio();
      return ws;
     }
@@ -93,6 +105,7 @@ static class HybridChecks {
     if(stop&&scenario!="quietStop")session.Stop(scenario=="abort");
     ch.Writer.TryComplete();
     try{await task.WaitAsync(TimeSpan.FromSeconds(10));}catch(OperationCanceledException)when(stop){}
+    finally{blocked?.Release();}
     var released=session.clock.ElapsedMilliseconds-from;
     bool gone=Gone(session.workerId);
     var correct=last==(scenario=="phrase"?"检查相关功能，修复问题后运行测试":"今天测试语音输入");
@@ -101,7 +114,7 @@ static class HybridChecks {
     if(offline||direct||scenario=="noKey"){if(calls!=0)return 108;}
     else if(calls!=(scenario=="invalidJson"?2:1))return 109;
     if(scenario=="invalidJson"&&session.cloudIssue!=9)return 120;
-    if(scenario=="stuckSend"&&(session.cloudIssue!=10||session.switchedAt>5000||session.switchedAt<1550))return 121;
+    if((scenario=="stuckSend"||blocked!=null)&&(session.cloudIssue!=10||session.switchedAt>5000||session.switchedAt<1550))return 121;
     if(scenario=="cloud"){
       if(session.workerId!=0||last!="测试一下"||session.usage==null)return 110;
       continue;

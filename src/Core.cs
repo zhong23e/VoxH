@@ -11,10 +11,23 @@ sealed partial class Session:IDisposable {
     public readonly CancellationTokenSource mic=new(),cancel=new();
     internal readonly CancellationTokenSource finishCapture=new();
     public bool Finishing=>finishCapture.IsCancellationRequested&&!discard;
-    internal bool Finish(){
-        if(!started||!CanWrite(this)||Finishing||!cfg.FinishKey)return false;
-        // Only this explicit action closes capture without sealing the output.
-        cancel.CancelAfter(3000);
+    bool StreamAdapter=>cfg.UsesCloudAccounts()&&!offline&&
+        cfg.Provider is CloudVendor.Deepgram or CloudVendor.Doubao or CloudVendor.Custom;
+    internal long finishStarted;
+    internal int finishBudget;
+    internal bool FinishOnToggle(){
+        if(cfg.PublicApi())return cfg.ApiFinish&&BeginFinish(3000);
+        if(cfg.UseServer())return false;
+        if(offline||cfg.Mode==RecognitionMode.Offline)return cfg.LocalFinish&&BeginFinish(800);
+        return StreamAdapter&&BeginFinish(3000);
+    }
+    internal bool Finish()=>cfg.FinishKey&&BeginFinish(3000);
+    bool BeginFinish(int budget){
+        if(!started||!CanWrite(this)||Finishing||choosing!=null)return false;
+        // Release the mic now, keeping only this session's guarded output open.
+        finishStarted=Math.Max(1,clock.ElapsedMilliseconds);
+        finishBudget=budget;
+        cancel.CancelAfter(budget);
         finishCapture.Cancel();
         return true;
     }
@@ -53,7 +66,8 @@ sealed partial class Session:IDisposable {
         if(navigate&&key is 86 or 88 or 89 or 90 or 45)edit.ExternalEdit(Environment.TickCount64);
         if(key==8&&!navigate&&target is {Selected:false,Composing:false})
             deleted.Mark(OwnSuffix(16),Volatile.Read(ref meter.LastVoice),Environment.TickCount64);
-        else deleted.Clear();
+        else if(navigate||key==8)deleted.Clear();
+        else deleted.Typed();
     }
     public nint window,focus;
     public readonly RevisionControl revision=new();
@@ -75,7 +89,7 @@ sealed partial class Session:IDisposable {
         discard=true;
         if(!stopped)keepUndo=allowUndo&&started;
         stopped=true;
-        pending=null;
+        DiscardHeldAudio();pending=null;
     }
     public bool CanWrite(Session owner)=>owner==this&&!stopped&&!discard&&!mic.IsCancellationRequested&&!cancel.IsCancellationRequested;
     public bool Receive(Session owner,string text,int sentence=0,bool final=false){
@@ -83,7 +97,7 @@ sealed partial class Session:IDisposable {
         bool newSentence=!revision.SameSentence(sentence);
         if(newSentence)deleted.Clear();
         if(text!=pending||final||newSentence)revision.Accept(text,shown,sentence,final,Environment.TickCount64,cfg.Stable);
-        if(collectHistory&&text.Length>0)historyText=text;
+        if(collectHistory&&(text.Length>0||final))historyText=text.Length==0?null:text;
         pending=text;return true;
     }
     public bool stopped,checking,verify,started;
@@ -112,7 +126,6 @@ sealed partial class Session:IDisposable {
     internal CapturePath capturePath;
     internal volatile CaptureMode activeDistance;
     public bool keepUndo {get;private set;}
-    public volatile bool transportEnded;
     public string learningAnchor;
     public long correctionAt;
     public int backspaces;
@@ -126,6 +139,9 @@ sealed partial class Session:IDisposable {
     long progress;
     internal bool IsQuiet(long now)=>IsQuiet(now,cfg.QuietSeconds);
     internal bool IsQuiet(long now,int seconds)=>seconds>0&&now-Math.Max(meter.Opened,Math.Max(Volatile.Read(ref meter.LastVoice),Volatile.Read(ref progress)))>=seconds*1000L;
+    void WarnIncompleteTail(){tailWarning=true;Notice(Language.English?
+        "The service did not confirm the last words. Check the end of your text.":
+        "服务未确认最后几个字，请核对句尾。");}
     public void Notice(string message)=>Interlocked.Exchange(ref notice,message);
     public int delivered,expectedOffset=-1;
     public Usage usage;
@@ -156,19 +172,44 @@ sealed partial class Session:IDisposable {
     public Session(Options options=null){routing=options??Local.Current;cfg=Profiles.Primary(routing);activeDistance=cfg.MicMode;}
     public void FailMic(Exception e){micError=e;cancel.Cancel();}
     volatile bool sendEnd;
-    public void Stop(bool settle) {
+    Task stopCallbacks=Task.CompletedTask;
+    public void Stop(bool settle,bool fromUi=false) {
         // No transcript survives a stop. Only usage and socket reuse may finish.
         sendEnd=settle&&!offline&&Volatile.Read(ref ready)>0&&!cancel.IsCancellationRequested;
         CloseOutput();
-        mic.Cancel();
-        if(sendEnd) {
-            cancel.CancelAfter(2200);
-        }else cancel.Cancel();
+        // The keyboard hook shares the UI thread. Signal the tokens immediately
+        // but let the worker job and device callbacks finish off that thread.
+        if(fromUi&&started){
+            var stoppedMic=mic.CancelAsync();
+            if(sendEnd){cancel.CancelAfter(2200);stopCallbacks=stoppedMic;}
+            else stopCallbacks=Task.WhenAll(stoppedMic,cancel.CancelAsync());
+        }else{
+            mic.Cancel();
+            if(sendEnd)cancel.CancelAfter(2200);
+            else cancel.Cancel();
+        }
     }
     public bool providerFailed;
     public Sample Report()=>new(focusMs,meter.Opened,connected,ready,heard,written,meter.Speech,
         meter.Bytes/32,Math.Max(0,delivered),usage,retried,reused,attemptedCloud,offline,localReady,cloudMs,reopens,sequence,blocked,revision.Corrections,cfg.Streaming,cfg.Provider,providerFailed,handoff,rejected.Count,capturePath,cfg.UseServer(),partNumber+1);
-    public void Dispose(){mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
+    public void Dispose(){DiscardHeldAudio();ReleasePreparedLocal();mic.Dispose();cancel.Dispose();finishCapture.Dispose();}
+    // A zero-length control frame is ordered with real audio, never sent to a
+    // provider. A result must match both at delivery and after the UI queue.
+    internal static readonly byte[] MessageBreak=new byte[0];
+    internal volatile int inputMessage,outputMessage;
+    internal bool enterHeld;
+    internal bool IsCurrentMessage(int number)=>number==inputMessage;
+    internal bool NextMessage(){
+        var writer=pipe?.Writer;
+        if(!started||Finishing||!CanWrite(this)||writer==null)return false;
+        inputMessage++;
+        CancelPreviousPost();
+        if(!writer.TryWrite(MessageBreak))return false;
+        edit.ExternalEdit(Environment.TickCount64);
+        pending=null;shown="";expectedOffset=-1;
+        historyText=null;deleted.Clear();revision.NextMessage();
+        return true;
+    }
     Channel<byte[]> pipe;
     Task capture;
     internal nint earlyHandle;
@@ -179,7 +220,7 @@ sealed partial class Session:IDisposable {
         if(capture!=null||!CanWrite(this))return;
         earlyHandle=handle;earlyId=id;
         pipe=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(720){
-            SingleReader=true,SingleWriter=true,FullMode=BoundedChannelFullMode.Wait
+            SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait
         });
         // The microphone follows explicit stops and inactivity. Only cloud tasks rotate.
         source??=Audio.Capture;
@@ -187,13 +228,16 @@ sealed partial class Session:IDisposable {
             TaskCreationOptions.LongRunning,TaskScheduler.Default);
     }
     internal async Task EndInput(){
+        await stopCallbacks.ConfigureAwait(false);
         if(capture==null)return;
         if(!Finishing)mic.Cancel();
         await capture.ConfigureAwait(false);
         while(pipe.Reader.TryRead(out var block))Array.Clear(block);
         capture=null;pipe=null;
     }
-    public async Task Run(Action<string,int,bool> emit) {
+    // The caller owns EndInput in its finally block, *after* detaching the UI.
+    // A microphone driver's Stop/Release can outlive the recognition task.
+    internal async Task RunTransport(Action<string,int,bool> emit) {
         BeginInput();
         if(micError!=null)throw micError;
         if(capture==null||!CanWrite(this))return;
@@ -201,10 +245,6 @@ sealed partial class Session:IDisposable {
             // No transport consumes a buffered frame before the editor is confirmed.
             await Task.Run(()=>Dictate(pipe.Reader,emit,ct=>Connection.Connect(cfg,ct),Profiles.Has(cfg),Connection.OfflineLikely)).ConfigureAwait(false);
         }catch when(micError!=null){throw micError;}
-        finally{
-            transportEnded=true;
-            await EndInput().ConfigureAwait(false);
-        }
     }
     internal Task Dictate(ChannelReader<byte[]> input,Action<string> emit,Func<CancellationToken,Task<WebSocket>> connect,bool hasKey,bool unavailable) {
         Action<string,int,bool> sink=emit==null?null:(text,_,_)=>emit(text);
@@ -232,6 +272,14 @@ sealed partial class Session:IDisposable {
         try{
             await Continuous(input,emit,connect,replay);
         }
+        catch(Exception e)when(Finishing&&StreamAdapter&&finishingPart&&progress>0&&CanWrite(this)&&
+            e is OperationCanceledException or TimeoutException or WebSocketException or IOException){
+            // The last preview is still queued on the UI thread. Let it pass the normal
+            // focus and edit checks instead of losing it while starting a new worker.
+            providerFailed=true;
+            cloudIssue=FailureCode(e);
+            WarnIncompleteTail();
+        }
         catch(Exception e)when(fallback&&!discard&&!cancel.IsCancellationRequested&&!mic.IsCancellationRequested&&
             e is ProviderFailure or InvalidDataException or WebSocketException or HttpRequestException or IOException or TimeoutException or
                  OperationCanceledException or System.Security.Cryptography.CryptographicException) {
@@ -250,6 +298,9 @@ sealed partial class Session:IDisposable {
             }
             // The previous send and receive loops have ended. Only this reader now
             // consumes microphone data. No audio is replayed to a remote service.
+            // A cloud failure while acknowledging Enter must not replay the
+            // previous message into the next local stream.
+            if(messageRotation){AdvanceMessage(replay);}
             await LocalRecognition.Run(this,input,replay,emit);
         }
     }
@@ -301,7 +352,7 @@ sealed partial class Session:IDisposable {
     internal volatile bool stalledSend;
     internal int cloudIssue;
     internal int FailureCode(Exception e)=>e switch{
-        MicFailure=>4,LocalFailure=>12,ProviderFailure or System.Security.Cryptography.CryptographicException=>8,
+        MicFailure=>4,LocalFailure when cfg.PublicApi()=>apiIssue>0?apiIssue:18,LocalFailure=>12,ProviderFailure or System.Security.Cryptography.CryptographicException=>8,
         SpeechResponseFailure or InvalidDataException=>9,
         _ when stalledSend=>10,_ when noTextTimeout=>11,_=>5
     };
@@ -433,12 +484,12 @@ sealed partial class Session:IDisposable {
         var buf=adapter==null?new byte[65536]:null;
         async Task Send(string action,object payload,CancellationToken token) {
             var b=EncodeRequest(action,id,payload);
-            await socket.SendAsync(b.AsMemory(),WebSocketMessageType.Text,true,token);
+            await socket.SendFrame(b.AsMemory(),WebSocketMessageType.Text,token);
         }
         async Task<JsonNode> Read(CancellationToken token) {
             int n=0;
             while(true) {
-                var r=await socket.ReceiveAsync(buf.AsMemory(n),token);
+                var r=await socket.ReadFrame(buf.AsMemory(n),token);
                 if(r.MessageType!=WebSocketMessageType.Text)throw new IOException("Closed");
                 n+=r.Count;if(r.EndOfMessage)break;
                 if(n==buf.Length)throw new InvalidDataException();
@@ -476,12 +527,15 @@ sealed partial class Session:IDisposable {
             byte[] burst=null;
             while(!discard&&!mic.IsCancellationRequested&&await audio.WaitToReadAsync(ct)){
                 if(discard||mic.IsCancellationRequested||!audio.TryRead(out var chunk))break;
+                if(ReferenceEquals(chunk,MessageBreak)){
+                    messageRotation=rotate=true;rotateAt=clock.ElapsedMilliseconds;break;
+                }
                 // No wait for a second frame. Drain at most 100 ms already buffered.
                 ReadOnlyMemory<byte> packet=chunk;
                 if(chunk.Length==Audio.FrameBytes&&audio.TryPeek(out var more)&&more.Length<=Audio.FrameBytes){
                     burst??=new byte[5*Audio.FrameBytes];
                     chunk.CopyTo(burst,0);int n=chunk.Length;
-                    while(n<=burst.Length-Audio.FrameBytes&&audio.TryPeek(out more)&&more.Length<=Audio.FrameBytes&&audio.TryRead(out more)){
+                    while(n<=burst.Length-Audio.FrameBytes&&audio.TryPeek(out more)&&!ReferenceEquals(more,MessageBreak)&&more.Length<=Audio.FrameBytes&&audio.TryRead(out more)){
                         more.CopyTo(burst,n);n+=more.Length;
                     }
                     packet=burst.AsMemory(0,n);
@@ -491,7 +545,7 @@ sealed partial class Session:IDisposable {
                 if(discard||mic.IsCancellationRequested)break;
                 Volatile.Write(ref sendingSince,Math.Max(1,clock.ElapsedMilliseconds));
                 try{
-                    if(adapter==null)await socket.SendAsync(packet,WebSocketMessageType.Binary,true,ct);
+                    if(adapter==null)await socket.SendFrame(packet,WebSocketMessageType.Binary,ct);
                     else await adapter.Audio(packet,false,ct);
                 }finally{Volatile.Write(ref sendingSince,0);}
                 cloudMs+=packet.Length/32;
@@ -502,7 +556,7 @@ sealed partial class Session:IDisposable {
             }
             finishingPart=true;
             // Bound the final write as well as the wait for a receipt.
-            if(!discard)attemptCts.CancelAfter(TimeSpan.FromSeconds(7));
+            if(!discard)attemptCts.CancelAfter(adapter!=null&&Finishing?2100:7000);
             if(adapter==null)await Send("finish-task",new{input=new{}},ct);
             else if(sendEnd||!discard&&!mic.IsCancellationRequested)await adapter.Audio(ReadOnlyMemory<byte>.Empty,true,ct);
             else attemptCts.Cancel();
@@ -510,14 +564,19 @@ sealed partial class Session:IDisposable {
         async Task Listen() {
             var state=new StreamText(cfg,lex){Command=Command};
             string last="";
+            int previewId=-1;
             void Apply(JsonNode sentence){
                 if(discard||mic.IsCancellationRequested)return;
+                // An empty final after a nonempty preview is not a replacement.
+                if(adapter!=null&&Finishing&&previewId>=0&&previewId==(int?)sentence["sentence_id"]&&
+                   (bool?)sentence["sentence_end"]==true&&string.IsNullOrWhiteSpace((string)sentence["text"]))return;
                 var result=state.Update(sentence);
                 replay?.Note(sentence,result);
                 if(result==null)return;
                 bool final=(bool?)sentence["sentence_end"]==true;
                 if(result==last&&!final)return;
                 int sentenceId=(int?)sentence["sentence_id"]??0;
+                previewId=final?-1:sentenceId;
                 Volatile.Write(ref waitingSince,0);
                 Volatile.Write(ref progress,Math.Max(1,clock.ElapsedMilliseconds));
                 last=result;
@@ -532,6 +591,7 @@ sealed partial class Session:IDisposable {
                     while(!await adapter.Receive(Apply,ct))ct.ThrowIfCancellationRequested();
                     if(!finishingPart&&!audio.Completion.IsCompleted&&!discard&&!mic.IsCancellationRequested)
                         throw new IOException("Provider ended session early");
+                    if(Finishing&&(previewId>=0||last.Length==0&&meter.Speech>0))WarnIncompleteTail();
                 }catch(Exception e)when(e is JsonException or InvalidOperationException or InvalidCastException or InvalidDataException){
                     throw new SpeechResponseFailure(e);
                 }

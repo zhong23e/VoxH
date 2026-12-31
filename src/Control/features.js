@@ -18,7 +18,7 @@ function setupHelp(el,vendor){
 const englishUI=document.documentElement.lang==="en";
 const languageLabel=englishUI?"简体中文":"English";
 function changeLanguage(){
- if(!state.preview&&(getting||!$v("stop-compare").hidden))return showAlert(tx("请先结束测试或下载。","Finish the test or download first."));
+ if(!state.preview&&(getting||!$v("stop-compare").hidden||$v("test-api").disabled))return showAlert(tx("请先结束测试或下载。","Finish the test or download first."));
  if(state.dirty&&!state.preview){showAlert("先保存更改再切换界面语言。");return;}
  post({type:"displayLanguage",english:!englishUI});
 }
@@ -28,6 +28,7 @@ let localRevision=0;
 function resetLocalProbe(){
  localRevision++;
  $v("test-local-note").textContent="使用静音样本测试，不会开启麦克风。";
+ updateApiTarget();
 }
 for(const [id,key] of [["server-url","serverUrl"],["server-model","serverModel"]])
  $v(id).oninput=e=>{opts()[key]=e.target.value.trim();resetLocalProbe();updateDirty();};
@@ -39,7 +40,7 @@ $v("remove-server-key").onclick=()=>{
 };
 $v("test-local").onclick=()=>{
  if(state.preview||opts().mode===3)return;
- $v("test-api").disabled=$v("test-local").disabled=true;$v("test-local-note").textContent="正在连接…";
+ setProbeBusy(true);$v("test-local-note").textContent="正在连接…";
  post({type:"testLocal",revision:localRevision,options:opts(),serverKey:$v("server-key").value,removeServerKey:!!state.removeServerKey});
 };
 function updateApiTarget(){
@@ -55,7 +56,7 @@ function updateApiTarget(){
   }catch{target=tx("请填写 HTTPS 地址，密钥单独填写。","Enter an HTTPS address. Keep credentials separate.");}
  }
  $v("api-target").textContent=target;
- $v("test-api-note").textContent=tx("发送 1 秒静音，可能计费。","Sends 1 second of silence. Charges may apply.");
+ $v("test-api-note").textContent=tx("连通测试发送 1 秒静音，样句测试发送合成中文。两项均可能计费。","Connectivity sends 1 s of silence. The sample uses synthetic Mandarin. Both may be billed.");
 }
 $v("open-api").onclick=()=>{
  document.querySelector('[data-seg="mode"] [data-val="3"]').click();
@@ -69,11 +70,31 @@ $v("remove-api-key").onclick=()=>{
  $v("api-key").placeholder=state.removeApiKey?"待移除":"已保存，留空沿用";
  $v("remove-api-key").textContent=state.removeApiKey?"撤销移除":"移除密钥";updateApiTarget();updateDirty();
 };
-$v("test-api").onclick=()=>{
- if(state.preview||opts().mode!==3)return;
- $v("test-api").disabled=$v("test-api").disabled=$v("test-local").disabled=true;$v("test-api-note").textContent="正在连接…";
- post({type:"testLocal",api:true,revision:localRevision,options:opts(),serverKey:$v("api-key").value,removeServerKey:!!state.removeApiKey});
+function setProbeBusy(busy){
+ for(const id of ["test-local","test-api","sample-api"])$v(id).disabled=busy;
+}
+function probeApi(sample){
+ if(state.preview||opts().mode!==3||$v("test-api").disabled)return;
+ setProbeBusy(true);
+ $v("test-api-note").textContent=sample?tx("正在试转写中文样句…","Transcribing sample…"):"正在连接…";
+ post({type:"testLocal",api:true,sample,revision:localRevision,options:opts(),serverKey:$v("api-key").value,removeServerKey:!!state.removeApiKey});
+}
+$v("test-api").onclick=()=>probeApi(false);
+$v("sample-api").onclick=()=>{
+ if(opts().mode!==3)return;
+ const revision=localRevision;
+ openModal(tx("试转写中文样句","Transcribe a sample"),
+  '<div class="fx-form"><div>'+tx("向下方服务发送一次 2.73 秒的合成语音「今天测试语音输入」。可能计费。不会打开麦克风或发送个人词典。","Send a 2.73 s synthetic Mandarin sample (“今天测试语音输入”) once. Charges may apply. No microphone or personal vocabulary.")+'</div>'+
+  '<div class="row-note" style="overflow-wrap:anywhere">'+safe($v("api-target").textContent)+'</div><div>'+safe(opts().apiModel||"")+'</div></div>',
+  [{label:tx("取消","Cancel")},{label:tx("发送样句","Send sample"),primary:true,onClick:()=>{
+   if(revision===localRevision)probeApi(true);
+  }}]);
 };
+function sampleResult({status,ms,text}){
+ const label=status==="match"?tx("样句匹配","Sample matched"):
+  status==="empty"?tx("已连接，但未返回文字","Connected, no transcript"):tx("与样句不一致","Different transcript");
+ return label+" · "+ms+" ms"+(text?" · "+text:"");
+}
 let defaultMaps=[];
 function effectiveLanguage(){
  const o=opts(),lang=o.accounts?.find(a=>a.id===o.accountId)?.languageMode;
@@ -113,7 +134,7 @@ $v("phrases-map").oninput=e=>{opts().phraseMap=e.target.value;$v("phrase-result"
 $v("phrase-trial").oninput=()=>{$v("phrase-result").textContent="";};
 $v("try-phrase").onclick=()=>post({type:"tryPhrase",word:$v("phrase-trial").value,options:opts()});
 insert(4,box("scope-section","应用词典与输入权限",`
- <div class="row-note">可为每个程序单独设置词典，优先于通用规则。禁用会拦截该应用的听写和文字恢复。</div>
+ <div class="row-note">可单独设置听写方式和词典。应用词典优先于通用规则。禁止听写也会拦截文字恢复。</div>
  <div id="scope-list"></div>`,button("new-scope","＋ 添加应用")));
 insert(2,box("voice-section","语音编辑指令",`
  <div class="row"><div class="row-info"><div class="row-title">识别单独说出的口令</div>
@@ -322,7 +343,14 @@ $v("new-account").onclick=()=>accountForm(null);
 $v("edit-account").onclick=()=>accountForm(opts().accounts.find(x=>x.id===activeId()));
 
 const scopeLabels={auto:"跟随全局",strict:"严格检测",compat:"兼容模式",block:"禁止听写"};
+const scopeInputs={inherit:"跟随全局",continuous:"连续模式",single:"单条模式"};
+const scopeInputNotes={
+ inherit:"使用「输入习惯」中的回车、退格、点击发送和切换输入框设置。",
+ continuous:"退格后继续。按 Enter、Ctrl + Enter 或点击发送后，须确认原输入框才继续。同窗口换框须确认新框可编辑。终端等敏感应用仅支持退格后继续。",
+ single:"按 Enter 或 Ctrl + Enter、点击发送或切换输入框时停止。按 Shift + Enter 或检测到用回车选词时，可在原输入框继续。终端等敏感窗口仍会停止。退格跟随全局设置。"
+};
 function drawScopes(){
+ syncLearning(opts());
  const rules=opts().appRules;
  const select=$v("trial-profile"),previous=select.value;
  select.querySelectorAll("[data-scope]").forEach(el=>el.remove());
@@ -345,6 +373,7 @@ function drawScopes(){
  const labels=new Map(appRoutes());
  rules.forEach((r,i)=>{
    const row=$v("scopeEdit"+i).closest(".row").querySelector(".row-note");
+   if(r.input==="continuous"||r.input==="single")row.textContent+=" · "+scopeInputs[r.input];
    if(r.route)row.textContent+=" · "+(labels.get(r.route)||tx("请检查账号","Check account"));
    if(r.process.toLowerCase()==="codex"&&rules.some(x=>x.enabled&&x.process.toLowerCase()==="chatgpt"&&["block","strict"].includes(x.mode)))
     row.textContent+=tx(" · 同时遵守 ChatGPT 的限制"," · ChatGPT restrictions also apply");
@@ -355,7 +384,7 @@ function scopeForm(i){
  const actions=[{label:"取消",ghost:true},{label:"完成",primary:true,close:false,onClick:()=>{
     const p=$v("scope-name").value.trim().replace(/\.exe$/i,"");
     if(!p||/[\\\/:*?"<>|]/.test(p)||all.some((x,j)=>i!==j&&x.process.toLowerCase()===p.toLowerCase())){$v("scope-message").textContent="请使用不重复的进程名，不带路径。";return;}
-    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,route:$v("scope-route").value,words:$v("scope-words").value,enabled:r.enabled};
+    const next={process:p,style:$v("scope-style").value,mode:$v("scope-mode").value,input:$v("scope-input").value,route:$v("scope-route").value,words:$v("scope-words").value,enabled:r.enabled};
     if(i<0)all.push(next);else all[i]=next;
     closeModal();drawScopes();updateDirty();
  }}];
@@ -363,11 +392,17 @@ function scopeForm(i){
  openModal("应用规则",`<div class="fx-form"><label>程序名<input id="scope-name" class="input" placeholder="例如 Code.exe、WeChat.exe" maxlength="100" value="${safe(r.process)}"></label>
  <label>输入权限${extraSelect("scope-mode",Object.entries(scopeLabels).map(([k,v])=>opt(k,v,r.mode===k)).join(""))}</label>
  <div id="scope-message" class="row-note">${tx("严格模式只用标准输入框。兼容模式需验证可写，只追加文字。","Strict uses standard fields. Compatibility requires a writable field and only appends.")}</div>
+ ${labelField("听写方式",choices("scope-input",Object.entries(scopeInputs),r.input||"inherit"))}
+ <div id="scope-input-note" class="row-note" aria-live="polite"></div>
  ${labelField(tx("写作习惯","Writing style"),choices("scope-style",appStyles,r.style||"inherit"))}
  ${labelField(tx("识别模型或账号","Model or account"),choices("scope-route",appRoutes(),r.route||""))}
  <div class="row-note">${tx("全局「仅本地」优先。指定云端账号后不会转发到备用云端。Codex 桌面版请填 Codex。","Offline mode takes priority. Explicit accounts skip cloud backups. Use Codex for the desktop app.")}</div>
  <label>此应用的词典<textarea id="scope-words" class="dict-area" placeholder="原词=正确写法，每行一条" maxlength="39000">${safe(r.words)}</textarea></label>
  <div class="row-note">开启千问云端热词时，合规词条可能随识别发送。</div></div>`,actions);
+ const input=$v("scope-input");
+ input.setAttribute("aria-describedby","scope-input-note");
+ input.onchange=()=>{$v("scope-input-note").textContent=scopeInputNotes[input.value];};
+ input.onchange();
 }
 $v("new-scope").onclick=()=>scopeForm(-1);
 $v("commands-enable").onclick=()=>{opts().voiceCommands=!opts().voiceCommands;syncAllUI(true);};
@@ -392,7 +427,11 @@ function setExtras(msg){
 }
 function extraMessage(msg){
  if(fiveMessage(msg))return true;
- if(msg.type==="localTestResult"){$v("test-api").disabled=$v("test-local").disabled=false;if(msg.revision===localRevision)$v(msg.api?"test-api-note":"test-local-note").textContent=msg.note;return true;}
+ if(msg.type==="localTestResult"){
+  setProbeBusy(false);
+  if(msg.revision===localRevision)$v(msg.api?"test-api-note":"test-local-note").textContent=msg.result?sampleResult(msg.result):msg.note;
+  return true;
+ }
  if(msg.type==="fieldResult"){$v("inspect-field").disabled=false;$v("field-result").textContent=msg.note;return true;}
  if(msg.type==="phraseResult"){$v("phrase-result").textContent=msg.text;return true;}
  if(msg.type==="report"){
