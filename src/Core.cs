@@ -446,7 +446,7 @@ sealed partial class Session:IDisposable {
             for(int attempt=0;;attempt++) {
                 try {
                     if(reusable&&attempt==0)(ws,reused)=await Connection.Acquire(version,cfg.AccountId,connect,ct);
-                    else ws=await connect(ct);
+                    else ws=await Connection.OpenBounded(connect,ct);
                     ct.ThrowIfCancellationRequested();
                     connected=Math.Max(1,clock.ElapsedMilliseconds);
                     // A successful TLS upgrade just before the deadline is progress.
@@ -591,7 +591,7 @@ sealed partial class Session:IDisposable {
                     while(!await adapter.Receive(Apply,ct))ct.ThrowIfCancellationRequested();
                     if(!finishingPart&&!audio.Completion.IsCompleted&&!discard&&!mic.IsCancellationRequested)
                         throw new IOException("Provider ended session early");
-                    if(Finishing&&(previewId>=0||last.Length==0&&meter.Speech>0))WarnIncompleteTail();
+                    if(Finishing&&(adapter.UnconfirmedTail||previewId>=0||last.Length==0&&meter.Speech>0))WarnIncompleteTail();
                 }catch(Exception e)when(e is JsonException or InvalidOperationException or InvalidCastException or InvalidDataException){
                     throw new SpeechResponseFailure(e);
                 }

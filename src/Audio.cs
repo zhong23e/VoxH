@@ -87,7 +87,8 @@ static class Audio {
             s.OnCaptureStarted(open);
         }
         void Send(byte[] b){
-            if(stop.IsCancellationRequested||s.cancel.IsCancellationRequested)return;
+            if(stop.IsCancellationRequested){Tail(b);return;}
+            if(s.cancel.IsCancellationRequested)return;
             noise?.Process(b);
             s.meter.Observe(b,s.clock.ElapsedMilliseconds);
             if(!s.QueueAudio(output,b))throw new MicFailure("音频积压过久，已停止听写。",false);
@@ -98,10 +99,11 @@ static class Audio {
             if(!s.Finishing||s.mic.IsCancellationRequested||s.cancel.IsCancellationRequested)return;
             noise?.Process(b);
             s.meter.Observe(b,s.clock.ElapsedMilliseconds);
-            if(!output.TryWrite(b))s.tailWarning=true;
+            if(!s.QueueAudio(output,b))s.tailWarning=true;
         }
-        if(speech||s.cfg.CaptureId.Length>0)SpeechCapture.Run(stop,Opened,Send,s.cfg.CaptureId,speech,Tail);
-        else CaptureLegacy(stop,Opened,Send);
+        void Complete(){if(s.Finishing)output.TryComplete();}
+        if(speech||s.cfg.CaptureId.Length>0)SpeechCapture.Run(stop,Opened,Send,s.cfg.CaptureId,speech,Tail,Complete);
+        else CaptureLegacy(stop,Opened,Send,Tail,Complete);
         void CheckState(){
             long now=s.clock.ElapsedMilliseconds;
             if(probe?.IsCompleted==true){
@@ -123,9 +125,16 @@ static class Audio {
             if(s.IsQuiet(now,preset?.Quiet??s.routing.QuietSeconds)){s.quietEnded=true;s.Notice("长时间没有讲话，已结束听写。");s.mic.Cancel();}
         }
     }
-    static void CaptureLegacy(CancellationToken stop,Action<string> opened,Action<byte[]> send){
+    internal static byte[] LegacyTail(nint data,uint used){
+        if(data==0||used is 0 or >FrameBytes||(used&1)!=0)return null;
+        var result=new byte[FrameBytes];
+        Copy(data,result,0,(int)used);
+        return result;
+    }
+    static void CaptureLegacy(CancellationToken stop,Action<string> opened,Action<byte[]> send,Action<byte[]> tail,Action complete){
         var fmt=SpeechCapture.Pcm;
         List<nint> buffers=new(20);nint handle=0;int size=SizeOf<Header>(),prepared=0;
+        bool reset=false;
         using var ready=new AutoResetEvent(false);
         try {
             if(stop.IsCancellationRequested)return;
@@ -162,10 +171,21 @@ static class Audio {
                 if(i==WaitHandle.WaitTimeout)throw new MicFailure("未收到麦克风数据，请检查录音设备。");
                 Drain();
             }
+            // Reset returns queued headers in capture order, including the
+            // partially filled one. Only copy recorded samples, never capacity.
+            reset=waveInReset(handle)==0;
+            if(reset){
+                for(int i=0;i<buffers.Count;i++){
+                    var h=PtrToStructure<Header>(buffers[(index+i)%buffers.Count]);
+                    if((h.flags&1)==0||LegacyTail(h.data,h.used) is not {} frame)break;
+                    tail(frame);
+                }
+            }
+            complete();
         }
         finally {
             if(handle!=0){
-                waveInReset(handle);
+                if(!reset)waveInReset(handle);
                 for(int i=0;i<buffers.Count;i++){
                     if(i<prepared)waveInUnprepareHeader(handle,buffers[i],size);
                     FreeHGlobal(buffers[i]);

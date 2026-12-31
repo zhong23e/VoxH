@@ -25,6 +25,7 @@ abstract class CloudStream(WebSocket socket) {
     const int MaxBytes=2*1024*1024;
     byte[] buffer=new byte[32768];
     protected readonly WebSocket ws=socket;
+    public bool UnconfirmedTail {get;protected set;}
     public abstract Task Start(Options options,CancellationToken ct);
     public abstract ValueTask Audio(ReadOnlyMemory<byte> samples,bool last,CancellationToken ct);
     public abstract Task<bool> Receive(Action<JsonNode> sentence,CancellationToken ct);
@@ -85,6 +86,8 @@ sealed class DeepgramStream(WebSocket socket):CloudStream(socket) {
 }
 sealed class DoubaoStream(WebSocket socket):CloudStream(socket) {
     int sequence,committed;
+    readonly System.Text.StringBuilder confirmed=new();
+    int lastPreview;
     readonly byte[] block=new byte[3200];
     int used;
     internal static byte[] Packet(int kind,int seq,ReadOnlySpan<byte> payload){
@@ -157,11 +160,20 @@ sealed class DoubaoStream(WebSocket socket):CloudStream(socket) {
             for(int i=committed;i<list.Count;i++){
                 var part=list[i];
                 bool final=(bool?)part?["definite"]==true||done;
-                emit(Segment(i+1,(string)part?["text"]??"",final,(long?)part?["end_time"]??0));
-                if(final&&i==committed)committed++;
+                string piece=(string)part?["text"]??"";
+                emit(Segment(i+1,piece,final,(long?)part?["end_time"]??0));
+                if(!final)lastPreview=i+1;
+                if(final&&i==committed){committed++;confirmed.Append(piece);}
             }
-        }else if(committed==0&&result?["text"] is JsonValue text)
-            emit(Segment(1,text.ToString(),done,(long?)root["audio_info"]?["duration"]??0));
+        }else if(result?["text"] is JsonValue text&&(committed==0||done)){
+            // Some compatible endpoints finish with just the full transcript.
+            // Keep committed sentence IDs immutable and never guess an overlap.
+            string full=text.ToString();
+            if(lastPreview>committed+1||!full.StartsWith(confirmed.ToString(),StringComparison.Ordinal))
+                UnconfirmedTail=done;
+            else if(full.Length>confirmed.Length||committed==0)
+                emit(Segment(committed+1,full[confirmed.Length..],done,(long?)root["audio_info"]?["duration"]??0));
+        }
         return done;
     }
 }

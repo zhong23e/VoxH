@@ -693,7 +693,7 @@ partial class Live:Form{
   if(actual!=tail){x.Protect();Recheck(x,0);return;}
   // Tail just revalidated the focused editor and the collapsed selection.
   x.lastChecked=Environment.TickCount64;
-  Flush(x,false,tail);
+  Flush(x,true,tail);
  }
  void Flush(Session x,bool confirmed=false,string checkedTail=null) {
   if(x.matching)return;
@@ -701,7 +701,9 @@ partial class Live:Form{
   if(undoing||!x.CanWrite(session)||x.verify||x.pending==null||x.pending==x.shown)return;
   if(!GuardFocus(x)||x.verify)return;
   if(Editing(x)){if(x.written==0)x.blocked=true;return;}
-  if((!confirmed&&x.target is {Fallback:true})||Environment.TickCount64-x.lastChecked>145) {
+  // The HWND can stay unchanged while the focused editor changes. Only
+  // Verify or a fresh, matching Tail read may authorize this edit.
+  if(!confirmed||Environment.TickCount64-x.lastChecked>145) {
    x.nextCheck=Environment.TickCount64;
    if(!x.checking)Verify(x);
    return;

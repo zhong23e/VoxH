@@ -86,6 +86,9 @@ partial class Live {
             tailFrame.Finish(last.Add);tailFrame.Finish(last.Add);
             Check("one padded tail using only already captured samples",last.Count==1&&last[0].Length==640&&
                 last[0].Take(302).SequenceEqual(pcmInput.Take(302))&&last[0].Skip(302).All(b=>b==0));
+            Check("waveIn last partial buffer uses recorded bytes only",
+                Audio.LegacyTail(packet,302).SequenceEqual(last[0])&&Audio.LegacyTail(packet,640).SequenceEqual(pcmInput.Take(640))&&
+                Audio.LegacyTail(packet,0)==null&&Audio.LegacyTail(packet,1)==null&&Audio.LegacyTail(packet,642)==null);
             using var cut=new CancellationTokenSource();
             join.Push(packet,1920,false,false,b=>{emitted.Add(b);cut.Cancel();},cut.Token);
             Check("speech stops inside a packet",emitted.Count==4&&emitted[3].SequenceEqual(pcmInput.Take(640)));
@@ -147,6 +150,8 @@ partial class Live {
             ()=>true,()=>startWindow,()=>21,()=>{startWindow=12;return Chat();})==null);
         Check("reconfirm rejects changed editor with same handle",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
             ()=>true,()=>11,()=>21,()=>kg)==null);
+        Check("reconfirm rejects newly masked field with same handle",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
+            ()=>true,()=>11,()=>21,()=>null)==null);
         bool stillStarting=true;
         Check("reconfirm rejects cancelled session",await FocusAcquisition.Reconfirm(11,21,msgBox,0,
             ()=>stillStarting,()=>11,()=>21,()=>{stillStarting=false;return Chat();})==null);

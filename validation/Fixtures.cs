@@ -66,6 +66,7 @@ sealed class Fixtures:Form {
         <button id="send">Send</button>
         <select id="select"><option>option</option></select>
         <div id="static" tabindex="0">ordinary</div>
+        <div id="plainGroup" role="group" tabindex="0">not editable</div>
         <div id="ariaLocked" role="textbox" tabindex="0" aria-readonly="true">locked</div>
         <a id="url" href="#none">link</a>
         </body></html>
@@ -114,6 +115,13 @@ sealed class Fixtures:Form {
             if(!ok)errors++;
             report.Add($"native {i,-15} {(ok?"PASS":"FAIL")}   type={inputs[i].GetType().Name} allowed={m.Editor!=null}");
         }
+        nint priorHandle=normal.Handle;
+        normal.PasswordChar='*';
+        bool blocked=priorHandle==normal.Handle&&await Task.Run(()=>EditorTarget.Read(false,priorHandle,1)==null);
+        normal.PasswordChar='\0';
+        bool restored=priorHandle==normal.Handle&&await Task.Run(()=>EditorTarget.Read(false,priorHandle,1)!=null);
+        if(!blocked||!restored)errors++;
+        report.Add($"native same handle mask {(blocked&&restored?"PASS":"FAIL")} blocked={blocked} restored={restored}");
         int miss=0;
         var latency=Stopwatch.StartNew();
         for(int i=0;i<24;i++){
@@ -140,8 +148,8 @@ sealed class Fixtures:Form {
                 await Task.Run(()=>EditorTarget.Inspect(form,"plain",true));
                 await Task.Delay(600);
                 foreach(var id in new[]{"plain","search","email","address","multiline","richText","chat","editor","suggest","single","telephone","nested","code","compose",
-                         "password","readonly","locked","disabled","send","select","static","ariaLocked","url","selection"}) {
-                    bool allow=id is not ("password" or "readonly" or "locked" or "disabled" or "send" or "select" or "static" or "ariaLocked" or "url");
+                         "password","readonly","locked","disabled","send","select","static","plainGroup","ariaLocked","url","selection"}) {
+                    bool allow=id is not ("password" or "readonly" or "locked" or "disabled" or "send" or "select" or "static" or "plainGroup" or "ariaLocked" or "url");
                     string target=id=="selection"?"plain":id;
                     await doc.ExecuteScriptAsync($"document.getElementById('{target}').focus();");
                     if(id=="selection")await doc.ExecuteScriptAsync("document.getElementById('plain').setSelectionRange(0,2);");
@@ -149,6 +157,14 @@ sealed class Fixtures:Form {
                     var pair=await Task.Run(()=>EditorTarget.Inspect(form,target,allow,id=="selection"));
                     if(!pair.ok)failed++;
                     report.Add(pair.report);
+                }
+                // Change the same node under the same host without sending a key.
+                foreach(string kind in new[]{"password","text"}){
+                    await doc.ExecuteScriptAsync($"document.getElementById('plain').type='{kind}';document.getElementById('plain').focus();");
+                    await Task.Delay(100);
+                    var pair=await Task.Run(()=>EditorTarget.Inspect(form,"plain",kind=="text"));
+                    if(!pair.ok)failed++;
+                    report.Add("same element "+kind+" "+pair.report);
                 }
                 foreach(var example in new[]{("plain","st"),("chat","测试")}){
                     var id=example.Item1;

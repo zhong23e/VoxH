@@ -59,7 +59,7 @@ static class HybridChecks {
     q.meter.LastVoice=7000;
     if(q.IsQuiet(21000))return 107;
    }
-   foreach(string scenario in new[]{"cloud","private","phrase","noKey","lost","denied","doubaoDenied","deepgramDenied","customDenied","dropped","stalled","silentCloud","invalidJson","stuckSend","blockedWrite","abort","duringLoad","quietStop"}){
+   foreach(string scenario in new[]{"cloud","private","phrase","noKey","lost","denied","doubaoDenied","deepgramDenied","customDenied","dropped","stalled","blockedOpen","silentCloud","invalidJson","stuckSend","blockedWrite","abort","duringLoad","quietStop"}){
     bool offline=scenario is "private" or "phrase";
     var vendor=scenario switch{"doubaoDenied"=>CloudVendor.Doubao,"deepgramDenied"=>CloudVendor.Deepgram,"customDenied"=>CloudVendor.Custom,_=>CloudVendor.Qwen};
     var cfg=new Options(Provider:vendor,Fast:false,Mode:offline?RecognitionMode.Offline:RecognitionMode.Auto,FailoverMs:1600);
@@ -71,6 +71,7 @@ static class HybridChecks {
     if(scenario=="private")session.target=new EditorTarget([1],new(0,0,80,24),Offset:0);
     var ws=new ScriptSocket{Denied=scenario=="denied",DropAfter=scenario=="dropped"?18:-1,Partial="今天测试"};
     var blocked=scenario=="blockedWrite"?new BlockedWrite():null;
+    var opening=scenario=="blockedOpen"?new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously):null;
     if(scenario=="silentCloud"){
      ws=new SilentAfterStart();
      session.meter.Speech=20;session.meter.LastVoice=350;
@@ -81,6 +82,7 @@ static class HybridChecks {
      if(vendor!=CloudVendor.Qwen)throw new ProviderFailure("simulated service denial");
      if(scenario=="silentCloud")await Task.Delay(450,token);
      if(scenario=="stalled")await Task.Delay(Timeout.Infinite,token);
+     if(opening!=null)return await opening.Task;
      if(scenario=="invalidJson")return new BrokenResponse("{");
      if(blocked!=null)return blocked;
      if(scenario=="stuckSend")return new StuckAudio();
@@ -105,7 +107,11 @@ static class HybridChecks {
     if(stop&&scenario!="quietStop")session.Stop(scenario=="abort");
     ch.Writer.TryComplete();
     try{await task.WaitAsync(TimeSpan.FromSeconds(10));}catch(OperationCanceledException)when(stop){}
-    finally{blocked?.Release();}
+    finally{blocked?.Release();opening?.TrySetResult(ws);}
+    if(opening!=null){
+     for(int i=0;i<100&&ws.State==WebSocketState.Open;i++)await Task.Delay(10);
+     if(ws.State!=WebSocketState.Closed||ws.Starts!=0||ws.Frames!=0||session.switchedAt is <1500 or >4500)return 122;
+    }
     var released=session.clock.ElapsedMilliseconds-from;
     bool gone=Gone(session.workerId);
     var correct=last==(scenario=="phrase"?"检查相关功能，修复问题后运行测试":"今天测试语音输入");

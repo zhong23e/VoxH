@@ -18,7 +18,8 @@ partial class Live {
  async Task<bool> ConfirmStart(Session x){
   bool Valid()=>session==x&&!x.stopped&&!sleeping&&!sessionLocked&&!exiting&&x.target.MatchesClick(chatClick);
   if(!Valid())return false;
-  if(Same(x)&&x.focusGap==0)return true;
+  // A single browser or toolkit HWND may now host a password field.
+  // Re-read the focused element before granting the transport any audio.
   var current=await FocusAcquisition.Reconfirm(x.window,x.focus,x.target,x.focusGap,Valid,GetForegroundWindow,
       ()=>ActiveEditor(x),()=>x.target.Fallback?ReadCompatible(x):EditorTarget.Read(false,x.focus,2,x.target));
   if(current==null||!Valid()||!Same(x))return false;

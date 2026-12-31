@@ -109,13 +109,21 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
     internal static bool IdentifiedField(int kind,string role,object password,bool legacy)=>
         password is false&&(kind is UIA_EditControlTypeId or UIA_DocumentControlTypeId or UIA_ComboBoxControlTypeId||
             role is "textbox" or "searchbox" or "combobox"||legacy);
-    static bool VerifiedField(IUIAutomationElement el){
+    static bool VerifiedField(IUIAutomationElement el,bool allowWebGroup=false){
         if(el==null||el.CachedIsEnabled==0)return false;
         bool legacy=Available(el,UIA_IsLegacyIAccessiblePatternAvailablePropertyId);
         int state=legacy?LegacyInt(el,UIA_LegacyIAccessibleStatePropertyId):0;
-        return (state&0x20400041)==0&&IdentifiedField(el.CachedControlType,el.CachedAriaRole?.Trim().ToLowerInvariant(),
-            el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1),
-            legacy&&CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),state));
+        if((state&0x20400041)!=0||el.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId,1) is not false)return false;
+        string role=el.CachedAriaRole?.Trim().ToLowerInvariant();
+        if(IdentifiedField(el.CachedControlType,role,false,
+            legacy&&CanEditLegacy(LegacyInt(el,UIA_LegacyIAccessibleRolePropertyId),state)))return true;
+        // Chromium exposes bare contenteditable and plaintext-only as a Group.
+        // FromCached additionally requires a writable text selection. Never
+        // extend the compatibility or microphone hint paths to generic groups.
+        return allowWebGroup&&el.CachedControlType==UIA_GroupControlTypeId&&role=="group"&&
+            el.CachedIsKeyboardFocusable!=0&&Available(el,UIA_IsTextEditPatternAvailablePropertyId)&&
+            Available(el,UIA_IsTextPatternAvailablePropertyId)&&!Available(el,UIA_IsValuePatternAvailablePropertyId)&&
+            el.CurrentFrameworkId=="Chrome";
     }
     static bool UnsafeElement(IUIAutomationElement el)=>!VerifiedField(el)||el.CachedHasKeyboardFocus==0||
         el.CachedControlType is 50000 or 50002 or 50005 or 50007 or 50011 or 50013 or 50019 or 50024||
@@ -306,7 +314,7 @@ sealed partial record EditorTarget(int[] Id,Rectangle Bounds,bool Selected=false
     internal static bool CanProbeTextChild(bool focused,bool text,bool rich,bool editableLegacy)=>
         focused&&(text||rich||editableLegacy);
     static EditorTarget FromCached(IUIAutomationElement el,bool caret=false) {
-        if(!VerifiedField(el))return null;
+        if(!VerifiedField(el,allowWebGroup:true))return null;
         var kind=el.CachedControlType;
         var role=(el.CachedAriaRole??"").Trim().ToLowerInvariant();
         bool edit=kind==UIA_EditControlTypeId,doc=kind==UIA_DocumentControlTypeId;

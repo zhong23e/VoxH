@@ -58,7 +58,7 @@ internal static class SpeechCapture {
             }
         }
     }
-    internal static void Run(CancellationToken stop,Action<string> opened,Action<byte[]> send,string preferred,bool speech,Action<byte[]> tail=null){
+    internal static void Run(CancellationToken stop,Action<string> opened,Action<byte[]> send,string preferred,bool speech,Action<byte[]> tail=null,Action complete=null){
         if(stop.IsCancellationRequested)return;
         using var ready=new AutoResetEvent(false);
         object device=null,service=null;
@@ -98,10 +98,18 @@ internal static class SpeechCapture {
                 }
             }
         }finally{
-            if(started)try{((IClient2)device).Stop();}catch(COMException){}
-            if(service!=null)ReleaseComObject(service);
-            if(device!=null)ReleaseComObject(device);
-            if(started&&stop.IsCancellationRequested)frames.Finish(tail);
+            // Publish only the samples already copied before cancellation.
+            // Closing the channel lets the recognizer drain even if Stop blocks.
+            try{
+                if(started&&stop.IsCancellationRequested){
+                    frames.Finish(tail);
+                    complete?.Invoke();
+                }
+            }finally{
+                if(started)try{((IClient2)device).Stop();}catch(COMException){}
+                if(service!=null)ReleaseComObject(service);
+                if(device!=null)ReleaseComObject(device);
+            }
         }
     }
 }

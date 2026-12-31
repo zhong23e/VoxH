@@ -266,7 +266,7 @@ static class Connection {
             receipt=returned.Task;
         }
         using var opening=CancellationTokenSource.CreateLinkedTokenSource(token);
-        var fresh=connect(opening.Token);
+        var fresh=OpenBounded(connect,opening.Token);
         if(await Task.WhenAny(fresh,receipt)==receipt&&!fresh.IsCompleted&&!token.IsCancellationRequested&&
            Take(version,account) is {} late){
             opening.Cancel();
@@ -274,6 +274,17 @@ static class Connection {
             return (late,true);
         }
         return (await fresh,false);
+    }
+    // Some connection providers do not return when their token is cancelled.
+    // The caller keeps its deadline. A late socket is never given any audio.
+    internal static async Task<WebSocket> OpenBounded(Func<CancellationToken,Task<WebSocket>> connect,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        var opening=connect(token);
+        try{return await opening.WaitAsync(token).ConfigureAwait(false);}
+        catch(OperationCanceledException)when(token.IsCancellationRequested){
+            _=DisposeUnused(opening);
+            throw;
+        }
     }
     static async Task DisposeUnused(Task<WebSocket> opening){
         // A handshake may complete concurrently with cancellation.

@@ -13,11 +13,13 @@ static class ProviderChecks {
         int seq;
         public string ClosingText;
         public bool IgnoreClose;
+        public bool FullTextOnly;
         void CloseReply(){
             Finishes++;
             if(IgnoreClose)return;
             if(vendor==CloudVendor.Doubao){
-                if(ClosingText==null)Reply(new{},true);
+                if(FullTextOnly)Reply(new{result=new{text=ClosingText}},true);
+                else if(ClosingText==null)Reply(new{},true);
                 else Reply(new{result=new{utterances=new[]{new{text=ClosingText,definite=true}}}},true);
             }else{
                 if(ClosingText!=null)Reply(new{type="Results",start=0,duration=1,is_final=true,
@@ -56,7 +58,7 @@ static class ProviderChecks {
                 Received.AddRange(data[12..].ToArray());
                 if(number<0){CloseReply();return Task.CompletedTask;}
                 Frames++;
-                if(Frames==1)Reply(new{result=new{utterances=new[]{new{text="你好",definite=false}}}});
+                if(Frames==1)Reply(new{result=new{utterances=new[]{new{text="你好",definite=FullTextOnly}}}});
                 if(Frames==2)Reply(new{result=new{utterances=new[]{new{text="你好",definite=true},new{text="世界。",definite=true}}}});
             }else if(type==WebSocketMessageType.Text){
                 if(JsonNode.Parse(data)?["type"]?.ToString()!="CloseStream")throw new Exception("close");
@@ -73,16 +75,19 @@ static class ProviderChecks {
     static async Task CheckToggle(Action<bool,string> check){
         foreach(var (provider,protocol) in new[]{(CloudVendor.Doubao,0),(CloudVendor.Deepgram,0),
                 (CloudVendor.Custom,1),(CloudVendor.Custom,2)}){
-            foreach(var outcome in new[]{"final","empty","cancel","timeout"}){
-                if(outcome=="timeout"&&provider!=CloudVendor.Deepgram)continue;
+            foreach(var outcome in new[]{"final","empty","cancel","timeout","full","mismatch","repeat"}){
                 var wire=protocol==2?CloudVendor.Doubao:provider;
-                var socket=new Mock(wire){ClosingText=outcome=="empty"?"":"你好世界",IgnoreClose=outcome=="timeout"};
+                bool full=outcome is "full" or "mismatch" or "repeat";
+                if(full&&wire!=CloudVendor.Doubao)continue;
+                var socket=new Mock(wire){ClosingText=outcome switch{
+                    "empty"=>"","mismatch"=>"其他内容","repeat"=>"你好",_=>"你好世界"},
+                    IgnoreClose=outcome=="timeout",FullTextOnly=full};
                 using var s=new Session(new(Mode:RecognitionMode.Cloud,Provider:provider,CustomProtocol:protocol)){started=true};
                 var ch=Channel.CreateUnbounded<byte[]>();
                 var partial=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var task=s.Dictate(ch.Reader,(text,id,final)=>{
                     s.Receive(s,text,id,final);
-                    if(!final)partial.TrySetResult();
+                    if(!final||full)partial.TrySetResult();
                 },_=>Task.FromResult<WebSocket>(socket),true,false);
                 ch.Writer.TryWrite(new byte[3200]);
                 await partial.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -92,7 +97,8 @@ static class ProviderChecks {
                 ch.Writer.Complete();
                 await task.WaitAsync(TimeSpan.FromSeconds(4));
                 bool success=outcome switch{
-                    "final"=>s.CanWrite(s)&&s.pending=="你好世界"&&s.notice==null,
+                    "final" or "full"=>s.CanWrite(s)&&s.pending=="你好世界"&&s.notice==null,
+                    "repeat"=>s.CanWrite(s)&&s.pending=="你好"&&s.notice==null,
                     "cancel"=>!s.CanWrite(s)&&s.pending==null,
                     _=>s.CanWrite(s)&&s.pending=="你好"&&s.notice!=null
                 };

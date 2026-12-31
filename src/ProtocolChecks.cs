@@ -93,13 +93,15 @@ static class ProtocolChecks {
             other.Dispose();
         }
         // Stopping during the handshake cannot start a task or consume audio.
-        using(var stopped=new Session(new(Fast:true))){
+        foreach(bool fast in new[]{false,true}){
+            using var stopped=new Session(new(Fast:fast));
             var pending=new TaskCompletionSource<WebSocket>(TaskCreationOptions.RunContinuationsAsynchronously);
             var socket=new ScriptSocket();
             var task=stopped.Transport(AudioFixture(),_=>{},_=>pending.Task);
             stopped.Stop(false);
+            try{await task.WaitAsync(TimeSpan.FromSeconds(2));return 106;}catch(OperationCanceledException){}
             pending.SetResult(socket);
-            try{await task;return 106;}catch(OperationCanceledException){}
+            for(int i=0;i<100&&socket.State==WebSocketState.Open;i++)await Task.Delay(10);
             if(socket.Starts!=0||socket.Frames!=0||socket.State!=WebSocketState.Closed)return 107;
         }
         return 0;
