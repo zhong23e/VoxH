@@ -12,7 +12,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <Compile Remove="packages/**/*.cs;test-profile/**/*.cs" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <Reference Include="NativeUI"><HintPath>..\src\obj\NativeUI.dll</HintPath><EmbedInteropTypes>true</EmbedInteropTypes><Private>false</Private></Reference>
     <Compile Include="..\src\EditorTarget.cs;..\src\UiaIds.cs;..\src\FocusAcquisition.cs"/>
   </ItemGroup>
